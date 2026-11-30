@@ -10,9 +10,9 @@
   },
   "dependencies": {
     "@dynamicforms/translatable": "^0.3.0",
-    "@dynamicforms/vue-forms": "^3.0.0-alpha.1",
-    "@dynamicforms/vue-grid": "^0.7.1",
-    "@dynamicforms/vuetify-inputs": "^0.14.1",
+    "@dynamicforms/vue-forms": "^3.0.0-alpha.5",
+    "@dynamicforms/vue-grid": "^0.9.3",
+    "@dynamicforms/vuetify-inputs": "^0.16.6",
     "@mdi/font": "^7.4.47",
     "axios": "^1.16.1",
     "muxws": "^0.4.1",
@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6",
-    "@vue/tsconfig": "^0.7.0",
+    "@vue/tsconfig": "^0.9.1",
     "typescript": "^5",
     "vite": "^8",
     "vue-tsc": "^3"

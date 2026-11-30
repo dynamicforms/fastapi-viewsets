@@ -51,15 +51,16 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
-    "@types/node": "^26",
+    "@microsoft/api-extractor": "^7.60.2",
+    "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6",
     "@vitest/coverage-v8": "^5",
     "@vue/test-utils": "^2.2.4",
-    "@vue/tsconfig": "^0.7.0",
-    "eslint-config-velis": "^3",
-    "jsdom": "^26.0.0",
+    "@vue/tsconfig": "^0.9.1",
+    "eslint-config-velis": "^3.0.2",
+    "jsdom": "^31.0.1",
     "markdownlint-cli2": "^0.24.2",
-    "rollup-plugin-visualizer": "^5.14.0",
+    "rollup-plugin-visualizer": "^7.3.0",
     "typescript": "^5",
     "vite": "^8",
     "vite-plugin-dts": "^5",
@@ -72,8 +73,6 @@
     }
   },
   "allowScripts": {
-    "@parcel/watcher@2.6.0": true,
-    "esbuild@0.28.2": true,
-    "unrs-resolver@1.12.2": true
+    "@parcel/watcher@2.6.0": true
   }
 }
