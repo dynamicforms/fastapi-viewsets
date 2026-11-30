@@ -29,7 +29,7 @@ settings.viewsets_idempotency_lock_ttl = 600    # seconds; the default
 on every repeat. Being a command middleware, it serves REST and [muxws](./muxws) alike.
 
 | Parameter | Default | Description |
-|-----------|---------|-------------|
+| --- | --- | --- |
 | `redis_client` | `None` | A `redis.asyncio.Redis`. Without it the records live in the `Idempotency` instance, which serves a single process |
 | `key_prefix` | `"idempotency:"` | The prefix of the Redis keys and channels |
 
@@ -51,7 +51,7 @@ rejected from `depends()`, before the request body is parsed.
 ## Rules
 
 | Call | Record for the key | Answer |
-|------|--------------------|--------|
+| --- | --- | --- |
 | no `Idempotency-Key` | — | the action runs; nothing is recorded |
 | key | none | the record is written as running, the action runs, the outcome is stored or the record deleted |
 | key, same fingerprint | running | attaches; the outcome of the running call when it completes |
@@ -117,7 +117,7 @@ to a running call by awaiting a future of the call.
 With `redis_client`:
 
 | Redis key | Content |
-|-----------|---------|
+| --- | --- |
 | `<key_prefix><key>` | The record, a JSON string: the fingerprint and the owner of the running call, or the fingerprint and the outcome |
 | `<key_prefix><key>:attached` | Set by a repeat on another process that attached to the running call, with the running record's remaining lifetime; read for a `GET` or `HEAD` |
 | channel `<key_prefix><key>` | A message is published when the call completes |
@@ -175,7 +175,7 @@ A key that is empty or holds a character outside printable ASCII rejects the cal
 ### Repeats
 
 | Transport | An attempt that ended without an answer | Repeated |
-|-----------|-----------------------------------------|----------|
+| --- | --- | --- |
 | REST | an axios error without `response`, other than a cancellation | at once after the attempt's timeout (`ECONNABORTED`, `ETIMEDOUT`), after the delay otherwise |
 | REST | `502`, `503` or `504` whose body is not a JSON object with `detail` | after the delay |
 | muxws | the stream failed with `StreamTimeout` | at once |
@@ -208,7 +208,7 @@ const items = new ItemApi({
 ```
 
 | Option | Default | Effect |
-|--------|---------|--------|
+| --- | --- | --- |
 | `attemptTimeoutMs` | `30000` | REST only: an attempt times out after this long without progress, counted from its start or its last upload or download progress event, so an upload whose bytes keep flowing does not time out; `0` sets none. Over muxws, `timeoutMs` is the timeout of one attempt |
 | `repeat.withinMs` | `600000` | A repeat is sent only this long after the first attempt; past it the call rejects with the error of its last attempt. `0` turns repeating off |
 | `repeat.delayMs` | `1000` | The delay before a repeat after a lost connection or a gateway status, doubled after each, at most 30000 |

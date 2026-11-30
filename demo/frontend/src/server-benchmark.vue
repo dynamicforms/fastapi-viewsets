@@ -242,12 +242,14 @@
     <v-card variant="text" class="explanation text-body-2">
       <v-card-title class="text-subtitle-1 px-0">What is measured</v-card-title>
       <p>
-        Each cell is one run of a load generator against the benchmark processes: <em>c</em> virtual users each send the
-        next request as soon as the previous one answers, for the chosen duration after a one-second warm-up. The table
-        shows completed requests per second, latency percentiles of the completed requests and the share of failed ones.
-        Every cell reads the same PostgreSQL table; only the executor, the DB API and the transport differ. A request
-        that waits longer than the 10 s client timeout counts as failed: an overloaded cell can show a throughput
-        together with a 100 % error rate, when every answer in the window belongs to a request started before it.
+        Each cell is one run of a load generator against the benchmark processes:
+        <em>c</em>
+        virtual users each send the next request as soon as the previous one answers, for the chosen duration after a
+        one-second warm-up. The table shows completed requests per second, latency percentiles of the completed requests
+        and the share of failed ones. Every cell reads the same PostgreSQL table; only the executor, the DB API and the
+        transport differ. A request that waits longer than the 10 s client timeout counts as failed: an overloaded cell
+        can show a throughput together with a 100 % error rate, when every answer in the window belongs to a request
+        started before it.
       </p>
       <p>
         The benchmark viewsets run in their own uvicorn processes, as many as the setup lists, apart from the process
@@ -259,16 +261,23 @@
         remote database or slow queries, where a process spends most of a request waiting for the database.
       </p>
       <p>
-        <strong>Django ORM</strong> stays flat as concurrency grows: outside Django's ASGI handler, its async methods
-        and <code>sync_to_async(thread_sensitive=True)</code> run every query of a process on one thread, so each
-        process has one query in flight at a time. <strong>adorm</strong> awaits its queries on a connection pool, so
-        one process has as many queries in flight as the pool has connections.
+        <strong>Django ORM</strong>
+        stays flat as concurrency grows: outside Django's ASGI handler, its async methods and
+        <code>sync_to_async(thread_sensitive=True)</code>
+        run every query of a process on one thread, so each process has one query in flight at a time.
+        <strong>adorm</strong>
+        awaits its queries on a connection pool, so one process has as many queries in flight as the pool has
+        connections.
       </p>
       <p>
-        <strong>Celery classic</strong> runs one task per prefork process, so its throughput is capped at its process
-        count divided by the request time, on both DB APIs. The <strong>Celery hybrid</strong> worker adds async
-        processes that share up to <code>--aconcurrency</code> tasks at a time on their event loops; there adorm's
-        queries overlap, while Django ORM's still run one at a time per process.
+        <strong>Celery classic</strong>
+        runs one task per prefork process, so its throughput is capped at its process count divided by the request time,
+        on both DB APIs. The
+        <strong>Celery hybrid</strong>
+        worker adds async processes that share up to
+        <code>--aconcurrency</code>
+        tasks at a time on their event loops; there adorm's queries overlap, while Django ORM's still run one at a time
+        per process.
       </p>
       <p>
         The load generator runs in several processes on the same machine, as many as the setup lists, splits the virtual

@@ -8,7 +8,7 @@ themselves live in the proxy underneath.
 ## Individual operation mixins
 
 | Class | Methods declared |
-|-------|-----------------|
+| --- | --- |
 | `CreateMixin<T, PK>` | `create(data)` |
 | `BulkOnlyCreateMixin<T, PK>` | `bulkCreate(data[])` |
 | `BulkCreateMixin<T, PK>` | `create`, `bulkCreate` |
@@ -27,7 +27,7 @@ themselves live in the proxy underneath.
 ## Combined viewset mixins
 
 | Class | Extends |
-|-------|---------|
+| --- | --- |
 | `ReadOnlyViewSetMixin<K, T>` | `ListMixin`, `RetrieveMixin` |
 | `ViewSetMixin<K, T, PK>` | `ReadOnlyViewSetMixin` + `CreateMixin`, `UpdateMixin`, `DestroyMixin` |
 | `BulkViewSetMixin<K, T, PK>` | `ViewSetMixin` + `BulkOnlyCreateMixin`, `BulkOnlyUpdateMixin`, `BulkOnlyDestroyMixin` |
@@ -35,7 +35,7 @@ themselves live in the proxy underneath.
 ## Type parameters
 
 | Parameter | Description |
-|-----------|-------------|
+| --- | --- |
 | `K` | Primary key type — `number` or `string` |
 | `T` | Model interface |
 | `PK` | Key of the PK field on `T` (e.g. `'id'`) — used to omit it from create payloads |
@@ -176,7 +176,7 @@ the constructor options.
 ### Constructor options
 
 | Option | Factory | Description |
-|--------|---------|-------------|
+| --- | --- | --- |
 | `basePath` | both | Base path to the resource, e.g. `'/items'` |
 | `validateSchema` | both | Set `false` to skip the schema check on the first request |
 | `repeat` | both | [`RepeatOptions`](../api/idempotency#repeatoptions) of a call whose attempt ended without an answer; default `{ withinMs: 600000, delayMs: 1000 }` |
@@ -275,7 +275,7 @@ A status of 400 or above rejects on both transports, and which class is thrown d
 is in use:
 
 | Transport | Thrown |
-|-----------|--------|
+| --- | --- |
 | `restViewSet`, `route_rest` | axios' own `AxiosError` |
 | `muxwsViewSet`, `route_muxws` | `ViewSetRequestError`, exported by the package |
 

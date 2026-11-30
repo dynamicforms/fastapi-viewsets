@@ -163,7 +163,7 @@ settings.default_action_configuration = {TimeLimits: TimeLimits(soft=120)}
 ```
 
 | Field | Default | When it passes |
-|-------|---------|----------------|
+| --- | --- | --- |
 | `soft` | `None` | `Middleware.execute()` sees `ActionInterruptedError` from `call_next()`, `finally` blocks and `save_state()` run, and the caller receives `ActionInterruptedError` (504, reason `time_limit`) |
 | `hard` | `None` | the worker ends the process executing the action; the caller receives the same error and `Middleware.on_transition()` receives `interrupted` |
 

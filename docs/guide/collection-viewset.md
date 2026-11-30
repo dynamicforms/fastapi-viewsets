@@ -6,7 +6,7 @@ is ideal for prototyping, demos, and tests — no database required.
 ## Supported container types
 
 | Container type | Supported operations |
-|----------------|---------------------|
+| --- | --- |
 | `list` / `MutableSequence` | list, retrieve, create, update, destroy |
 | `set` / `MutableSet` | list, retrieve, create, update, destroy |
 | `dict` / `MutableMapping` | list, retrieve, create, update, destroy |
@@ -62,7 +62,7 @@ CollectionViewSet(container, pk_field="id")
 ```
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `container` | collection | — | The backing Python collection |
 | `pk_field` | `str` | `"id"` | Name of the primary key attribute/key on each item; also the viewset's `pk_field_name`, which the cursor list shape and `ChangeEvents` read |
 

@@ -103,7 +103,7 @@ A deployment without muxws is complete: its frontends poll.
 Every HTTP operation is an independent mixin. Combine only what you need:
 
 | Mixin | Operations added |
-|---|---|
+| --- | --- |
 | `ListMixin` | `GET /` |
 | `RetrieveMixin` | `GET /{pk}` |
 | `CreateMixin` | `POST /` |
@@ -153,7 +153,7 @@ You rarely need to write `perform_*` methods from scratch. The library ships wit
 ready-made implementation classes:
 
 | Class | Description |
-|---|---|
+| --- | --- |
 | `CollectionViewSet` | In-memory list, set, or dict — zero boilerplate |
 | `DjangoORMViewSet` | A Django model through the ORM; filtering, ordering and slicing run in SQL ([Backends](./list-pipeline#backends)) |
 

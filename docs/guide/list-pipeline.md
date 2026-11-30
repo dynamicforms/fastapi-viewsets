@@ -54,7 +54,7 @@ default `apply_*` stages call them.
 ### ListQuery
 
 | field | meaning |
-|---|---|
+| --- | --- |
 | `fltr` | the filter model, or None when the client sent no filter |
 | `sort` | list of `SortStateColumn`, in priority order |
 | `offset` / `limit` | the requested page; `limit` is None when not paginated |
@@ -70,7 +70,7 @@ not the client sent anything in it, so a null check cannot answer the question.
 A list endpoint answers in one of three shapes:
 
 | shape | response | suits | cannot |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `plain` | a bare array | a lookup table | scale |
 | `paginated` | `{results, offset, limit, count, has_more, has_previous}` | jumping to page 40 | avoid re-reading the 39 in front, or drifting when rows are inserted |
 | `cursor` | `{results, next, previous, first, last, has_more, has_previous}` | walking a live list | jump to a page, or report a total |
@@ -90,7 +90,7 @@ class TrackViewSet(CollectionViewSet[int, Track], ListMixin[Track, TrackFilter])
 The declaration decides the endpoint's parameters and its response model:
 
 | `list_shape` | parameters | response |
-|---|---|---|
+| --- | --- | --- |
 | `plain` | the filter model's fields, `sort` | `ListOf_Track_` |
 | `paginated` | `+ offset, limit` | `PaginatedList_Track_` |
 | `cursor` | `+ cursor, limit` | `CursorPage_Track_` |
@@ -208,7 +208,7 @@ no way to jump to an arbitrary page and no total.
 ### The four cursors
 
 | cursor | anchor | direction | includes the anchor row |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `next` | last row of the page | forward | no |
 | `previous` | first row of the page | backward | no |
 | `last` | last row of the page | forward | yes |
@@ -325,7 +325,7 @@ whole stage to the in-memory pass.
 `fastapi_viewsets.filters` exports:
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `make_filter_model(model, declaration)` | The query-parameter model for a declaration; raises `FilterError` for an unknown field or operator |
 | `FilterDeclaration` | The declaration's type: field name → list of operator names |
 | `filters_from(fltr)` | The `FilterSet` a populated filter model asks for, or `None` for a model not built from a declaration |
@@ -440,7 +440,7 @@ write transaction locks the whole database.
 Override the stages your store can answer and chain the rest:
 
 | hook | override when |
-|---|---|
+| --- | --- |
 | `perform_list` | always — return your lazy source |
 | `apply_filter` / `apply_sort` | the store can narrow or order |
 | `take_page` | the store has LIMIT/OFFSET or a cursor |
@@ -451,7 +451,7 @@ A stage receives whatever the stage before it passed on — your own lazy object
 nothing has materialised it — and returns records. Four library calls make up the contract:
 
 | call | what it is for |
-|---|---|
+| --- | --- |
 | `filter_set_for(query)` (`fastapi_viewsets.mixins`) | every filter the request implies: the client's declared ones plus what the pipeline added, the cursor predicate among them. Each filter reports the model fields it reads through `fields()` |
 | `filters_from(query.fltr)` (`fastapi_viewsets.filters`) | None when the filter model was not built from a declaration — the viewset is on the hand-written `filter_list` path, and there is nothing to translate |
 | `can_compile_all(type(self), filter_set)` / `compile_all(type(self), self, filter_set, queryset)` | whether every filter in the set has a compiler registered for your backend, and applying them in turn to your query object. The last parameter is your backend's query — the signature calls it `query`, and it is not the `ListQuery` the stage was handed |

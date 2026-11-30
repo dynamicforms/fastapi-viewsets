@@ -8,7 +8,7 @@ from fastapi_viewsets.conf import settings
 attributes once, before any viewset class is decorated with `route_viewset`.
 
 | Attribute | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `viewsets_context_processors` | `list[ContextProcessor]` | `[]` | Build each request's context; see [Context Processors](../guide/context-processors) |
 | `viewsets_context_json_encoder` | `type[json.JSONEncoder] \| None` | `None` | Encodes context values that cross the Celery boundary |
 | `viewsets_context_json_decoder` | `type[json.JSONDecoder] \| None` | `None` | Decodes them on the worker |
@@ -43,7 +43,7 @@ the auth backends, the idempotency TTLs and the `viewsets_event_*` settings are 
 ## Other public classes
 
 | Name | Module | Description |
-|------|--------|-------------|
+| --- | --- | --- |
 | `SaveState` | `fastapi_viewsets.save_state.save_state` | Base of a viewset that loads and saves its state around each call: `load_state()`, `save_state()`; see [ViewSet Lifecycle](../guide/lifecycle) |
 | `SaveStateRedis` | `fastapi_viewsets.save_state.save_state` | `SaveState` backed by one Redis key, `save_state_redis_key` |
 | `SerializeState`, `SerializeStateSlots` | `fastapi_viewsets.save_state.serialize_state` | `serialize_state()` / `deserialize_state(state)`; the second serialises the slots `__slots__` names |

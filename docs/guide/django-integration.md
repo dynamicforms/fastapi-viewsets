@@ -52,8 +52,8 @@ that fixup rather than reimplementing it — nothing on this library's side is i
 Setup a command middleware needs in each worker process (a client it creates, a connection it
 opens) goes in
 [`Middleware.executor_started()`](./command-middleware#setting-up-the-worker-middleware-executor-started),
-which runs in every pool type before the first execution on each of the process's event loops, rather than in a handler of
-Celery's `worker_process_init`, which only the `prefork` and `solo` pools send.
+which runs in every pool type before the first execution on each of the process's event loops, rather than in a handler
+of Celery's `worker_process_init`, which only the `prefork` and `solo` pools send.
 
 ## `autodiscover_tasks` for non-conventional task locations
 
@@ -167,7 +167,7 @@ raise ValidationError({"title": ValidationError("Title is taken", code="unique",
 - Django codes become [field error codes](./error-codes#field-error-codes) as follows:
 
   | Django code | `code` | Params |
-  |-------------|--------|--------|
+  | --- | --- | --- |
   | `required`, `blank`, `null` | `fastapi-viewsets.required` | — |
   | `max_length` | `fastapi-viewsets.max_length` | `maxLength` from `limit_value` (validators) or `max` (form `FileField`) |
   | `min_length` | `fastapi-viewsets.min_length` | `minLength` from `limit_value` |

@@ -20,7 +20,7 @@ def route_viewset(
 ## Parameters
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `router` | `APIRouter` | — | FastAPI router to register routes on, for REST and muxws alike; include it in the application |
 | `base_path` | `str` | — | URL prefix for all endpoints |
 | `lifecycle` | `LifecycleType` | `"singleton"` | Viewset instance lifecycle |
@@ -40,7 +40,7 @@ rebased onto `base_path`; a FastAPI app that answers `GET {base_path}/schema` wi
 own OpenAPI document; and `cls.__viewset_metadata__`, a dict of:
 
 | Key | Value |
-|-----|-------|
+| --- | --- |
 | `base_path` | the `base_path` argument |
 | `lifecycle` | the `lifecycle` argument |
 | `router` | the `APIRouter` passed in as the first argument, not the router the class gained |
@@ -88,7 +88,8 @@ route_viewset(APIRouter(prefix="/orgs/{org_slug}"), "/tags", pk_field_name="id")
   not a mixin's.
 - Tags the class's routes with `settings.viewsets_tag_name(cls)`, or, when that setting is `None`, with
   [`default_tag_name(cls)`](#default-tag-name), and records the class's own docstring as that tag's description.
-  The same tag goes to the operations of `/schema` and to the muxws registration. An empty tag name gives the routes no tag.
+  The same tag goes to the operations of `/schema` and to the muxws registration. An empty tag name gives the routes
+  no tag.
 - Gives every route a dependency that runs each configured `Middleware`'s `depends()` before the request body is parsed,
   plus `settings.viewsets_security_scheme` when one is set. That dependency is the last entry of the route's
   `dependencies` and carries the attribute named by `MIDDLEWARE_DEPENDS_ATTRIBUTE`
@@ -143,7 +144,7 @@ as it is, every other word is lowercased. The words are joined with single space
 uppercased. An empty remainder returns `""`.
 
 | Class | Result |
-|-------|--------|
+| --- | --- |
 | `ProfileEmailViewSet` | `"Profile email"` |
 | `APIKeyViewSet` | `"API key"` |
 | `HTTPSProxyURLViewSet` | `"HTTPS proxy URL"` |
@@ -156,7 +157,7 @@ A `settings.viewsets_tag_name` function returns it for the classes it does not n
 ## Lifecycle modes
 
 | Value | Instance creation | State hooks |
-|-------|------------------|-------------|
+| --- | --- | --- |
 | `"singleton"` | Once, at decoration time | `load_state()` / `save_state()` called on every request. No locking — concurrent requests may race. |
 | `"per-request"` | Once per incoming HTTP request | Not called. |
 | `"instance-key"` | Once per request | `load_state()` / `save_state()` called on every request. No locking — concurrent requests may race. |
@@ -196,7 +197,7 @@ and `register_rest` of `None` take the values the parent is routed with. `viewse
 or an instance of one, used as the singleton.
 
 | Raises | When |
-|--------|------|
+| --- | --- |
 | `ValueError` | `path`, without leading and trailing `/`, is not one path segment of letters, digits, `_`, `-`, `.` and `~`; is `schema`; is already mounted on this router. `lifecycle` is unknown, or other than `"singleton"` for an instance |
 | `TypeError` | `viewset` is neither a class nor an instance with a `__dict__` |
 
@@ -220,7 +221,7 @@ title-cased and joined by ` / `, a colon and FastAPI's default summary: `Members
 A frozen dataclass, one mount:
 
 | Field | Type | Meaning |
-|-------|------|---------|
+| --- | --- | --- |
 | `path` | `str` | The sub-path, one segment; the parent's action name for its checks |
 | `viewset` | `type` | The mounted class |
 | `instance` | `object \| None` | The instance passed to `sub_viewset`; `None` for a class |

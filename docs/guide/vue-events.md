@@ -75,7 +75,7 @@ subscription.unsubscribe();
 ```
 
 | Handler | Called |
-|---------|--------|
+| --- | --- |
 | `onEvent(payload, meta)` | Required. Once per event of the topic with the subscription's event name, whatever its version, in rev order. `meta` is the event's [`EventMeta`](#event-versions) |
 | `onResync()` | Required. When the client cannot tell which events of the topic it missed: the subscription re-reads the state it displays |
 | `onError(error)` | When the backend refuses the topic; the subscription is removed |
@@ -127,7 +127,7 @@ the handler does not know reaches it like any other.
 `meta` is a frozen `EventMeta`:
 
 | Field | Value |
-|-------|-------|
+| --- | --- |
 | `topic` | The topic of the event |
 | `rev` | The event's rev |
 | `prev` | The rev the client held for the topic before it applied the event |
@@ -144,7 +144,7 @@ and `prev`: on a push, the rev of the event before it on that topic; in a poll a
 event before it in the answer, the cursor for the first:
 
 | Arrival | Action |
-|---------|--------|
+| --- | --- |
 | `prev` equals the held rev | applied: `onEvent`, and the held rev becomes the event's `rev` |
 | `rev` at most the held rev | ignored |
 | a push with a larger `rev` and another `prev` | a gap: one `poll` of the topic from the held rev |
@@ -227,7 +227,7 @@ A topic added without an open peer is polled at once, so its `ready` does not wa
 Otherwise the rungs follow the polling ladder:
 
 | Rule | Value |
-|------|-------|
+| --- | --- |
 | base interval, after a poll in which any topic's rev moved, and after a lost peer | 400 ms |
 | a poll in which no rev moved | the interval ×1.5 |
 | ceiling | 5000 ms |

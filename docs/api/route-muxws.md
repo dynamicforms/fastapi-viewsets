@@ -45,7 +45,7 @@ interface MuxwsProxyOptions {
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `peer` | A muxws `Peer`, or a function returning one or a promise of one. A function's result is kept while its peer lives, reconnects included; the first call after the peer closed for good (`onClose` with `willRetry: false`, or `isClosed` true) calls the function again, as does the first call after it threw or its promise rejected. A call in progress keeps the peer it started on, and a repeat waiting for a reconnect rejects on the final close. A bare peer is kept after its final close. A function that returns its peer synchronously lets the first call open its stream synchronously |
 | `topic` | The client topic [`watch()`](./vue-mixins#watch) subscribes: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default `basePath` |
 | `timeoutMs` | Bounds an attempt from opening the stream to the last byte of the reply; muxws resets the stream with `TIMEOUT` and the call is repeated at once, or rejects with that `StreamTimeout` when it is not repeated. Unset, an attempt has no timeout |

@@ -71,7 +71,7 @@ one on a model field is pushed down to the database.
 `sub_viewset(path, viewset, **options)` takes:
 
 | Argument | Default | Meaning |
-|----------|---------|---------|
+| --- | --- | --- |
 | `path` | — | The sub-path, one path segment of letters, digits, `_`, `-`, `.` and `~`. It is also the name of the parent's action whose checks a request to the sub-viewset passes |
 | `viewset` | — | A viewset class, or an instance of one, which is then the singleton: a viewset built with constructor arguments or by a factory classmethod |
 | `lifecycle` | `"singleton"` | As for `route_viewset`; an instance takes `"singleton"` only |

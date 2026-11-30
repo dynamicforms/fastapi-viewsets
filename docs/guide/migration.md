@@ -11,7 +11,7 @@ releases at once, work from the bottom of the page upwards.
       [field error codes](./error-codes#field-error-codes). The params of the new codes are camelCase:
 
   | 0.15 | 0.16 |
-  |------|------|
+  | --- | --- |
   | `pydantic.missing`, `pydantic.missing_argument`, `pydantic.missing_keyword_only_argument`, `pydantic.missing_positional_only_argument` | `fastapi-viewsets.required` |
   | `pydantic.string_too_short`, `pydantic.too_short`, `pydantic.bytes_too_short` `{min_length}` | `fastapi-viewsets.min_length` `{minLength}` |
   | `pydantic.string_too_long`, `pydantic.too_long`, `pydantic.bytes_too_long`, `pydantic.url_too_long` `{max_length}` | `fastapi-viewsets.max_length` `{maxLength}` |
@@ -158,7 +158,7 @@ releases at once, work from the bottom of the page upwards.
       `TopicAnswer` and `code` of `toErrorDescription()`:
 
   | 0.11 | 0.12 |
-  |------|------|
+  | --- | --- |
   | `not_found` | `fastapi-viewsets.not_found` |
   | `read_only` | `fastapi-viewsets.read_only` |
   | `session_expired` | `fastapi-viewsets.session_expired` |
@@ -223,7 +223,7 @@ registered by the application (see [Error codes → The error body](./error-code
 - [ ] Read the bodies of the viewsets' errors as `ApiErrorBody`. Every body carries all four fields:
 
   | Error | 0.11 body | 0.12 body |
-  |-------|-----------|-----------|
+  | --- | --- | --- |
   | `NotFoundError(42)`, handler registered | `{"detail": "Item with pk 42 not found", "detail_code": "not_found", "detail_params": {"pk": 42}}` | `{"detail": "Item with pk 42 not found", "detail_code": "fastapi-viewsets.not_found", "detail_params": {"pk": 42}, "field_errors": {}}` |
   | `NotFoundError(42)`, no handler | `{"detail": "Item with pk 42 not found"}` | the same as above |
   | a request that fails validation | `{"detail": [{"type": "string_too_short", "loc": ["body", "name"], "msg": "String should have at least 3 characters", "input": "a", "ctx": {"min_length": 3}}]}` | `{"detail": "The request failed validation", "detail_code": "fastapi-viewsets.validation_failed", "detail_params": {}, "field_errors": {"name": [{"code": "pydantic.string_too_short", "params": {"min_length": 3}, "detail": "String should have at least 3 characters"}]}}` |
