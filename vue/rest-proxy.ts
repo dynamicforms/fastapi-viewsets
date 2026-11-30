@@ -72,9 +72,10 @@ export interface RestProxyOptions extends ProxyBaseOptions {
    */
   axiosInstance?: AxiosInstance;
   /**
-   * How long one attempt may go without progress, in milliseconds, counted from its start or its last
-   * upload (of a file body or with `onUploadProgress`) or download progress event; an attempt that
-   * reaches it is repeated at once. `0` means no timeout. Default 30000.
+   * How long one attempt may go without progress, in milliseconds, counted from its start, its last
+   * upload (of a file body or with `onUploadProgress`) or download progress event, or the call's last
+   * sign of life (`attachCallLiveness`); an attempt that reaches it is repeated at once. `0` means no
+   * timeout. Default 30000.
    */
   attemptTimeoutMs?: number;
 }
@@ -126,7 +127,8 @@ export class RestProxyImpl<K extends KeyType, T, PK extends keyof T> extends Vie
 
   /**
    * One attempt, through axios' per-verb methods: application test doubles stub those, not `request()`.
-   * It fails as a timeout (`ECONNABORTED`) after `attemptTimeoutMs` without upload or download progress.
+   * It fails as a timeout (`ECONNABORTED`) after `attemptTimeoutMs` without upload or download progress
+   * or a sign of life of the call (`attachCallLiveness`).
    */
   private attempt<R>(
     method: HttpMethod,
@@ -252,6 +254,7 @@ export class RestProxyImpl<K extends KeyType, T, PK extends keyof T> extends Vie
         clearTimeout(timer);
         controller.abort();
       },
+      alive: progress,
     };
   }
 }

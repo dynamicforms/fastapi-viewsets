@@ -45,8 +45,18 @@ export { lookupChoices } from './lookup-choices';
 export type { SortState, SortStateColumn } from './sort';
 export { formatSort, parseSort } from './sort';
 
-export type { CallEvent, PendingCall, RepeatOptions, ViewSetActionCall, ViewSetCall, ViewSetCalls } from './call';
+export type {
+  CallEvent,
+  CallLiveness,
+  CallLivenessSource,
+  PendingCall,
+  RepeatOptions,
+  ViewSetActionCall,
+  ViewSetCall,
+  ViewSetCalls,
+} from './call';
 export {
+  attachCallLiveness,
   IDEMPOTENCY_KEY_HEADER,
   idempotencyKeyHeader,
   inBackground,

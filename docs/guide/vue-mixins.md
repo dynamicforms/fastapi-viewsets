@@ -183,7 +183,7 @@ the constructor options.
 | `events` | both | The event client [`watch()`](#following-changes-watch) subscribes on; without it, a `muxwsViewSet` uses the client registered for its peer and a `restViewSet` throws from `watch()` |
 | `topic` | both | The client topic `watch()` subscribes: the BE path relative to the app's `root_path`, without a Starlette `Mount` prefix; default `basePath` |
 | `axiosInstance` | `restViewSet` | Custom axios instance; defaults to the global one |
-| `attemptTimeoutMs` | `restViewSet` | Timeout of one attempt in milliseconds without upload or download progress; default `30000`, `0` for none |
+| `attemptTimeoutMs` | `restViewSet` | Timeout of one attempt in milliseconds without upload or download progress or a [sign of life](./idempotency#call-liveness) of the call; default `30000`, `0` for none |
 | `peer` | `muxwsViewSet` | The muxws peer, or a function returning one (required) |
 | `headers` | `muxwsViewSet` | Sent on every command, on top of the handshake's |
 | `timeoutMs` | `muxwsViewSet` | Per-attempt timeout, from opening the stream to the last byte of the reply; on expiry the call is repeated |

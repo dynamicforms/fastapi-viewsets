@@ -6,6 +6,17 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.5] - 2026-11-30
+
+### Added
+
+- `attachCallLiveness(source)` (npm): a `CallLivenessSource` reports signs of life (`CallLiveness` `{ key, waiting? }`)
+  of the work behind calls, such as the progress reports of the server-side operation a call runs. Each signal restarts
+  the repeat window (`repeat.withinMs`) of the unsettled calls with that `Idempotency-Key` and the idle timeout
+  (`attemptTimeoutMs`) of their current REST attempt, so a call whose action runs longer than `withinMs` and keeps
+  reporting resolves with its answer. `waiting: true` holds the window until the source signals the key again or is
+  detached. A muxws attempt keeps its `timeoutMs` from its start.
+
 ## [0.16.4] - 2026-11-28
 
 ### Added

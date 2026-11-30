@@ -73,7 +73,10 @@ Both are `DfViewSetError`s; see [Error Codes](../guide/error-codes).
 
 ```ts
 import {
+  attachCallLiveness,
   type CallEvent,
+  type CallLiveness,
+  type CallLivenessSource,
   IDEMPOTENCY_KEY_HEADER,
   idempotencyKeyHeader,
   inBackground,
@@ -127,14 +130,14 @@ interface RepeatOptions {
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `withinMs` | `600000` | Milliseconds after the first attempt within which a repeat may be sent; past it the call rejects with the error of its last attempt. `0` turns repeating off |
+| `withinMs` | `600000` | Milliseconds after the first attempt, or after the call's last `CallLiveness` signal, within which a repeat may be sent; past it the call rejects with the error of its last attempt. `0` turns repeating off |
 | `delayMs` | `1000` | Milliseconds before a repeat after a lost connection or a gateway status, doubled after each such repeat, at most `30000`. A repeat after an attempt's own timeout is sent without a delay |
 
 `repeat?: RepeatOptions` is an option of `route_rest`, `route_muxws`, `restViewSet` and
 `muxwsViewSet` ViewSets and of `RequestOptions`, where it overrides the proxy's for one call.
 `attemptTimeoutMs?: number` (default `30000`, `0` for none) is a REST option: an attempt times out
-after this many milliseconds without progress, counted from its start or its last upload or download
-progress event, whichever is later.
+after this many milliseconds without progress, counted from its start, its last upload or download
+progress event, or the call's last `CallLiveness` signal, whichever is latest.
 
 ### CallEvent
 
@@ -150,6 +153,24 @@ type CallEvent =
 | `start` | The call is issued, synchronously in `request()` | `background`: `RequestOptions.background`, or `true` inside `inBackground` |
 | `retry` | An attempt ended without an answer and a repeat will be sent | `failure`: how it ended; `attempt`: the number of the attempt that ended, 1 for the first; `delayMs`: the wait before the repeat |
 | `settle` | The call's promise settled | `ok`: false when it rejected; `error`: the rejection reason, the value the call's promise rejects with (an `AxiosError`, a `ViewSetRequestError`, a muxws error), present when `ok` is false |
+
+### CallLiveness, CallLivenessSource
+
+```ts
+interface CallLiveness {
+  readonly key: string; // the call's Idempotency-Key
+  readonly waiting?: boolean;
+}
+
+interface CallLivenessSource {
+  subscribe(listener: (signal: CallLiveness) => void): () => void;
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `key` | The `Idempotency-Key` of the call whose work shows a sign of life |
+| `waiting` | `true`: the work waits on something outside it; the call's repeat window does not run out until the same source sends the key without `waiting`, or is detached |
 
 ### PendingCall
 
@@ -177,4 +198,5 @@ interface PendingCall {
 | `onCallActivity(listener: (event: CallEvent) => void): () => void` | Calls `listener` for every `CallEvent` of every call issued through a proxy, REST and muxws alike; returns the function that removes it. A listener that throws is logged with `console.error` and affects neither the call nor the other listeners |
 | `pendingCalls(): readonly PendingCall[]` | Every call issued through a proxy that has not settled, oldest first; a snapshot |
 | `pendingCallCount(includeBackground = false): number` | The number of unsettled calls issued through a proxy; background calls are counted only with `includeBackground` |
+| `attachCallLiveness(source: CallLivenessSource): () => void` | Subscribes to `source`: each signal restarts the repeat window of every unsettled call with its `key` and the idle timeout of that call's current REST attempt. Returns the function that detaches the source and releases the calls it holds with `waiting`, their window counted from then. Attaching one source twice returns the first detach function |
 | `retryNow(): void` | Ends the delay of every call waiting to send a repeat, so each sends it now; the delay of such a call's next repeat starts again from `repeat.delayMs`. A muxws call waiting for its peer to reconnect keeps waiting |
