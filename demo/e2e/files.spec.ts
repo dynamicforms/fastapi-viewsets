@@ -10,10 +10,10 @@ import { expect, test, type Download, type Page } from '@playwright/test';
 
 const PAGE_SIZE = 50;
 const UPLOAD_NAME = 'upload.bin';
-// larger than the loopback socket buffers, which take in several MiB before the throttle holds the browser back
+// larger than the loopback socket buffers, which take in up to about 10 MiB of the body at once
 const UPLOAD_SIZE = 16 * 1024 * 1024;
-// bytes per second: the body takes about four seconds, enough for several progress events
-const UPLOAD_THROUGHPUT = 4 * 1024 * 1024;
+// bytes per second: the rest of the body takes three seconds or more, enough for several progress events
+const UPLOAD_THROUGHPUT = 2 * 1024 * 1024;
 const PDF_FILENAME = 'track-1-é.pdf';
 
 async function loadedCount(page: Page): Promise<number> {
