@@ -1,7 +1,7 @@
 <template>
   <div class="server-benchmark">
     <v-card variant="tonal" class="mb-4" data-testid="benchmark-setup">
-      <v-card-title class="text-subtitle-1">Setup</v-card-title>
+      <v-card-title class="text-body-large">Setup</v-card-title>
       <v-card-text>
         <div v-if="!info">{{ infoError ?? 'Reading the benchmark setup…' }}</div>
         <template v-else>
@@ -103,7 +103,7 @@
           <fieldset class="settings">
             <legend>Run</legend>
             <label class="operation">
-              <span class="text-caption">Operation</span>
+              <span class="text-body-small">Operation</span>
               <select v-model="operation" data-testid="bench-operation">
                 <option v-for="one in OPERATIONS" :key="one.value" :value="one.value">{{ one.title }}</option>
               </select>
@@ -155,7 +155,7 @@
             Stop
           </v-btn>
           <v-btn variant="text" :disabled="running" data-testid="bench-clear" @click="clear">Clear</v-btn>
-          <span class="text-caption" data-testid="bench-progress" :data-running="running">{{ progress }}</span>
+          <span class="text-body-small" data-testid="bench-progress" :data-running="running">{{ progress }}</span>
         </div>
       </v-card-text>
     </v-card>
@@ -218,12 +218,12 @@
           </tr>
         </tbody>
       </table>
-      <div v-if="loadgenSummary" class="text-caption mt-1" data-testid="bench-loadgen">{{ loadgenSummary }}</div>
+      <div v-if="loadgenSummary" class="text-body-small mt-1" data-testid="bench-loadgen">{{ loadgenSummary }}</div>
     </div>
 
     <div class="charts mb-4" data-testid="bench-chart">
       <figure v-for="level in chartLevels" :key="level" class="chart" :data-testid="`bench-chart-${level}`">
-        <figcaption class="text-subtitle-2">Throughput at c = {{ level }} (req/s)</figcaption>
+        <figcaption class="text-title-small">Throughput at c = {{ level }} (req/s)</figcaption>
         <div v-for="row in rows" :key="row.key" class="bar-row">
           <span class="bar-label">{{ rowLabel(row) }}</span>
           <span class="bar-track">
@@ -239,8 +239,8 @@
       </figure>
     </div>
 
-    <v-card variant="text" class="explanation text-body-2">
-      <v-card-title class="text-subtitle-1 px-0">What is measured</v-card-title>
+    <v-card variant="text" class="explanation text-body-medium">
+      <v-card-title class="text-body-large px-0">What is measured</v-card-title>
       <p>
         Each cell is one run of a load generator against the benchmark processes:
         <em>c</em>
