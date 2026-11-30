@@ -3,6 +3,8 @@
  * The server's `poll_after_ms` is only a floor: a client never polls sooner than advised, nor sooner
  * than the base interval. `previousDelay` is the un-jittered ladder interval; feeding back the jittered
  * delay would compound the jitter.
+ *
+ * Same algorithm as `vue/poll/poll.ts` in velis74/taskwire; a change goes into both.
  */
 
 /** The four constants of the cadence. */
