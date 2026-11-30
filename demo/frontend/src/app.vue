@@ -14,7 +14,7 @@
         />
         <div v-show="tab === 'library'" class="tab-page library">
           <div class="d-flex align-center flex-wrap ga-4 mb-4">
-            <h1 class="text-h5 mb-0">Music Library</h1>
+            <h1 class="text-headline-small mb-0">Music Library</h1>
             <v-btn-toggle v-model="transport" mandatory density="comfortable" color="primary">
               <v-btn value="rest" data-testid="transport-rest">REST</v-btn>
               <v-btn value="muxws" data-testid="transport-muxws">muxws</v-btn>
@@ -53,7 +53,7 @@
             >
               following changes
             </v-chip>
-            <span class="text-caption">
+            <span class="text-body-small">
               <span data-testid="loaded-count">{{ records.length }}</span>
               loaded
               <template v-if="!hasMore">· end of list</template>
@@ -90,7 +90,7 @@
                 </tr>
               </tbody>
             </table>
-            <div class="text-caption mt-2">
+            <div class="text-body-small mt-2">
               Sequential cost is close on both — once a connection is warm, HTTP header parsing against muxws frame
               decoding is a small difference. The burst column is the real one: a browser opens about six concurrent
               HTTP/1.1 connections per host, so the seventh request waits. muxws multiplexes all of them onto one
@@ -100,7 +100,7 @@
 
           <div v-if="error" data-testid="error" class="text-error mb-4">{{ error }}</div>
           <files-panel :transport="transport" :backend="backend" />
-          <div class="text-caption mb-2">
+          <div class="text-body-small mb-2">
             Click a Favorite cell to toggle it. Every tab showing this library applies the change.
           </div>
 
@@ -531,7 +531,7 @@ void followAndReload();
 :deep(.df-grid.cell) {
   border: 1px solid darkgray;
   border-radius: 4px;
-  padding: 0 0.25em;
+  padding-inline: 0.25em;
 }
 :deep(.df-grid.cell.favorite) {
   text-align: center;

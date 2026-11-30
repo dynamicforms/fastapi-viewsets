@@ -140,7 +140,9 @@ uv run python demo.py --db postgres://user:password@localhost:5432/ --benchmark
                                      # ... and the benchmark's Celery workers
 uv run python demo.py --db postgres://user:password@localhost:5432/ --bench-processes 4
                                      # ... with 4 uvicorn processes for the benchmark viewsets
-npm run test:e2e                     # drives the demo in a browser
+npx playwright install chromium firefox
+                                     # once: the browsers the e2e tests run in
+npm run test:e2e                     # drives the demo in Chromium and Firefox
 ```
 
 `DEMO_DATABASE_URL` can stand in for `--db`; `DEMO_API_PORT` and `DEMO_FE_PORT` move the backend and the frontend

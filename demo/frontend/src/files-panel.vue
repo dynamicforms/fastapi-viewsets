@@ -1,7 +1,7 @@
 <template>
   <v-card variant="outlined" density="compact" class="files-panel pa-2 mb-4">
     <div class="d-flex align-center flex-wrap ga-3">
-      <span class="text-subtitle-2">Files</span>
+      <span class="text-title-small">Files</span>
       <input ref="fileInput" type="file" data-testid="file-input" @change="onFileChosen" />
       <v-btn
         size="small"
@@ -13,21 +13,21 @@
       >
         Upload
       </v-btn>
-      <span v-if="progress !== null" class="text-caption">
+      <span v-if="progress !== null" class="text-body-small">
         <span data-testid="file-upload-progress">{{ progress }}%</span>
         ·
         <span data-testid="file-upload-events">{{ progressEvents }}</span>
         progress events
       </span>
-      <span v-if="uploadResult" class="text-caption" data-testid="file-upload-result">{{ uploadResult }}</span>
+      <span v-if="uploadResult" class="text-body-small" data-testid="file-upload-result">{{ uploadResult }}</span>
       <v-btn size="small" variant="tonal" :loading="downloading" data-testid="file-download" @click="download(1)">
         PDF of track 1
       </v-btn>
       <v-btn size="small" variant="text" data-testid="file-download-missing" @click="download(MISSING_TRACK)">
         PDF of a missing track
       </v-btn>
-      <span v-if="downloadResult" class="text-caption" data-testid="file-download-result">{{ downloadResult }}</span>
-      <span v-if="fileError" class="text-caption text-error" data-testid="file-error">{{ fileError }}</span>
+      <span v-if="downloadResult" class="text-body-small" data-testid="file-download-result">{{ downloadResult }}</span>
+      <span v-if="fileError" class="text-body-small text-error" data-testid="file-error">{{ fileError }}</span>
     </div>
   </v-card>
 </template>

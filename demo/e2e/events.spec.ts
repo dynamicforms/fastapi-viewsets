@@ -83,12 +83,17 @@ test('in a list sorted by Favorite a toggled row leaves its place in both tabs',
   // both tabs reload the list, and the rows they show again do not include it.
   await favoriteCell(editing, pk!).click();
   for (const page of [editing, watching]) {
+    // one reading of the rows per poll: between two readings a reload can empty them
     await expect
-      .poll(async () => (await firstFavorites(page)).length > 0 && (await favoriteCell(page, pk!).count()) === 0, {
-        timeout: CHANGE_TIMEOUT,
-      })
-      .toBe(true);
-    expect(new Set(await firstFavorites(page))).toEqual(new Set([before]));
+      .poll(
+        async () => {
+          const favorites = await firstFavorites(page);
+          if (favorites.length === 0 || (await favoriteCell(page, pk!).count()) > 0) return null;
+          return [...new Set(favorites)];
+        },
+        { timeout: CHANGE_TIMEOUT },
+      )
+      .toEqual([before]);
   }
 
   // Restored, which leaves the shared in-memory library as the other specs expect it.

@@ -10,13 +10,13 @@
     "docs:preview": "vitepress preview"
   },
   "dependencies": {
-    "vue": "^3.4.19",
-    "vuetify": "^3.9"
+    "vue": "^3.5.35",
+    "vuetify": "^4.3.5"
   },
   "devDependencies": {
     "sass": "^1.85.1",
-    "vite-plugin-vuetify": "^2.1.1",
-    "vitepress-plugin-crosslinks": "^1.0.0",
-    "vitepress": "2.0.0-alpha.21"
+    "vite-plugin-vuetify": "^2.1.3",
+    "vitepress": "2.0.0-alpha.21",
+    "vitepress-plugin-crosslinks": "^1.0.0"
   }
 }
