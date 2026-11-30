@@ -209,14 +209,14 @@ const items = new ItemApi({
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `attemptTimeoutMs` | `30000` | REST only: an attempt times out after this long without progress, counted from its start or its last upload or download progress event, so an upload whose bytes keep flowing does not time out; `0` sets none. Over muxws, `timeoutMs` is the timeout of one attempt |
-| `repeat.withinMs` | `600000` | A repeat is sent only this long after the first attempt; past it the call rejects with the error of its last attempt. `0` turns repeating off |
+| `attemptTimeoutMs` | `30000` | REST only: an attempt times out after this long without progress, counted from its start, its last upload or download progress event, or the call's last [sign of life](#call-liveness), so an upload whose bytes keep flowing does not time out; `0` sets none. Over muxws, `timeoutMs` is the timeout of one attempt, counted from its start |
+| `repeat.withinMs` | `600000` | A repeat is sent only this long after the first attempt or the call's last [sign of life](#call-liveness); past it the call rejects with the error of its last attempt. `0` turns repeating off |
 | `repeat.delayMs` | `1000` | The delay before a repeat after a lost connection or a gateway status, doubled after each, at most 30000 |
 
 `repeat` is an option of every proxy and of `RequestOptions`, where it applies to one call. The
 `/schema` request of the schema check is not repeated, except when `defaultSort()` sends it.
 
-A repeat over muxws waits for `peer.onReconnect`, at most until `withinMs` has elapsed. A peer that
+A repeat over muxws waits for `peer.onReconnect`, at most until the repeat window has run out. A peer that
 closes for good (`onClose` with `willRetry` false) ends the wait, and the call rejects with the
 `ConnectionClosed` its next `open()` throws.
 
@@ -246,6 +246,42 @@ const stop = onCallActivity((event) => {
   }
 });
 ```
+
+### Call liveness
+
+An action that runs longer than `repeat.withinMs` keeps its call alive through signs of life of its
+work. `attachCallLiveness(source)` takes a `CallLivenessSource`, whose `subscribe(listener)` reports a
+`CallLiveness` `{ key, waiting? }` for each sign of life of the work behind the call with that
+`Idempotency-Key`, such as a progress report of the server-side operation the call runs. Each signal:
+
+- restarts the call's repeat window: a repeat may be sent until `withinMs` after the last signal;
+- restarts the idle timeout of the call's current REST attempt (`attemptTimeoutMs`). A muxws attempt
+  keeps its `timeoutMs` from its start; an attempt that reaches it is repeated, and `Idempotency`
+  attaches the repeat to the running action.
+
+A call whose work stops signalling rejects with the first attempt that ends without an answer at or
+past `withinMs` after its last signal; with REST's idle timeout that is within `attemptTimeoutMs` of
+the window's end. `waiting: true` marks work that waits on something outside it, such as a user's
+answer: the window does not run out until the same source reports the key again without `waiting`, or
+is detached. Detaching a source releases the calls it holds, and their window counts from then. A
+signal for a key no unsettled call has is ignored; two unsettled calls with one key both take it.
+
+```ts
+import { attachCallLiveness, type CallLiveness } from '@dynamicforms/fastapi-viewsets';
+
+const listeners = new Set<(signal: CallLiveness) => void>();
+const detach = attachCallLiveness({
+  subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+});
+// on every progress report of the operation tracked under a call's key:
+listeners.forEach((listener) => listener({ key }));
+```
+
+taskwire's `viewsetCallSource()` (`taskwire/fastapi-viewsets`) attaches such a source for the
+operations it follows; see its fastapi-viewsets integration guide.
 
 Without `Idempotency` on the backend, a repeat runs the action again. A deployment whose backend does
 not use it sets `repeat: { withinMs: 0 }` on its proxies.

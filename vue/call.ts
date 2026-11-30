@@ -62,6 +62,8 @@ export type AttemptFailure = 'timeout' | 'lost' | null;
 export interface CallAttempt<R> {
   readonly result: Promise<R>;
   abandon(): void;
+  /** A sign of life of the call's work arrived: the attempt's own timeout counts from now. */
+  alive?(): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -292,6 +294,79 @@ function emit(event: CallEvent): void {
 }
 
 // ---------------------------------------------------------------------------
+// Call liveness
+// ---------------------------------------------------------------------------
+
+/**
+ * A sign of life of the work behind a call, as a `CallLivenessSource` reports it.
+ *
+ * `key` is the call's `Idempotency-Key`. With `waiting: true` the work waits on something outside it,
+ * such as a user's answer: the call's repeat window does not run out until the same source reports
+ * the key again without `waiting`, or is detached.
+ */
+export interface CallLiveness {
+  readonly key: string;
+  readonly waiting?: boolean;
+}
+
+/** Something that reports signs of life of the work behind calls, such as the server-side operation a call runs. */
+export interface CallLivenessSource {
+  /** Calls `listener` with every sign of life from now on; returns the function that stops it. */
+  subscribe(listener: (signal: CallLiveness) => void): () => void;
+}
+
+/** The live side of one unsettled call, as `attachCallLiveness` sources reach it. */
+interface LiveCall {
+  signal(source: CallLivenessSource, waiting: boolean): void;
+  release(source: CallLivenessSource): void;
+}
+
+/** The unsettled calls by key; two calls may share a key. */
+const liveCalls = new Map<string, Set<LiveCall>>();
+
+/** The attached sources and their detach functions. */
+const livenessSources = new Map<CallLivenessSource, () => void>();
+
+/**
+ * Takes the signs of life `source` reports into the timing of every call issued through a proxy,
+ * REST and muxws alike. Each signal for a call's key restarts the call's repeat window
+ * (`repeat.withinMs`) and the idle timeout of its current REST attempt (`attemptTimeoutMs`). A signal
+ * for a key no unsettled call has is ignored.
+ *
+ * Returns the function that detaches the source; the calls it holds with `waiting` are released
+ * then, and their window counts from that moment. Attaching one source twice returns the first
+ * detach function.
+ */
+export function attachCallLiveness(source: CallLivenessSource): () => void {
+  const existing = livenessSources.get(source);
+  if (existing !== undefined) return existing;
+  const unsubscribe = source.subscribe((signal) => {
+    for (const call of [...(liveCalls.get(signal.key) ?? [])]) call.signal(source, signal.waiting === true);
+  });
+  const detach = (): void => {
+    if (livenessSources.get(source) !== detach) return;
+    livenessSources.delete(source);
+    unsubscribe();
+    for (const calls of [...liveCalls.values()]) for (const call of [...calls]) call.release(source);
+  };
+  livenessSources.set(source, detach);
+  return detach;
+}
+
+function addLiveCall(key: string, call: LiveCall): () => void {
+  let calls = liveCalls.get(key);
+  if (calls === undefined) {
+    calls = new Set();
+    liveCalls.set(key, calls);
+  }
+  calls.add(call);
+  return () => {
+    calls.delete(call);
+    if (calls.size === 0 && liveCalls.get(key) === calls) liveCalls.delete(key);
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Repeats
 // ---------------------------------------------------------------------------
 
@@ -325,9 +400,11 @@ export function retryNow(): void {
 
 /**
  * Runs a call, starting the first attempt synchronously and repeating (after abandoning the failed
- * attempt) while `classify` reports a failure and `repeat.withinMs` has not elapsed. A throwing `start()`
- * is a failed attempt. `beforeRepeat(deadline)` runs after the delay and before each repeat; a repeat
- * past `deadline` is not sent.
+ * attempt) while `classify` reports a failure and the repeat window has not run out: `repeat.withinMs`
+ * after the first attempt or the call's last sign of life (`attachCallLiveness`), and never while a
+ * source holds the call with `waiting`. A throwing `start()` is a failed attempt. `beforeRepeat(deadline)`
+ * runs after the delay and before each repeat (`Infinity` while the call is held); a repeat past the
+ * window is not sent.
  */
 export async function runCall<R>(
   start: () => CallAttempt<R>,
@@ -339,25 +416,44 @@ export async function runCall<R>(
   const withinMs = repeat?.withinMs ?? DEFAULT_REPEAT_WITHIN_MS;
   const firstDelayMs = repeat?.delayMs ?? DEFAULT_REPEAT_DELAY_MS;
   let delayMs = firstDelayMs;
-  const deadline = Date.now() + withinMs;
+  let deadline = Date.now() + withinMs;
+  const holds = new Set<CallLivenessSource>();
+  let current: CallAttempt<R> | undefined;
+  const windowEnd = (): number => (holds.size > 0 ? Infinity : deadline);
+  const removeLive = addLiveCall(key, {
+    signal(source, waiting) {
+      deadline = Date.now() + withinMs;
+      if (waiting) holds.add(source);
+      else holds.delete(source);
+      current?.alive?.();
+    },
+    release(source) {
+      if (holds.delete(source)) deadline = Date.now() + withinMs;
+    },
+  });
 
-  for (let attemptNumber = 1; ; attemptNumber += 1) {
-    const attempt = startAttempt(start);
-    try {
-      return await attempt.result;
-    } catch (error) {
-      const failure = withinMs > 0 ? classify(error) : null;
-      if (failure === null) throw error;
-      attempt.abandon();
+  try {
+    for (let attemptNumber = 1; ; attemptNumber += 1) {
+      const attempt = startAttempt(start);
+      current = attempt;
+      try {
+        return await attempt.result;
+      } catch (error) {
+        const failure = withinMs > 0 ? classify(error) : null;
+        if (failure === null) throw error;
+        attempt.abandon();
 
-      const wait = failure === 'timeout' ? 0 : delayMs;
-      if (failure === 'lost') delayMs = Math.min(delayMs * 2, MAX_REPEAT_DELAY_MS);
-      if (Date.now() + wait >= deadline) throw error;
-      emit({ type: 'retry', key, failure, attempt: attemptNumber, delayMs: wait });
-      if (wait > 0 && (await repeatDelay(wait))) delayMs = firstDelayMs;
-      if (beforeRepeat) await beforeRepeat(deadline);
-      if (Date.now() >= deadline) throw error;
+        const wait = failure === 'timeout' ? 0 : delayMs;
+        if (failure === 'lost') delayMs = Math.min(delayMs * 2, MAX_REPEAT_DELAY_MS);
+        if (Date.now() + wait >= windowEnd()) throw error;
+        emit({ type: 'retry', key, failure, attempt: attemptNumber, delayMs: wait });
+        if (wait > 0 && (await repeatDelay(wait))) delayMs = firstDelayMs;
+        if (beforeRepeat) await beforeRepeat(windowEnd());
+        if (Date.now() >= windowEnd()) throw error;
+      }
     }
+  } finally {
+    removeLive();
   }
 }
 

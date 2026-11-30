@@ -185,7 +185,7 @@ proxy = new RestProxyImpl<number, Item, 'id'>({
 | `validateSchema` | `boolean` | Set `false` to skip the schema check on the first request |
 | `declares` | `readonly ViewSetMixinDeclaration[]` | The mixins the ViewSet declares, for that check |
 | `axiosInstance` | `AxiosInstance` | Optional custom axios instance (defaults to global axios) |
-| `attemptTimeoutMs` | `number` | Timeout of one attempt in milliseconds without progress, counted from its start or its last upload or download progress event; default `30000`, `0` for none |
+| `attemptTimeoutMs` | `number` | Timeout of one attempt in milliseconds without progress, counted from its start, its last upload or download progress event, or the call's last [sign of life](./idempotency#call-liveness); default `30000`, `0` for none |
 | `repeat` | `RepeatOptions` | When a call whose attempt ended without an answer is repeated; default `{ withinMs: 600000, delayMs: 1000 }` |
 | `events` | `EventClient` | The event client [`watch()`](../api/vue-mixins#watch) subscribes on; without it, `watch()` throws |
 

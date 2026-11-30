@@ -80,8 +80,9 @@ export interface MuxwsProxyOptions extends ProxyBaseOptions {
   /** The muxws peer the calls are sent on; see `MuxwsPeerSource`. */
   peer: MuxwsPeerSource;
   /**
-   * Per-attempt timeout in milliseconds, reply headers included. On expiry muxws resets the stream and
-   * the call is repeated (`ProxyBaseOptions.repeat`). Unset: no timeout.
+   * Per-attempt timeout in milliseconds, reply headers included, counted from the attempt's start; a
+   * sign of life of the call (`attachCallLiveness`) moves only its repeat window. On expiry muxws
+   * resets the stream and the call is repeated (`ProxyBaseOptions.repeat`). Unset: no timeout.
    */
   timeoutMs?: number;
   /**
@@ -308,6 +309,9 @@ function watchPeer(peer: MuxwsPeerLike): void {
   });
 }
 
+/** The longest delay `setTimeout` keeps; a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
 /**
  * Resolves when `peer` is open: at once if it is, on its next reconnect or final close otherwise, and
  * at `deadline` at the latest. A peer that does not report `isOpen`, or cannot report a reconnect, is
@@ -322,7 +326,7 @@ function waitForOpen(peer: MuxwsPeerLike, deadline: number): Promise<void> {
       watch.waiters.delete(done);
       resolve();
     };
-    const timer = setTimeout(done, Math.max(0, deadline - Date.now()));
+    const timer = setTimeout(done, Math.min(MAX_TIMER_MS, Math.max(0, deadline - Date.now())));
     watch.waiters.add(done);
   });
 }
