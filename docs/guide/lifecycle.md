@@ -20,7 +20,7 @@ Both `route_viewset` and `celery_viewset` (see [Routers & Decorators](./routers)
 the worker side:
 
 | Mode | Instance creation | State hooks |
-|------|-------------------|-------------|
+| --- | --- | --- |
 | `"singleton"` | One instance is created when the decorator runs and reused for every request. | `load_state()` / `save_state()` are called on every request, so state can be shared across multiple processes (e.g. via Redis). No locking — concurrent requests may race when writing state. |
 | `"per-request"` | A new instance is created for every incoming request. | Not called. Useful when the viewset needs per-request data (e.g. the current user - see [Context Processors](./context-processors)) with no shared state. |
 | `"instance-key"` | A new instance is created per request. | `load_state()` is called before the endpoint and `save_state()` after it, so state is loaded fresh and persisted on every request. Same race-condition caveat as `"singleton"`. |
@@ -31,7 +31,7 @@ the worker side:
 request:
 
 | Method | When called | Purpose |
-|--------|-------------|---------|
+| --- | --- | --- |
 | `async def load_state(self)` | Before the endpoint handler | Restore state from an external store |
 | `async def save_state(self)` | After the endpoint handler (in a `finally` block) | Persist state back to the external store |
 

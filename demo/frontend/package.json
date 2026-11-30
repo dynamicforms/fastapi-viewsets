@@ -25,6 +25,6 @@
     "@vue/tsconfig": "^0.7.0",
     "typescript": "^5",
     "vite": "^8",
-    "vue-tsc": "^2"
+    "vue-tsc": "^3"
   }
 }

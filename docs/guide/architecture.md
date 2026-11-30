@@ -258,7 +258,7 @@ actually does and why `"per-request"` skips both hooks, and note `depends()` run
 viewset instance state).
 
 | Piece | What it does | Guide |
-|---|---|---|
+| --- | --- | --- |
 | **Mixins** | Declare which HTTP operations exist (`ListMixin`, `CreateMixin`, ...) and what each one calls (`perform_list`, `perform_create`, ...) | [Python Mixins](./python-mixins) |
 | **`route_viewset`** | Registers a viewset class's routes on a FastAPI router; the entry point for every HTTP request | [Routers & Decorators](./routers) |
 | **`celery_viewset`** | Optionally moves the execution of a viewset's actions, all of them or those `include` / `exclude` select, to a Celery worker - transparent to everything else in this list | [Routers & Decorators](./routers#choosing-the-deferred-actions-include-and-exclude) |

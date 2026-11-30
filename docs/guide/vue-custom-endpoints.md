@@ -114,7 +114,7 @@ a transport implements, which is why a method written against it works unchanged
 muxws.
 
 | Argument | Value |
-|----------|-------|
+| --- | --- |
 | `method` | `'GET'` \| `'POST'` \| `'PUT'` \| `'PATCH'` \| `'DELETE'` |
 | `path` | relative to `basePath`: `''` for the collection, `'/search'`, `` `/${pk}/history` `` |
 | `options` | `{ query?, body?, headers?, key?, repeat?, background?, onUploadProgress?, responseType? }`, all optional |
@@ -190,7 +190,7 @@ The field name, `file` here, is the name of the BE method's `UploadFile` paramet
 With `responseType: 'blob'` the call resolves to a `FileDownload` instead of a decoded body:
 
 | Field | Type | Value |
-|-------|------|-------|
+| --- | --- | --- |
 | `blob` | `Blob` | The response body; its `type` is `contentType` |
 | `filename` | `string \| null` | From `Content-Disposition`: `filename*` (RFC 5987, e.g. `UTF-8''track-1-%C3%A9.pdf`) when present, else `filename`, else `null` |
 | `contentType` | `string` | The `Content-Type` header, `''` when there is none |
@@ -261,7 +261,7 @@ A factory-built ViewSet descends from `ViewSetInternals`, which holds what a Vie
 need and nothing a caller does:
 
 | Member | Type | Description |
-|--------|------|-------------|
+| --- | --- | --- |
 | `this.request(method, path, opts?)` | `ViewSetCall<R>` (`ViewSetCall<FileDownload>` with `responseType: 'blob'`) | Sends one call and returns the decoded body, or a `FileDownload` with `responseType: 'blob'`, with the call's `key`. Transport-independent. |
 | `this.basePath` | `string` | The base path, trailing slash removed, e.g. `'/items'` |
 

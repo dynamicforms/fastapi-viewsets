@@ -216,7 +216,7 @@ body as-is, and no headers/cookies are touched.
 `cookies` maps a cookie name to one of:
 
 | Value | Applied as |
-|-------|------------|
+| --- | --- |
 | `Cookie(value, max_age=, expires=, path=, domain=, secure=, httponly=, samesite=, partitioned=)` | `response.set_cookie(name, value, ...)` with these options |
 | `DeleteCookie(path=, domain=, secure=, httponly=, samesite=)` | `response.delete_cookie(name, ...)` with these options |
 | any other value | `response.set_cookie(name, str(value))` with Starlette's default options |
@@ -428,7 +428,7 @@ depends() ... → __call__ ... → execute() ... → viewset method
 `ActionExecution` (in `fastapi_viewsets.middleware`) is a frozen dataclass:
 
 | Field | Type | Description |
-|-------|------|-------------|
+| --- | --- | --- |
 | `viewset_class` | `type` | The viewset class |
 | `viewset` | `Any` | The instance the action executes on |
 | `action` | `str` | The name of the viewset method, e.g. `"create"` |
@@ -460,7 +460,7 @@ class Tracking(Middleware):
 ## Where each part runs
 
 | Part | In-process action | `celery_viewset` action |
-|------|-------------------|-------------------------|
+| --- | --- | --- |
 | `depends()` | FastAPI process | FastAPI process, before the call is handed on |
 | `__call__` | FastAPI process | FastAPI process, around handing the call on and receiving the result |
 | `execute()` | FastAPI process | Celery worker |
@@ -492,7 +492,7 @@ In `__call__`, a `celery_viewset` action's `call_next()` returns the result the 
 raises exactly one of:
 
 | Error | The action |
-|-------|------------|
+| --- | --- |
 | `ActionDispatchError` (503, `fastapi-viewsets.action_dispatch_failed`) | did not run: it was not sent, or the worker revoked, rejected or did not know it |
 | `ActionInterruptedError` (504 / 503, `fastapi-viewsets.action_interrupted`) | started and the worker ended it |
 | `ActionFailedError` (500, `fastapi-viewsets.action_failed`) | failed with an error that is not an `HTTPException`, or the worker failed around it |
@@ -514,7 +514,7 @@ call. A process runs `on_transition()` calls on a loop of its own, and execution
 the thread that runs them:
 
 | Pool | Loops of executions |
-|------|---------------------|
+| --- | --- |
 | `prefork` | one in each child process |
 | `prefork` with `--aconcurrency` ([async processes](./routers#async-processes)) | one in each child process; an async process runs all its executions on one loop |
 | `solo` | one in the worker process |
@@ -544,7 +544,7 @@ effective middlewares of the call's action (the global list plus the instances
 injects). `ActionTransition` (in `fastapi_viewsets.middleware`) is a frozen dataclass:
 
 | Field | Type | Description |
-|-------|------|-------------|
+| --- | --- | --- |
 | `kind` | `"dispatched" \| "not_run" \| "interrupted" \| "failed"` | What happened |
 | `viewset_class` | `type` | The viewset class |
 | `action` | `str` | The name of the viewset method |
@@ -553,7 +553,7 @@ injects). `ActionTransition` (in `fastapi_viewsets.middleware`) is a frozen data
 | `error` | `DfViewSetError \| None` | What the caller receives; `None` for `dispatched` |
 
 | `kind` | When | Where | `error` |
-|--------|------|-------|---------|
+| --- | --- | --- | --- |
 | `dispatched` | The call was sent to the broker | FastAPI process | `None` |
 | `not_run` | The worker will not run the call: revoked or expired before it started, unknown task, rejected message | Worker's supervisor | `ActionDispatchError` |
 | `interrupted` | The worker ended the execution from outside: hard time limit, termination, lost process | Worker's supervisor; for a process exit in a process no supervisor outlives (any pool but `prefork`), that process | `ActionInterruptedError` |
@@ -569,7 +569,7 @@ with SIGKILL reports none of them.
 Every other change of state is observed elsewhere:
 
 | Change | Observed by |
-|--------|-------------|
+| --- | --- |
 | received | `depends()`, `__call__` |
 | sent to the broker | `on_transition("dispatched")` |
 | could not be sent | `ActionDispatchError` out of `call_next()` in `__call__` |
@@ -583,7 +583,7 @@ never retried or delivered to the worker twice (see [Outcomes of a call](./route
 ## Built-in middleware
 
 | Middleware | Description |
-|------------|-------------|
+| --- | --- |
 | [`Session`](./authentication#rejecting-unauthenticated-requests-session) | Rejects a call without a user |
 | [`Authorization`](./authorization) | Checks the action's authorization configuration |
 | [`RateLimiter`](./rate-limiter) | Fixed-window request counting |

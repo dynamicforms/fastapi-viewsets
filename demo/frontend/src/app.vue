@@ -54,7 +54,8 @@
               following changes
             </v-chip>
             <span class="text-caption">
-              <span data-testid="loaded-count">{{ records.length }}</span> loaded
+              <span data-testid="loaded-count">{{ records.length }}</span>
+              loaded
               <template v-if="!hasMore">· end of list</template>
               <template v-if="lastLoadMs">· last page {{ lastLoadMs.toFixed(0) }} ms</template>
             </span>

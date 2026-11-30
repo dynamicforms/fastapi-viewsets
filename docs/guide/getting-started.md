@@ -131,7 +131,7 @@ app.include_router(router)
 This registers the following endpoints automatically:
 
 | Method | Path | Action |
-|--------|------|--------|
+| --- | --- | --- |
 | `GET` | `/items` | list |
 | `POST` | `/items` | create |
 | `POST` | `/items/bulk` | bulk_create |

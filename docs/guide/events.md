@@ -34,7 +34,7 @@ A deployment without muxws is complete; its frontends poll.
 The store assigns every event of a topic two integers:
 
 | Field | Value |
-|-------|-------|
+| --- | --- |
 | `rev` | `max(the topic's previous rev + 1, now in milliseconds)`. Strictly increasing per topic, and larger than every rev issued before the topic's counter was lost or dropped |
 | `prev` | The topic's rev before the event; `0` for a topic without one |
 
@@ -64,7 +64,7 @@ A topic is a string. Matching is exact. A client subscribes to and polls topics 
 cannot name the same topic:
 
 | Form | Syntax | Declared by | Example |
-|------|--------|-------------|---------|
+| --- | --- | --- | --- |
 | viewset | `/` followed by the path, the routed base path of a viewset | `route_viewset`, with the `include_router` prefixes | `/api/music` |
 | custom | `name` or `name:key`; `name` matches `[a-z0-9_.-]+`, `key` is non-empty | `source(name)` | `imports`, `imports:7` |
 
@@ -109,7 +109,7 @@ modules cannot publish under one name. `authorizer` is consulted by
 [`DeclaredSources()`](#declaredsources) for the source's topics.
 
 | Method | Effect |
-|--------|--------|
+| --- | --- |
 | `topic(key=None)` | `name:key`, or `name` without a key; `ValueError` when the result is not a topic |
 | `async publish(event, key=None)` | `publish(self.topic(key), event)` |
 | `async drop(key)` | Removes the rev and the log of `name:key` from the store. The topic's next event, if any, carries `prev` `0` |
@@ -174,7 +174,7 @@ command.
 process, created on first use.
 
 | | `MemoryEventStore()` | `RedisEventStore.from_url(url)`, `RedisEventStore(redis_client)` |
-|-|----------------------|-------------------------------------------------------------------|
+| --- | --- | --- |
 | Reach | the process | every process that reaches the Redis |
 | `append` | one synchronous step without an `await` | one Lua script |
 | `publish` | `deliver()` in the same process | `PUBLISH` on `{prefix}events`; the reader of every started process calls `deliver()` |
@@ -191,7 +191,7 @@ one loop only. `RedisEventStore` lives in `fastapi_viewsets.events.redis`, the o
 package that uses `redis`. Its keys:
 
 | Key | Content |
-|-----|---------|
+| --- | --- |
 | `{prefix}rev:{topic}` | The topic's rev, a decimal string without expiry |
 | `{prefix}log:{topic}` | The topic's log, a list of JSON entries, newest first, at most `viewsets_event_log_size` long, expiring `viewsets_event_log_ttl` seconds after the topic's last event |
 | `{prefix}events` | The pub/sub channel of every event |
@@ -212,7 +212,7 @@ each one polls, finds no event with its `prev`, and re-reads its state.
 `store.since(topic, after)` answers a poll:
 
 | Case | Answer |
-|------|--------|
+| --- | --- |
 | `after` is the topic's rev | `[]` |
 | the log holds the event whose `prev` is `after` | that event and every newer one, oldest first |
 | otherwise, a cursor ahead of the topic's rev included | `None` |
@@ -290,7 +290,7 @@ action_configuration({Session: False})(events_viewset)
 ```
 
 | Call | Transport | Request body | Answer |
-|------|-----------|--------------|--------|
+| --- | --- | --- | --- |
 | `POST {base_path}/subscribe` | muxws | `{"topic": "/api/music"}` | 200 `{"rev": 17}`, the topic's current rev; `{"rev": 17, "scope": "7"}` for a [scoped](#scoped-topics) topic |
 | `POST {base_path}/unsubscribe` | muxws | `{"topic": "/api/music"}` | 204, also for a topic the socket does not hold |
 | `POST {base_path}/poll` | REST and muxws | `{"cursors": {"/api/music": 17, "imports:7": null}, "scopes": {}}` | 200, [below](#poll) |
@@ -388,7 +388,7 @@ A poll carrying more than `settings.viewsets_event_max_subscriptions` cursors is
 `fastapi-viewsets.event_cursors_exceeded`. Otherwise every cursor is answered, in the request's order:
 
 | Topic and cursor | `rev` | `events` | `error`, `status` |
-|------------------|-------|----------|-------------------|
+| --- | --- | --- | --- |
 | a topic of neither form | `null` | `null` | the [error body](./error-codes#the-error-body) of `fastapi-viewsets.event_topic_invalid`, `422` |
 | refused by the authorizers or the gate run | `null` | `null` | the error body of the refusal: `fastapi-viewsets.event_topic_refused`, `fastapi-viewsets.event_scope_missing`, or the `code` of the `DfViewSetError` raised (`fastapi-viewsets.session_expired`, `fastapi-viewsets.not_authorized`, `fastapi-viewsets.rate_limited`, ...); `fastapi-viewsets.http_error` for an `HTTPException` without a `code`; `status` is the refusal's HTTP status |
 | a cursor, `scopes` present, and the topic's entry in `scopes` (absent for none) differs from the scope key the server resolves | the current rev | `null` | absent |
@@ -550,7 +550,7 @@ def make_viewset(router: APIRouter, model: type[BaseModel], name: str) -> type:
 ### The two names of a topic
 
 | Name | Value | Used by |
-|------|-------|---------|
+| --- | --- | --- |
 | client topic | the routed base path, `/api/v1/tags` or `/orgs/7/tags` | the client: `subscribe`, `poll`, `:topic` of a push |
 | store topic | `@{scope.name}:{key}`, e.g. `@app.tags.TagsViewSet:7` | `publish`, the store, the Redis keys and channel messages |
 
@@ -575,7 +575,7 @@ client value such as `request.headers` or `request.path_params` only when a chec
 validated it.
 
 | Answer | Key |
-|--------|-----|
+| --- | --- |
 | `int` (not `bool`) | `str(key)` |
 | `str` without whitespace and control characters | itself |
 | `None` | none: subscribe 403 `fastapi-viewsets.event_scope_missing`, poll `error: fastapi-viewsets.event_scope_missing, status: 403`, a write publishes nothing and logs a warning |
@@ -656,7 +656,7 @@ drop_subscriptions(lambda s: s.scope == str(org_id) and s.context.raw().get("use
 ### Edge cases
 
 | Case | Behaviour |
-|------|-----------|
+| --- | --- |
 | Resolver answers `None` | subscribe 403 `fastapi-viewsets.event_scope_missing`; poll `error: fastapi-viewsets.event_scope_missing`, `status: 403`; a write runs and publishes nothing, with a warning |
 | Resolver raises on a write | the write is refused before the action; the resolver runs after the whole command chain. A `celery_viewset` call of any action is refused the same way, before the dispatch |
 | Membership revoked | the next subscribe or poll refuses the topic and removes the server subscription; pushes are gated again after `viewsets_event_reauthorize_after`; `drop_subscriptions(where)` removes them at once |
@@ -735,7 +735,7 @@ for every push and for every event a `poll` answers after the cursor:
 `store_topic` and `scope` (the scope key of a scoped topic, else `None`):
 
 | Call | `peer` | `context` |
-|------|--------|-----------|
+| --- | --- | --- |
 | push | the socket of the subscription | the context of the `subscribe` call |
 | `poll` over muxws | the socket the poll arrived on | the context of the `poll` call |
 | `poll` over REST | `None` | the context of the `poll` call |
@@ -793,7 +793,7 @@ settings.viewsets_event_authorizers = [ViewsetTopics()]
 after each of its write actions, and after each action [configured with an `op`](#the-op-of-an-action):
 
 | `execution.action` | `op` | `changes` |
-|--------------------|------|-----------|
+| --- | --- | --- |
 | `create` | `created` | the pk of the returned record |
 | `bulk_create` | `created` | the pk of each returned record |
 | `update`, `partial_update` | `updated` | the pk of the returned record |
@@ -889,7 +889,7 @@ For a class with [`@event_scope`](#scoped-topics):
 `perform_*` method:
 
 | Key | Value | Effect |
-|-----|-------|--------|
+| --- | --- | --- |
 | `ChangeEvents` | `False` | No event for that viewset or action |
 | `ChangeEvents` | `True` or absent | The defaults |
 | `ChangeEvents` | `{"topic": "..."}` | A `str`, or a `Callable[[ActionExecution], str]`, the topic to publish to instead of the routed base path |
@@ -928,7 +928,7 @@ class SettingsViewSet(DjangoORMViewSet[int, Setting], RetrieveMixin, DestroyMixi
 ```
 
 | Action | `changes` |
-|--------|-----------|
+| --- | --- |
 | `destroy`, `bulk_destroy`, a custom action with a `pk` parameter | the `pk` argument, as in the table above |
 | any other | the pk of the returned record |
 
@@ -962,7 +962,7 @@ a subclass is used for every class, scoped ones included, and may return a scope
 ### Where it runs
 
 | Part | In-process action | `celery_viewset` action |
-|------|-------------------|-------------------------|
+| --- | --- | --- |
 | `__call__`, which stores the topic | FastAPI process | FastAPI process |
 | the resolver of a scoped class | FastAPI process, in `execute()` or `write_topic()` | FastAPI process, before the dispatch |
 | `execute()`, which publishes | FastAPI process | Celery worker |
@@ -1003,7 +1003,7 @@ async def archive(self, request: Request, context: Context, keys: list[int]) -> 
 `await write_topic(viewset, request, context)`, `viewset` a class or an instance:
 
 | Class | Topic |
-|-------|-------|
+| --- | --- |
 | with `@event_scope` | `@{name}:{key}` of the key under `SCOPE_CONTEXT_KEY`, which `ChangeEvents.__call__` stores for every action of the class, else of the key the resolver answers with `request` and `context`; `None` for a key of `None`; an exception of the resolver propagates |
 | without | the routed base path under `TOPIC_CONTEXT_KEY`, else `__viewset_metadata__["base_path"]`, else `None` |
 
@@ -1017,7 +1017,7 @@ another scoped class) answers `None`.
 ## Settings
 
 | Setting | Default | Meaning |
-|---------|---------|---------|
+| --- | --- | --- |
 | `viewsets_event_store` | `None` | The `EventStore`; `None` is one `MemoryEventStore` per process |
 | `viewsets_event_authorizers` | `[]` | The authorizers, in order; an empty list refuses every topic |
 | `viewsets_event_delivery_filters` | `[]` | The delivery filters, in order |
@@ -1034,7 +1034,7 @@ Every one is read on use. See [settings](../api/settings).
 ## Errors
 
 | Code | Status | Class | Raised when |
-|------|--------|-------|-------------|
+| --- | --- | --- | --- |
 | `fastapi-viewsets.event_topic_invalid` | 422 | `EventTopicInvalidError(topic)` | `subscribe` with a topic of neither form |
 | `fastapi-viewsets.event_topic_refused` | 403 | `EventTopicRefusedError(topic)` | No authorizer admitted the topic; or in a gate run a route dependency did not validate, the command chain did not reach the resolver, or it answered a status of 400 or above |
 | `fastapi-viewsets.event_scope_missing` | 403 | `EventScopeMissingError(topic)` | The scope resolver of a scoped topic answered `None` for the caller |

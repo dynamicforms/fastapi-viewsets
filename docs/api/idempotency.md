@@ -23,12 +23,12 @@ class Idempotency(Middleware):
 A [`Middleware`](../guide/command-middleware#class-based-middleware-middleware).
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `redis_client` | `redis.asyncio.Redis \| None` | `None` | Where the records live; `None` keeps them in the instance |
 | `key_prefix` | `str` | `"idempotency:"` | Prefix of the record key, the `:attached` key and the channel |
 
 | Method | Description |
-|--------|-------------|
+| --- | --- |
 | `async depends(request, cls, context) -> None` | Raises `IdempotencyKeyInvalidError` for an invalid `Idempotency-Key` |
 | `async __call__(request, viewset, context, call_next) -> ViewSetResult` | Runs `call_next()` under the key, attaches to the running call or returns the stored outcome; raises `IdempotencyKeyReusedError` for a key recorded with a different fingerprint, and raises a stored error outcome again. An events [gate run](../guide/events#the-gate-run) passes through |
 
@@ -47,14 +47,14 @@ operation but `/schema` of a viewset routed while `Idempotency` is in `settings.
 ## Settings
 
 | Attribute | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `settings.viewsets_idempotency_ttl` | `float` | `86400` | Seconds a stored outcome is kept |
 | `settings.viewsets_idempotency_lock_ttl` | `float` | `600` | Seconds a running record is kept after it was last extended; the process running the call extends it every third of this time |
 
 ## Functions
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `IDEMPOTENCY_KEY_HEADER` | `"Idempotency-Key"` |
 | `parse_idempotency_key(value: str) -> str` | The key carried by a header value that is a Structured Field string; surrounding spaces and tabs are ignored. Raises `IdempotencyKeyInvalidError` for a token, a parameter after the string, an escape other than `\"` and `\\`, a character outside printable ASCII, or an empty string |
 | `read_idempotency_key(request: Request) -> str \| None` | The key of the request's `Idempotency-Key` header, `None` without one. Raises `IdempotencyKeyInvalidError` for more than one such header or an invalid value |
@@ -63,7 +63,7 @@ operation but `/schema` of a viewset routed while `Idempotency` is in `settings.
 ## Errors
 
 | Class | Status | `code` | `params` |
-|-------|--------|--------|----------|
+| --- | --- | --- | --- |
 | `IdempotencyKeyInvalidError()` | 400 | `fastapi-viewsets.idempotency_key_invalid` | — |
 | `IdempotencyKeyReusedError(key)` | 422 | `fastapi-viewsets.idempotency_key_reused` | `{key}` |
 
@@ -109,7 +109,7 @@ type ViewSetCalls<M> = {
 ```
 
 | Where | Return type |
-|-------|-------------|
+| --- | --- |
 | `request()` (protected) | `ViewSetCall<R>` |
 | the actions of the mixin interfaces, `ViewSetProxyBase`, `RestProxyImpl`, `MuxwsProxyImpl` and factory-built ViewSets | `ViewSetActionCall<R>` |
 | `route_rest<M>()` with an options object, `route_muxws<M>()` | `RestProxy<M>`, `MuxwsProxy<M>`: `ViewSetCalls<M>` and `watch()` |
@@ -126,7 +126,7 @@ interface RepeatOptions {
 ```
 
 | Field | Default | Description |
-|-------|---------|-------------|
+| --- | --- | --- |
 | `withinMs` | `600000` | Milliseconds after the first attempt within which a repeat may be sent; past it the call rejects with the error of its last attempt. `0` turns repeating off |
 | `delayMs` | `1000` | Milliseconds before a repeat after a lost connection or a gateway status, doubled after each such repeat, at most `30000`. A repeat after an attempt's own timeout is sent without a delay |
 
@@ -146,7 +146,7 @@ type CallEvent =
 ```
 
 | Event | When | Fields |
-|-------|------|--------|
+| --- | --- | --- |
 | `start` | The call is issued, synchronously in `request()` | `background`: `RequestOptions.background`, or `true` inside `inBackground` |
 | `retry` | An attempt ended without an answer and a repeat will be sent | `failure`: how it ended; `attempt`: the number of the attempt that ended, 1 for the first; `delayMs`: the wait before the repeat |
 | `settle` | The call's promise settled | `ok`: false when it rejected; `error`: the rejection reason, the value the call's promise rejects with (an `AxiosError`, a `ViewSetRequestError`, a muxws error), present when `ok` is false |
@@ -168,7 +168,7 @@ interface PendingCall {
 ### Functions
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `IDEMPOTENCY_KEY_HEADER` | `'Idempotency-Key'` |
 | `newCallKey(): string` | A version 4 UUID: `crypto.randomUUID()`, or built from `crypto.getRandomValues()` where `randomUUID` is absent (an insecure context) |
 | `idempotencyKeyHeader(key: string): string` | `key` as a Structured Field string: quoted, `"` and `\` escaped. Throws `TypeError` for an empty key or one with a character outside printable ASCII |

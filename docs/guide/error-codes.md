@@ -32,7 +32,7 @@ over [muxws](./muxws) alike:
 ```
 
 | Field | Value |
-|-------|-------|
+| --- | --- |
 | `detail` | English text, interpolated from `detail_params` |
 | `detail_code` | the full code, `<namespace>.<code>` |
 | `detail_params` | the values `detail` was built from; `{}` without any |
@@ -41,7 +41,7 @@ over [muxws](./muxws) alike:
 The body is built from the exception the request raised:
 
 | Exception | Status | `detail_code` | `detail_params` |
-|-----------|--------|---------------|-----------------|
+| --- | --- | --- | --- |
 | a `DfViewSetError` (the package's errors, an application's subclass) | its own | its `code` | its `params` |
 | `RequestValidationError` (FastAPI's validation of the request, or raised by the endpoint) | 422 | `fastapi-viewsets.validation_failed` | `{}` |
 | Django's or adorm's `ValidationError`, when installed (see [Django's ValidationError](./django-integration#django-s-validationerror) and [adorm's errors](./adorm-integration#errors)) | 422 | `fastapi-viewsets.validation_failed` | `{}` |
@@ -91,7 +91,7 @@ routing errors are not the errors of a viewset: they are answered with the body 
 installed, as `fastapi-viewsets.http_error` with `detail` Starlette's text and the status in `detail_params`:
 
 | Request | Status | Body |
-|---------|--------|------|
+| --- | --- | --- |
 | a path no route matches | 404 | `{"detail": "Not Found", "detail_code": "fastapi-viewsets.http_error", "detail_params": {"status": 404}, "field_errors": {}}` |
 | a method the route of the path does not serve | 405 | `{"detail": "Method Not Allowed", "detail_code": "fastapi-viewsets.http_error", "detail_params": {"status": 405}, "field_errors": {}}`, with `Allow` |
 
@@ -111,7 +111,7 @@ The namespace names the package that declared the code. The package exports its 
 same values in Python and TypeScript:
 
 | Constant | Value | Codes |
-|----------|-------|-------|
+| --- | --- | --- |
 | `ERROR_NAMESPACE` | `fastapi-viewsets` | the codes this package declares, e.g. `fastapi-viewsets.not_found` |
 | `ERROR_NAMESPACE_PYDANTIC` | `pydantic` | pydantic's error types in field errors that do not become a [field error code](#field-error-codes), e.g. `pydantic.json_invalid`, and `pydantic.custom_error` |
 | `ERROR_NAMESPACE_DJANGO` | `django` | Django's validation codes in field errors that do not become a [field error code](#field-error-codes), e.g. `django.unique_for_date` |
@@ -136,7 +136,7 @@ see [Frontend](#translating-the-codes).
 ### Built-in errors
 
 | Class | Status | `code` | `params` |
-|-------|--------|--------|----------|
+| --- | --- | --- | --- |
 | `NotFoundError(pk)` | 404 | `fastapi-viewsets.not_found` | `{pk}` |
 | `ReadOnlyCollectionError()` | 405 | `fastapi-viewsets.read_only` | — |
 | `SessionExpiredError()` | 401 | `fastapi-viewsets.session_expired` | — |
@@ -168,7 +168,7 @@ viewset whose headers no route can be matched against; `reason` is `address_miss
 The codes the package answers errors with that no exception class of its own carries:
 
 | `code` | Status | `params` | When |
-|--------|--------|----------|------|
+| --- | --- | --- | --- |
 | `fastapi-viewsets.validation_failed` | 422 | — | a `RequestValidationError`, or Django's or adorm's `ValidationError` when installed; the failures are in `field_errors` |
 | `fastapi-viewsets.http_error` | the exception's | `{status}`, and `{detail}` for a `detail` that is not a string | an `HTTPException` that is not a `DfViewSetError` |
 
@@ -176,7 +176,7 @@ The cursor codes, raised as `fastapi_viewsets.cursor.CursorError` (a `ValueError
 and `params`) when cursor pagination rejects a request, and surfaced through `CursorRequestError`:
 
 | `code` | `params` | When |
-|--------|----------|------|
+| --- | --- | --- |
 | `fastapi-viewsets.cursor_unreadable` | `{error}` | the cursor string does not decode |
 | `fastapi-viewsets.cursor_missing_position` | — | it decodes but carries no position |
 | `fastapi-viewsets.cursor_stale` | — | it was issued for a different ordering or filter |
@@ -196,7 +196,7 @@ The errors that end a call to a `celery_viewset` action without its result, by `
 [Outcomes of a call](./routers#outcomes-of-a-call)):
 
 | `code` | `reason` | The action |
-|--------|----------|------------|
+| --- | --- | --- |
 | `fastapi-viewsets.action_dispatch_failed` | `send` | was not sent: the broker is unreachable, or the message cannot be encoded |
 | | `serialization` | was not sent: its arguments, context or request cannot be serialized (e.g. a `BackgroundTasks` argument, see [Arguments and results](./routers#arguments-and-results)) |
 | | `unknown_task` | did not run: the worker has no task of that name |
@@ -255,7 +255,7 @@ They hold the error, not the response body; the body is built when the response 
 when it was raised:
 
 | Error | Stored fields | Rebuilt as |
-|-------|---------------|------------|
+| --- | --- | --- |
 | a `DfViewSetError` | `status_code`, `detail`, `headers`, `class`, `code`, `params` | the class `class` names where `fastapi_viewsets.exceptions` defines it, else `DfViewSetError` |
 | another `HTTPException` | `status_code`, `detail`, `headers` | `HTTPException` |
 | `RequestValidationError`, or Django's or adorm's `ValidationError` converted to a `RequestValidationError` of its field errors | `status_code` 422, pydantic's errors as `detail`, `headers` null, `class` `"RequestValidationError"` | `RequestValidationError` |
@@ -280,7 +280,7 @@ A failed call throws an `AxiosError` over REST and a `ViewSetRequestError` over 
 is the only place the client describes an error itself:
 
 | The call | `detail_code` | `detail_params` |
-|----------|---------------|-----------------|
+| --- | --- | --- |
 | got no response: a network failure, a timeout, a cancelled request, a muxws stream reset or a lost connection, any error without `response` | `fastapi-viewsets.no_response` | — |
 | got a response whose body is not an `ApiErrorBody`: a proxy's HTML 502, a route of the application without `install_error_handlers` | `fastapi-viewsets.unexpected_response` | `{status}`, null where the response has none |
 
@@ -300,7 +300,7 @@ try {
 `toErrorDescription(body)` converts an `ApiErrorBody`:
 
 | Field | Value |
-|-------|-------|
+| --- | --- |
 | `code` | `detail_code`, unchanged |
 | `params` | `detail_params`, as the server sent them |
 | `detail` | `detail`, unchanged |
@@ -387,7 +387,7 @@ codes and their params are listed in `FIELD_ERROR_PARAMS` (`fastapi_viewsets`) a
 `FIELD_ERROR_PARAM_NAMES` (TS package):
 
 | `code` | Params | Meaning |
-|--------|--------|---------|
+| --- | --- | --- |
 | `fastapi-viewsets.required` | — | no value given, or null where null is not allowed |
 | `fastapi-viewsets.min_length` | `minLength` | too few characters, items or bytes |
 | `fastapi-viewsets.max_length` | `maxLength` | too many characters, items or bytes |
@@ -429,7 +429,7 @@ pydantic error types become these codes as follows. Keys of pydantic's `ctx` tha
 out:
 
 | `code` | pydantic types | Params from `ctx` |
-|--------|----------------|-------------------|
+| --- | --- | --- |
 | `required` | `missing`, `missing_argument`, `missing_keyword_only_argument`, `missing_positional_only_argument` | — |
 | `min_length` | `string_too_short`, `too_short`, `bytes_too_short` | `min_length` |
 | `max_length` | `string_too_long`, `too_long`, `bytes_too_long`, `url_too_long` | `max_length` |
@@ -580,7 +580,7 @@ The `params` of `pydantic.custom_error` are `{type, ctx}`; `type` is the applica
 The codes this package raises, with their `detail`:
 
 | `code` | `detail` | Params |
-|--------|----------|--------|
+| --- | --- | --- |
 | `fastapi-viewsets.not_found` | `Item with pk {pk} not found` | `pk` |
 | `fastapi-viewsets.read_only` | `This collection is read-only` | — |
 | `fastapi-viewsets.session_expired` | `Session expired or invalid` | — |
@@ -614,7 +614,7 @@ The codes this package raises, with their `detail`:
 The codes the client builds in `errorBodyOf()`:
 
 | `code` | `detail` | Params |
-|--------|----------|--------|
+| --- | --- | --- |
 | `fastapi-viewsets.no_response` | `The server did not answer` | — |
 | `fastapi-viewsets.unexpected_response` | `The server answered with status {status} and a body that is not an error body`; `unknown` for a `status` of null | `status` |
 

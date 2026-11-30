@@ -46,7 +46,7 @@ interface RestProxyOptions {
 ## Parameters
 
 | Parameter | Type | Description |
-|-----------|------|-------------|
+| --- | --- | --- |
 | `viewSetClass` | `abstract new (...args) => any` | Viewset class — never instantiated. Only its `static declares` is read, and handed to the proxy for the schema check. |
 | `basePath` | `string` | Base URL path, e.g. `'/items'`. Trailing slash is stripped automatically. |
 | `pkFieldName` | `string` | Name of the PK field on the model |
@@ -105,7 +105,7 @@ its `error.response.data` is the object a JSON call has. A repeat is sent with t
 ## HTTP mapping
 
 | Method | HTTP verb | URL |
-|--------|-----------|-----|
+| --- | --- | --- |
 | `list()` | `GET` | `{basePath}` (header `X-List-Shape: plain`) |
 | `listPage(params)` | `GET` | `{basePath}` (query: `offset`, `limit`; header `X-List-Shape: paginated`) |
 | `listCursor(params)` | `GET` | `{basePath}` (query: `cursor`, `limit`; header `X-List-Shape: cursor`) |

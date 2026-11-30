@@ -30,7 +30,7 @@ def route_viewset(
 ### Parameters
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `router` | `APIRouter` | — | The FastAPI router to register routes on, for REST and muxws alike; include it in the application |
 | `base_path` | `str` | — | URL prefix for all endpoints, e.g. `"/items"` |
 | `lifecycle` | `LifecycleType` | `"singleton"` | Instance lifecycle — see [ViewSet Lifecycle](./lifecycle) |
@@ -87,7 +87,7 @@ The decorator derives an OpenAPI tag from the class name with `default_tag_name(
 4. The words are joined with single spaces and the first character is uppercased.
 
 | Class | Tag |
-|-------|-----|
+| --- | --- |
 | `ItemViewSet` | `Item` |
 | `UserProfileViewSet` | `User profile` |
 | `APIKeyViewSet` | `API key` |
@@ -190,7 +190,7 @@ def celery_viewset(
 ### Parameters
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `celery_app` | `Celery` | — | The Celery application instance |
 | `task_prefix` | `str` | — | Prefix for all registered Celery task names, e.g. `"items"` |
 | `lifecycle` | `LifecycleType` | `"singleton"` | Instance lifecycle on the worker side (same semantics as `route_viewset` — see [ViewSet Lifecycle](./lifecycle)) |
@@ -266,7 +266,7 @@ defers every other action, a custom action added later included.
 An entry is one of:
 
 | Entry | Matches |
-|-------|---------|
+| --- | --- |
 | `str` | The action with exactly this name; the string has no pattern semantics |
 | `re.Pattern[str]` | Every action whose name the pattern matches whole (`fullmatch`) |
 
@@ -312,7 +312,7 @@ Each deferred action is registered as a Celery task named `{task_prefix}.{route_
 name, which is the method's name unless the route states one:
 
 | Method | Task name (prefix `"items"`) |
-|--------|------------------------------|
+| --- | --- |
 | `list_items` | `items.list_items` |
 | `retrieve` | `items.retrieve` |
 | `create` | `items.create` |
@@ -421,7 +421,7 @@ hints (TypeVars of a generic viewset resolved against the decorated class, `Anno
 included), with a pydantic `TypeAdapter` built once per hint; the task message is JSON.
 
 | Value | How it crosses |
-|---|---|
+| --- | --- |
 | A model, an optional model, a list or tuple of models | Dumped by field name, validated as its model in the worker. A create body crosses without its primary key and a partial update body with the fields the request stated; the action receives them as it does in the FastAPI process |
 | Any other annotation (`date`, `datetime`, `time`, `timedelta`, `UUID`, `Decimal`, enums, `Literal`, `set`, `frozenset`, `tuple`, paths, unions, collections of these, a model inside a collection, a [type of your own](#types-of-your-own)) | Dumped in pydantic's JSON mode, validated from JSON with the same hint. An `Any` inside the annotation crosses as an unannotated value |
 | `bytes` (also inside unions and collections) | Base64. Inside a model, the model's own `ser_json_bytes` / `val_json_bytes` configuration applies |
@@ -436,7 +436,7 @@ included), with a pydantic `TypeAdapter` built once per hint; the task message i
 The result crosses by the value the action returns:
 
 | Result | How it crosses |
-|---|---|
+| --- | --- |
 | A `Response` whose body is in memory (`Response`, `JSONResponse`, `HTMLResponse`, `PlainTextResponse`, `RedirectResponse` and their subclasses) | Its class, status code, raw headers (`Set-Cookie`, `Content-Disposition`, `Content-Length` included), body and media type, unchanged. A subclass defined inside a function crosses as its nearest importable base class |
 | A `ViewSetResult` | Its status code, headers and cookies (a `Cookie` or `DeleteCookie` with all of its options), and its body by the type argument of the `-> ViewSetResult[X]` annotation |
 | Any other value | By the return annotation, `-> ViewSetResult[X]` read as `X`, as an argument by its parameter's annotation: refused when the annotation is one pydantic cannot validate or does not describe the value |
@@ -447,7 +447,7 @@ processes. A pydantic model's fields are encoded by the model itself.
 Some values exist only in the process that holds them, and are refused whatever the annotation:
 
 | Value | Why |
-|---|---|
+| --- | --- |
 | `WebSocket` | A connection held open by the FastAPI process |
 | `BackgroundTasks`, or a `Response` with a `background` task | Background tasks run in the FastAPI process after the response is sent |
 | `StreamingResponse` | Its body is produced by an iterator in the process that returned it |
@@ -532,7 +532,7 @@ class Token(SerializableObject):
 For explicit control over which mode is applied, use the low-level decorators directly:
 
 | Decorator | Use in |
-|-----------|--------|
+| --- | --- |
 | `celery_viewset_client` | FastAPI process only |
 | `celery_viewset_server` | Celery worker process only |
 
@@ -545,7 +545,7 @@ Both take the same `include` and `exclude` parameters as `celery_viewset`, and r
 ### Result queue helpers
 
 | Function | Description |
-|----------|-------------|
+| --- | --- |
 | `get_result_queue_key(task_prefix)` | The queue key of a prefix, which `start_result_reader` takes |
 | `get_process_queue_key(queue_key)` | The Redis list this process receives a queue key's results on |
 | `get_registered_queue_keys()` | Every queue key a `celery_viewset_client` registered |
@@ -557,7 +557,7 @@ Both take the same `include` and `exclude` parameters as `celery_viewset`, and r
 Every task carries, beside the action's own arguments, the call's data under reserved kwargs:
 
 | Kwarg | Content |
-|-------|---------|
+| --- | --- |
 | `_context` | The call's context, serialized whether or not the action declares a `context` parameter. A `LazyObject` crosses as its recipe, resolved only where it is awaited |
 | `_request` | The call's ASGI scope without the body: method, path, query string, headers, path parameters, client and server address |
 | `_parent` | The `ExecutionRef` of the execution in which the call was dispatched |
@@ -586,7 +586,7 @@ own `except` clauses at the points listed below; each outcome arrives as one of 
 errors (see [Error Codes](./error-codes#executor-outcomes)):
 
 | What happens | Caller receives | Observed in the worker by |
-|---|---|---|
+| --- | --- | --- |
 | The action returns | its result | `execute()` |
 | The action raises an `HTTPException` | that exception: a `DfViewSetError` of a class `fastapi_viewsets.exceptions` defines keeps its class, `code`, `params` and headers, any other one is rebuilt as `HTTPException` or `DfViewSetError` with the same fields | `execute()` |
 | The worker finds the request invalid (`RequestValidationError`, e.g. a filter value that does not convert) | that `RequestValidationError`, answered 422 `fastapi-viewsets.validation_failed` | `execute()` |

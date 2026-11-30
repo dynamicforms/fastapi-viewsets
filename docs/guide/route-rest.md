@@ -41,7 +41,7 @@ function route_rest<M>(
 ## Parameters
 
 | Parameter | Type | Description |
-|-----------|------|-------------|
+| --- | --- | --- |
 | `viewSetClass` | class | The viewset class (used only as a type token; not instantiated) |
 | `basePath` | `string` | Base URL path, e.g. `'/items'` |
 | `pkFieldName` | `string` | Name of the PK field on the model, e.g. `'id'` |
@@ -179,7 +179,7 @@ proxy = new RestProxyImpl<number, Item, 'id'>({
 `RestProxyImpl` accepts a single `RestProxyOptions` object:
 
 | Option | Type | Description |
-|--------|------|-------------|
+| --- | --- | --- |
 | `basePath` | `string` | Base URL path, e.g. `'/items'` |
 | `pkFieldName` | `string` | Name of the PK field on the model, e.g. `'id'` |
 | `validateSchema` | `boolean` | Set `false` to skip the schema check on the first request |
@@ -192,7 +192,7 @@ proxy = new RestProxyImpl<number, Item, 'id'>({
 The difference between the two approaches:
 
 | | `route_rest(...)` | `new RestProxyImpl(...)` |
-|---|---|---|
+| --- | --- | --- |
 | Typical use | Application code | Tests / advanced use |
 | Type inference | Via generic `M` parameter | Via generic type parameters on class |
 | ViewSet class argument | Required (type token) | Not needed |
@@ -212,15 +212,15 @@ const created = await call;
 ```
 
 An attempt that ends without an answer — an axios error without `response` (a network error, the
-attempt's `attemptTimeoutMs` passing without progress), or `502`, `503`, `504` from a gateway — is aborted and repeated with
-the same key, and with the headers the first attempt was sent with;
+attempt's `attemptTimeoutMs` passing without progress), or `502`, `503`, `504` from a gateway — is aborted and repeated
+with the same key, and with the headers the first attempt was sent with;
 the backend's `Idempotency` middleware answers the repeat with the outcome of the first attempt. The
 rules and the options are in [Idempotent Calls](./idempotency#frontend).
 
 ## HTTP mapping
 
 | Method | HTTP call |
-|--------|-----------|
+| --- | --- |
 | `list()` | `GET /items` |
 | `retrieve(pk)` | `GET /items/{pk}` |
 | `create(data)` | `POST /items` |
@@ -280,7 +280,7 @@ not list `/schema` is read relative to `basePath`.
 ### What gets checked
 
 | Situation | Warning message |
-|-----------|----------------|
+| --- | --- |
 | The ViewSet declares an action the BE viewset does not serve | `declares 'create' but the BE viewset serves no such endpoint` |
 | The BE serves a standard endpoint the ViewSet never declared | `BE serves 'POST /items' but the ViewSet declares no create` |
 | The BE serves a custom endpoint the ViewSet has no method for | `BE serves 'GET /items/top-rated' but the ViewSet has no 'topRated()' or 'top_rated()' method` |
@@ -298,7 +298,7 @@ the operation's `x-viewset-action` extension; the path is not read for it. The F
 name in camelCase or the name itself:
 
 | BE endpoint | BE method (`x-viewset-action`) | FE method |
-|-------------|--------------------------------|-----------|
+| --- | --- | --- |
 | `GET /items/search` | `search` | `search()` |
 | `GET /items/top-rated` | `top_rated` | `topRated()` or `top_rated()` |
 | `POST /items/{pk}/approve` | `approve` | `approve()` |

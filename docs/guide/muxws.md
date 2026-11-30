@@ -79,7 +79,7 @@ The transport builds an ASGI `http` request from a command and sends the applica
 back as the reply:
 
 | Request | Built from |
-|---------|------------|
+| --- | --- |
 | method, path, query string | `:method`, `:path`, `:query` |
 | headers | the WebSocket handshake's headers, then `base_headers`, then the headers stated on the stream; see [Authentication](#authentication) |
 | body | the stream's payload, re-encoded as JSON |
@@ -272,7 +272,7 @@ unsubstituted.
 `fastapi_viewsets.mux_ws` exports, besides `process_command` and `transports`:
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `schema_for(base_path)` | The OpenAPI document of the viewset registered at `base_path` as reachable over muxws, or `None` |
 | `registered_viewsets()` | The registered viewset classes mapped to their base paths |
 | `is_registered(cls)` | Whether `cls` is registered on muxws |
@@ -285,7 +285,7 @@ unsubstituted.
 `fastapi_viewsets.routing` holds the routing both transports share:
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `TransportRoute` | An `APIRoute` that matches only requests arriving over one of its `transports` (a `frozenset` of `"rest"`, `"muxws"`), and answers every error of its request with the [error body](./error-codes#the-routes-of-a-viewset) |
 | `transport_route_class(base, transports)` | The route class `route_viewset` registers an endpoint with: the router's `route_class` restricted to `transports` |
 | `request_transport(scope)` | The transport a request arrived over: `scope["fastapi_viewsets.transport"]`, or `"rest"` without it |
@@ -391,7 +391,7 @@ decode/re-encode per call: about 15% of a read, a third of a large write.
 The demo — 5000 records, localhost, Python client, so no browser connection limit in play:
 
 | | sequential p50 | sequential p95 | 100 requests at once |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | REST | 1.02 ms | 1.18 ms | 155.7 ms |
 | muxws | 0.44 ms | 0.57 ms | 36.6 ms |
 

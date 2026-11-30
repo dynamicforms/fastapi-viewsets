@@ -799,6 +799,8 @@ class EventClientImpl implements EventClient {
     }
     const inFlight = calls;
     const before = inFlight.get(topic);
+    // `let`: run()'s finally reads `done`, and runs before the assignment when op() throws synchronously
+    // eslint-disable-next-line prefer-const
     let done: Promise<void> | undefined;
     const run = async (): Promise<void> => {
       if (before) await before;

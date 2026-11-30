@@ -73,7 +73,7 @@ Each entry is an `EndpointDoc` (a `TypedDict`, `fastapi_viewsets.endpoint_docs`)
 omitted is left alone:
 
 | field | |
-|---|---|
+| --- | --- |
 | `summary` | one line, shown in the operation list |
 | `description` | markdown, shown when the operation is expanded |
 | `response_description` | describes the 200 rather than the request |
@@ -124,7 +124,7 @@ applied from the base class down; within one class, `'*'` comes before the actio
 entry replaces a field, except:
 
 | field | merged |
-|---|---|
+| --- | --- |
 | `parameters` | per parameter |
 | `responses` | per status with `merge_responses()`, starting from the endpoint's entry of that status (the mixin's, the package's) |
 | `openapi_extra` | `parameters` lists concatenated; dicts merged per key, recursively; any other value replaced (`security`, …): `merge_openapi_extra(base, extra)` |
@@ -160,7 +160,7 @@ of that class.
 Every parameter the package declares has a default description:
 
 | parameter | description |
-|---|---|
+| --- | --- |
 | `pk` | the `Field(description=...)` of the model's primary key field, else `Primary key of the record.` |
 | `sort` | the ordering syntax (`SORT_DESCRIPTION`) |
 | `offset` | `OFFSET_DESCRIPTION` |
@@ -213,7 +213,7 @@ cannot execute requests — links to the page that can. See `demo/backend/openap
 ## Which to use
 
 | scope | mechanism |
-|---|---|
+| --- | --- |
 | what a group of endpoints is called | `settings.viewsets_tag_name` (default `default_tag_name`) |
 | what a group of endpoints is | the viewset's docstring |
 | what one endpoint does | `@endpoint_docs` |
@@ -234,7 +234,7 @@ Every operation of a viewset documents its error responses with the named schema
 has a description. Nothing to write:
 
 | status | when | examples |
-|---|---|---|
+| --- | --- | --- |
 | `404` | the operations that address an item by `pk` (`retrieve`, `update`, `partial_update`, `destroy`) and by the keys of the body (`bulk_update`, `bulk_partial_update`): `fastapi-viewsets.not_found` | `not_found` |
 | `422` | the request failed validation, `fastapi-viewsets.validation_failed` with `field_errors`; with the `Idempotency` middleware `fastapi-viewsets.idempotency_key_reused`; on the events `subscribe` `fastapi-viewsets.event_topic_invalid`, on `poll` `fastapi-viewsets.event_cursors_exceeded` | `validation_failed`, `idempotency_key_reused`, and the endpoint's own code |
 | `500` | an exception without a handler, `fastapi-viewsets.unhandled_error`; a deferred action that failed, `fastapi-viewsets.action_failed` | `unhandled_error` |
@@ -263,7 +263,7 @@ editing a generated document.
 `merge_responses(*responses)` merges entries by status, in either form, and returns a new dict with string keys:
 
 | part | merged |
-|---|---|
+| --- | --- |
 | `description` | joined as paragraphs (`\n\n`), each paragraph once |
 | `content` | per media type; a media type of one entry only is kept as it is |
 | `examples` | by name, a later example replaces one of the same name; a lone `example` becomes a named one (`example`, `example_2`, …), unless an equal example is there |

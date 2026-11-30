@@ -37,14 +37,14 @@ CollectionViewSet(container, pk_field="id")
 ```
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `container` | `Iterable[T] \| MutableSequence[T] \| MutableSet[T] \| MutableMapping[K, T]` | — | Backing collection |
 | `pk_field` | `str` | `"id"` | Attribute/key name used as primary key |
 
 ### Supported container types
 
 | Type | Read | Write |
-|------|------|-------|
+| --- | --- | --- |
 | `Iterable` (non-mutable) | ✅ | ❌ |
 | `MutableSequence` (e.g. `list`) | ✅ | ✅ |
 | `MutableSet` (e.g. `set`) | ✅ | ✅ |

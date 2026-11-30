@@ -498,7 +498,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `toErrorDescription()`:
 
   | 0.11.4 | 0.12.0 |
-  |--------|--------|
+  | --- | --- |
   | `not_found` | `fastapi-viewsets.not_found` |
   | `read_only` | `fastapi-viewsets.read_only` |
   | `session_expired` | `fastapi-viewsets.session_expired` |

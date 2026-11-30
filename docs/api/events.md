@@ -53,7 +53,7 @@ assignment or as a `ClassVar`; a subclass that annotates either one as a field
 ### Functions
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `async publish(topic: str, event: Event) -> tuple[int, int]` | Validates `topic`, records the event's `event_name`, payload and `event_version` with `store.append`, carries it to every process with `store.publish`, and returns `(rev, prev)`. Raises `ValueError` for a topic that is neither a viewset topic, a custom topic nor a scoped topic `@{name}:{key}`, and `TypeError` for an `event` that is not an `Event`; an exception of `store.publish` is logged at warning level and not raised. `OverflowError` of `store.append` propagates |
 | `source(name: str, authorizer: EventAuthorizer \| None = None) -> Source` | `Source(name, authorizer)` |
 | `declared_source(name: str) -> Source \| None` | The source declared as `name` in this process |
@@ -70,7 +70,7 @@ The declared owner of the topics `name` and `name:key`. Creating one registers `
 process; a name that does not match `[a-z0-9_.-]+`, or one already declared, raises `ValueError`.
 
 | Member | Description |
-|--------|-------------|
+| --- | --- |
 | `name` | The source's name |
 | `authorizer` | The `EventAuthorizer` `DeclaredSources()` consults for the source's topics, or `None` |
 | `topic(key: str \| int \| None = None) -> str` | `name:key`, or `name` without a key. Raises `ValueError` when the result is not a topic |
@@ -80,7 +80,7 @@ process; a name that does not match `[a-z0-9_.-]+`, or one already declared, rai
 ## Topics
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `SOURCE_NAME_PATTERN` | `re.compile(r"[a-z0-9_.-]+")`, the form of a source name, matched in full |
 | `is_viewset_topic(topic: Any) -> bool` | Whether `topic` is a string of the viewset form: `/` followed by characters other than whitespace and control characters |
 | `is_valid_topic(topic: Any) -> bool` | Whether `topic` has the viewset form or the custom form, `name` or `name:key` with a non-empty `key` without whitespace or control characters |
@@ -116,7 +116,7 @@ class ResolvedTopic:
 ```
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `event_scope(resolver: ScopeResolver, *, name: str \| None = None)` | Class decorator: sets `cls.__event_scope__ = EventScope(name, resolver)`, `name` defaulting to `f"{cls.__module__}.{cls.__qualname__}"`. Subclasses inherit it. Raises `ValueError` for a name that is empty or holds whitespace, a control character or `:`, and for a name another class declared, unless the class is that class, a subclass of it, has its module and qualified name without a `<locals>` part (the class of a reloaded module, which takes the name over), is mounted under or mounts, directly or through further sub-viewsets, a class that declared the name, or is a subclass of such a class (see [Nested Viewsets](../guide/nested-viewsets#events)). Classes a function defines need a `name` each |
 | `scope_of(cls: type) -> EventScope \| None` | The scope `cls` carries or inherits |
 | `async resolve_scope(scope: EventScope, request: Request \| None, context: Context) -> str \| None` | Calls the resolver, awaiting an awaitable answer. `None` stays `None`, an `int` (not a `bool`) becomes `str(key)`, a `str` is kept; a `str` that is empty or holds whitespace or a control character raises `ValueError`, any other type `TypeError`. An exception of the resolver propagates |
@@ -142,7 +142,7 @@ class EventStore(Protocol):
 ```
 
 | Method | Contract |
-|--------|----------|
+| --- | --- |
 | `start()` | Starts what the store needs to carry events to this process |
 | `stop()` | Stops what `start()` started |
 | `append(topic, name, payload, version)` | Sets the topic's rev to `max(rev + 1, now in milliseconds)`, keeps the event's name, payload and version in the topic's log and returns `(rev, prev)`. Atomic; raises `OverflowError` when the rev would reach `MAX_REV` |
@@ -209,7 +209,7 @@ An event store shared by every process that reaches one Redis. `fastapi_viewsets
 the only module of the package that uses `redis`; `fastapi_viewsets.events` does not import it.
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `redis_client` | `redis.asyncio.Redis \| PerLoopRedis` | — | The client the application constructs, used on one event loop, or a `PerLoopRedis` |
 | `key_prefix` | `str` | `"events:"` | The prefix of the keys and the channel |
 | `subscribe_timeout` | `float` | `5.0` | Seconds `start()` waits for Redis to confirm the `SUBSCRIBE` |
@@ -219,7 +219,7 @@ the only module of the package that uses `redis`; `fastapi_viewsets.events` does
 `RedisEventStore(PerLoopRedis(url, **options), ...)`.
 
 | Member | Description |
-|--------|-------------|
+| --- | --- |
 | `rev_key(topic) -> str` | `{prefix}rev:{topic}`: the topic's rev, a decimal string without expiry |
 | `log_key(topic) -> str` | `{prefix}log:{topic}`: the topic's log, a list of JSON entries `{"rev", "prev", "event": {"name", "payload", "version"}}`, newest first, at most `viewsets_event_log_size` long, expiring `viewsets_event_log_ttl` seconds after the topic's last event (`PEXPIRE`, at least 1 ms). A log size of `0` deletes the log |
 | `channel: str` | `{prefix}events`: the one channel `publish` publishes every event on, as the JSON object `{"topic", "rev", "prev", "name", "payload", "version"}` |
@@ -262,7 +262,7 @@ not closed: the next `client()` call that creates a client forgets it, and its c
 when it is garbage-collected.
 
 | Constant | Value |
-|----------|-------|
+| --- | --- |
 | `DEFAULT_CLIENT_OPTIONS` | `{"socket_connect_timeout": 2.0, "socket_timeout": 5.0}` |
 | `DEFAULT_SUBSCRIBE_TIMEOUT` | `5.0` |
 | `DEFAULT_READ_TIMEOUT` | `1.0` |
@@ -270,7 +270,7 @@ when it is garbage-collected.
 ### Functions and constants
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `get_store() -> EventStore` | `settings.viewsets_event_store`, or this process's one `MemoryEventStore`, created on first use, while that is `None` |
 | `MAX_REV` | `2**53`, the bound every rev stays below |
 | `next_rev(prev: int, now_ms: int) -> int` | `max(prev + 1, now_ms)`; raises `OverflowError` when that reaches `MAX_REV`. In `fastapi_viewsets.events.store` |
@@ -278,7 +278,7 @@ when it is garbage-collected.
 ## Lifespan
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `async start_events() -> None` | `await get_store().start()` |
 | `async stop_events() -> None` | `await get_store().stop()` |
 | `check_events() -> bool` | Logs a warning naming `await start_events()` and returns `False` when the store's `reader_running` is `False` (a `RedisEventStore` before `start_events()`); returns `True` otherwise |
@@ -335,7 +335,7 @@ it starts the pushes. A listener that raises is logged at error level and the ne
 ### Functions
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `async deliver(topic: str, rev: int, prev: int, name: str, payload: Any, version: int) -> None` | Calls `settings.viewsets_event_listeners` in order, awaiting each (one that raises is logged and the next runs), then starts one task per subscription delivered under the store topic `topic` in this process and returns without waiting. A task runs the subscription's reauthorization when `settings.viewsets_event_reauthorize_after` has passed (a refusal, an `HTTPException` of a status from 400 to 499 other than 429, or another store topic removes the subscription and skips the push, another exception skips the push), the delivery filters with the client topic, then `peer.notify(payload, headers={":event": name, ":version": version, ":topic": subscription.topic, ":rev": rev, ":prev": prev})`, with `":scope": subscription.scope` for a scoped topic, together bounded by `settings.viewsets_event_push_timeout` seconds; muxws's `notify()` queues the push and does not wait for the socket. A `ConnectionLost` (matched by class name) drops every subscription of its socket; any other failure is logged at debug level |
 | `async passes_filters(subscription: Subscription, topic: str, rev: int, name: str, payload: Any, version: int) -> bool` | Runs `settings.viewsets_event_delivery_filters` in order and returns `False` once one of them returns a result that `is False`; a filter that raises counts as `True` and is logged at debug level. `deliver` and `poll` call it |
 | `async subscribe(peer: Any, context: Context, topic: str, *, store_topic: str \| None = None, scope: str \| None = None, reauthorize: Callable[[], Awaitable[str]] \| None = None) -> Subscription` | Subscribes the socket to the client topic `topic` and returns the subscription; `deliver()` pushes the events of `store_topic` (`None`: `topic`) to the socket from then on. A topic the socket holds is subscribed again with the new arguments, replacing the old subscription, and counts once. Raises `EventSubscriptionsExceededError` when the socket already holds `settings.viewsets_event_max_subscriptions` other topics. The first subscription of a socket installs one `peer.on_close` handler, which calls `drop_peer(peer)`. For a socket whose `is_open` is false it returns the subscription without entering it in the table |
@@ -362,7 +362,7 @@ leaves the decision to the next authorizer in `settings.viewsets_event_authorize
 ### Authorizers and functions
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `async authorize_topic(request: Request, context: Context, topic: str) -> None` | Runs `settings.viewsets_event_authorizers` in order and returns at the first `True`. The first `False`, or no decision, raises `EventTopicRefusedError`. An exception an authorizer raises propagates. An authorizer may return its decision without an awaitable |
 | `async allow_all(request, context, topic) -> bool` | `True` |
 | `async allow_authenticated(request, context, topic) -> bool \| None` | `True` when `await context.user` is truthy; `None` otherwise and for a context without `user` |
@@ -375,12 +375,12 @@ leaves the decision to the next authorizer in `settings.viewsets_event_authorize
 ## The events viewset
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `register_events(router: APIRouter, base_path: str = "/events") -> type[EventsViewSet]` | Decorates a new subclass of `EventsViewSet` with `route_viewset(router, base_path)` and returns it |
 | `EventsViewSet` | The viewset `register_events` mounts. Not decorated itself |
 
 | Endpoint | Transports | Body | Answer | Errors |
-|----------|------------|------|--------|--------|
+| --- | --- | --- | --- | --- |
 | `subscribe` — `POST {base_path}/subscribe` | muxws | `TopicRequest` | 200 `SubscribeAnswer` | 422 `fastapi-viewsets.event_topic_invalid`, 403 `fastapi-viewsets.event_topic_refused` or the authorizer's `HTTPException`, 403 `fastapi-viewsets.event_scope_missing`, 409 `fastapi-viewsets.event_subscriptions_exceeded`, `RuntimeError` (500) without `peer=`; a refusal removes the socket's subscription to the topic |
 | `unsubscribe` — `POST {base_path}/unsubscribe` | muxws | `TopicRequest` | 204 | `RuntimeError` (500) without `peer=` |
 | `poll` — `POST {base_path}/poll` | REST, muxws | `PollRequest` | 200 `PollAnswer` | 422 `fastapi-viewsets.event_cursors_exceeded`; a topic's refusal is in its `TopicAnswer.error` and `status`; over muxws a status from 400 to 499 other than 429 removes the socket's subscription to the topic, and a 429 or a status of 500 or above keeps it |
@@ -392,7 +392,7 @@ it from there for the `Subscription` its delivery filters receive, `None` when t
 The models, in `fastapi_viewsets.events.viewset`:
 
 | Model | Fields |
-|-------|--------|
+| --- | --- |
 | `TopicRequest` | `topic: str` |
 | `SubscribeAnswer` | `rev: int`, the store topic's current rev, `0` for a topic without events; `scope: str \| None = None`, the scope key of a scoped topic, left out of the serialized answer when `None` |
 | `PollRequest` | `cursors: dict[str, int \| None]`, each topic mapped to the rev the caller holds, `None` to start from the current rev; `scopes: dict[str, str] \| None = None`, the scope key the caller holds per topic: a cursor whose topic's entry (absent for none) differs from the resolved key answers `events: null`; `None` trusts every cursor |
@@ -410,7 +410,7 @@ A [`Middleware`](../guide/command-middleware#class-based-middleware-middleware).
 is `False`.
 
 | Method | Description |
-|--------|-------------|
+| --- | --- |
 | `async __call__(request, viewset, context, call_next) -> ViewSetResult` | Stores `routed_base_path(request)` in the context under `TOPIC_CONTEXT_KEY` when it is not `None`. For every action of a class with `@event_scope`, except a write action that is disabled or has a `topic` option, stores under `SCOPE_CONTEXT_KEY` the deferred resolution of the scope key with `request` and `context`: it runs on the first read of the entry (`execute()`, `write_topic()`) for an action that executes in the web process, and before the dispatch for every `celery_viewset` action, whose task then carries `{"name", "key"}` or `None`. An exception of the resolver refuses the call before the action, and no task is sent. Then returns `await call_next()` |
 | `async execute(execution, call_next) -> Any` | For an execution whose `op_for(execution)` is not `None`, unless disabled or `replaced_for(execution)`: resolves and validates the topic and, for an action whose changes are read from the returned records, the pk field; a custom action without a `pk` parameter whose evaluated return annotation, or a member of its union, is a list, tuple or set type raises `TypeError`; then runs `call_next()` and publishes one `RecordsChanged`. For a class with `@event_scope` the topic is `topic_for(execution)` of a subclass that overrides it, else `@{name}:{key}` of the key under `SCOPE_CONTEXT_KEY` for an execution a request called, else of the key the resolver answers with the execution's request and context; a key of `None` runs the action, publishes nothing and logs a warning, and a `topic` option raises `TypeError`. Returns the action's result. An exception of the publish, `store.append`'s included, propagates after the action has run. Any other action, a disabled one and a replaced one pass through |
 | `replaced_for(execution) -> bool` | Whether the execution's action configuration has `ChangeEvents` instances as keys and this instance is not one of them |
@@ -422,7 +422,7 @@ is `False`.
 | `changes_for(execution, op: str, result: Any) -> list[Change]` | For `destroy` and a custom action that declares a `pk` parameter, one `Change` of the `pk` argument (keyword or positional); for `bulk_destroy`, one per pk of the `pk` argument, only the pks a mapping result maps to `None`; otherwise one per returned record (each record of a bulk action, the one result of any other action), its pk read from the `pk_field_for` field. A `ViewSetResult` contributes its `body`. A record without the pk field raises `TypeError` |
 
 | `execution.action` | `op` |
-|--------------------|------|
+| --- | --- |
 | `create`, `bulk_create` | `created` |
 | `update`, `partial_update`, `bulk_update`, `bulk_partial_update` | `updated` |
 | `destroy`, `bulk_destroy` | `deleted` |
@@ -430,7 +430,7 @@ is `False`.
 Configuration, read with `config_from`:
 
 | Value | Effect |
-|-------|--------|
+| --- | --- |
 | `None`, `True` | Defaults |
 | `False` | No event |
 | `{"topic": str \| Callable[[ActionExecution], str]}` | The topic to publish to |
@@ -443,7 +443,7 @@ value under its own key, else under its class, and the `ChangeEvents` of
 ### Models and helpers
 
 | Name | Description |
-|------|-------------|
+| --- | --- |
 | `Change` | `BaseModel`: `pk: Any`. A frontend reads the changed record through the viewset's `retrieve`, which answers in the endpoint's format and in the reader's context |
 | `RecordsChanged` | `Event` with `event_name = "records_changed"` and `event_version = 1`: `op: Literal["created", "updated", "deleted"]`, `changes: list[Change]` |
 | `TOPIC_CONTEXT_KEY` | `"fastapi_viewsets.events.topic"` |
@@ -454,7 +454,7 @@ value under its own key, else under its class, and the `ChangeEvents` of
 ## Settings
 
 | Attribute | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `settings.viewsets_event_store` | `EventStore \| None` | `None` | The store; `None` is one `MemoryEventStore` per process |
 | `settings.viewsets_event_authorizers` | `list[EventAuthorizer]` | `[]` | The authorizers, in order |
 | `settings.viewsets_event_delivery_filters` | `list[DeliveryFilter]` | `[]` | The delivery filters, in order; they run on every push and on every event a poll answers |
@@ -469,7 +469,7 @@ value under its own key, else under its class, and the `ChangeEvents` of
 ## Errors
 
 | Class | Status | `code` | `params` |
-|-------|--------|--------|----------|
+| --- | --- | --- | --- |
 | `EventTopicInvalidError(topic)` | 422 | `fastapi-viewsets.event_topic_invalid` | `{topic}` |
 | `EventTopicRefusedError(topic)` | 403 | `fastapi-viewsets.event_topic_refused` | `{topic}` |
 | `EventScopeMissingError(topic)` | 403 | `fastapi-viewsets.event_scope_missing` | `{topic}` |

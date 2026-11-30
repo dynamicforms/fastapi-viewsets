@@ -41,7 +41,7 @@ const DEFAULT_CHECK_INTERVAL_MS = 60000;
 ```
 
 | Option | Type | Default | Description |
-|--------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `basePath` | `string` | — | The path of the BE's events viewset. One trailing slash is stripped. |
 | `peer` | `EventPeerSource` | — | A muxws `Peer`, or a function that returns one or a promise of one ([peer source](#peer-source)). Carries pushes, and the client's calls while it is [open](#the-peer). The client registers one `onClose` and one `onReconnect` handler on each peer it holds. |
 | `axios` | `EventAxiosLike` | — | An `AxiosInstance`, or the `axios` module. Carries `poll` while there is no open peer. |
@@ -55,7 +55,7 @@ A client with a peer source is registered for each peer it adopts, until that pe
 or `close()`.
 
 | Throws `Error` | When |
-|----------------|------|
+| --- | --- |
 | `createEventClient needs a peer, axios, or both` | Neither `peer` nor `axios` is given |
 | `This peer already has an event client` | `peer` is a peer that has a registered client that is not closed |
 
@@ -80,7 +80,7 @@ interface EventClient {
 ```
 
 | Member | Description |
-|--------|-------------|
+| --- | --- |
 | `basePath` | `EventClientOptions.basePath` without its trailing slash. |
 | `subscribe(topic, event, handlers)` | Subscribes `handlers` to the events named `event.name` on `topic`. The client holds one server subscription and one rev per topic, and counts the subscriptions on it: the first subscription of a topic sends `subscribe` over an open peer, or adds the topic to the next poll; a further one sends nothing, and its `ready` resolves at once when the topic already holds a rev. `P` is read off `event` only. Throws `Error('The event client is closed')` after `close()`. |
 | `close()` | Clears the client's timer, sends `unsubscribe` for every topic subscribed on an open peer, and for every topic whose `subscribe` is in flight once it is answered on the same socket, rejects every `ready` that has not settled with `Error('The event client is closed')`, ignores every later answer and push, and unregisters the client from its peer, which may then be given a new client. It calls no handler. A second call does nothing. |
@@ -113,7 +113,7 @@ interface EventHandlers<P> {
 ```
 
 | Handler | Called |
-|---------|--------|
+| --- | --- |
 | `onEvent` | Required. With the payload and the [`EventMeta`](#eventmeta) of every applied event of the topic whose name is the subscription's, whatever its version, in rev order. |
 | `onResync` | Required. When the client cannot tell which events of the topic it missed; see [resync](#push-gap-poll-and-resync). Every subscription of the topic is called, whatever its event name. |
 | `onError` | With the error of a refusal of the topic; the subscription is removed. Becomes the initial `EventSubscription.onError`. |
@@ -138,7 +138,7 @@ interface EventMeta {
 ```
 
 | Field | Value |
-|-------|-------|
+| --- | --- |
 | `topic` | The topic the event was published to. |
 | `rev` | The event's rev on its topic. |
 | `prev` | The rev the client held for the topic before it applied the event: the push's `:prev`, or the poll answer entry's `prev`, which chains the events of the answer. |
@@ -159,7 +159,7 @@ interface EventSubscription {
 ```
 
 | Member | Description |
-|--------|-------------|
+| --- | --- |
 | `ready` | Resolves once the topic holds a rev: the `subscribe` over the peer is answered, or a poll answered the topic. Rejects with the error of a refusal that comes first, with the subscription removed, and with `Error('The event client is closed')` when [`close()`](#eventclient) comes first. A rejection nobody awaits is not reported as unhandled. |
 | `unsubscribe()` | Removes the subscription. The last subscription of a topic ends the client's following of it: over an open peer with an `unsubscribe` call, sent once a `subscribe` still in flight is answered; otherwise the topic is left out of the next poll. A second call does nothing. |
 | `onError` | Called with the error of the refusal that removes the subscription. Writable; initially `EventHandlers.onError`. |
@@ -167,7 +167,7 @@ interface EventSubscription {
 A refusal is reported with:
 
 | Refusal | Error |
-|---------|-------|
+| --- | --- |
 | `subscribe` or `poll` answered over the peer with a [refusing status](#calls) | `ViewSetRequestError(status, body, headers)` |
 | `poll` answered over axios with a refusing status | the `AxiosError` axios throws |
 | a topic of a poll answer carries `error` | `ViewSetRequestError` with the answer's `status` as `response.status` and `error`, the server's `ApiErrorBody`, as `response.data` |
@@ -186,7 +186,7 @@ A poll refused with a status refuses every topic it carried.
 The client sends three calls, each as one POST to `{basePath}/{name}`:
 
 | Call | Body | Answer | Sent |
-|------|------|--------|------|
+| --- | --- | --- | --- |
 | `subscribe` | `{ topic }` | `{ rev, scope? }` | Over an open peer only: for the first subscription of a topic, for every followed topic on `onReconnect`, on `refresh()`, after a poll answered a subscribed topic under another scope, and on every rung for a topic whose `subscribe` failed without refusing |
 | `unsubscribe` | `{ topic }` | — | Over an open peer only, for a topic subscribed on its socket: on the last subscription's `unsubscribe()`, on a refusal of the topic, and on `close()`, also once a `subscribe` in flight at `close()` is answered. Its failure is not reported |
 | `poll` | `{ cursors: { [topic]: rev \| null }, scopes: { [topic]: scope } }`, `scopes` holding the topics of the poll with a scope (`{}` for none) | `{ topics: { [topic]: { rev, events, error?, status?, scope? } }, poll_after_ms }`, each event `{ rev, prev, event, version, payload }` | Over an open peer, otherwise over axios |
@@ -218,7 +218,7 @@ Per topic the client holds `rev`, the rev of the last event it applied or of the
 `null` before that answer.
 
 | Arrival | Condition | Action |
-|---------|-----------|--------|
+| --- | --- | --- |
 | push or polled event | `prev` equals the held rev | `onEvent` on every subscription of the topic with the event's name, whatever its version; the held rev becomes the event's `rev` |
 | push or polled event | `rev` at most the held rev | ignored |
 | push | `rev` above the held rev, any other `prev` | one `poll` of that topic from the held rev |
@@ -264,7 +264,7 @@ unscoped and keeps the rules above unchanged.
 ## The peer
 
 | Peer state | The client |
-|------------|------------|
+| --- | --- |
 | open, every followed topic subscribed on its socket | holds the ladder; sends a check poll once per `checkIntervalMs` |
 | open, a topic not subscribed on its socket (a `subscribe` in flight, or one that failed without refusing), or a topic whose gap poll or check poll failed without refusing or left the topic unanswered | runs the ladder over the peer; each rung sends `subscribe` again for a topic whose `subscribe` failed |
 | `onClose` fired | drops every socket subscription and resumes the ladder on its base rung over axios; without axios it waits for `onReconnect` |
@@ -285,7 +285,7 @@ closed is dropped. The peer counts as open while `peer.isOpen` is not `false`; a
 ### Peer source
 
 | Event | The client with a function `peer` |
-|-------|-----------------------------------|
+| --- | --- |
 | first `subscribe` | calls the function |
 | the function returns a peer, or its promise resolves to one | adopts the peer: registers for it, sends `subscribe` for every followed topic while the peer is open, starts the check timer |
 | the function throws or its promise rejects | stays without a peer; the ladder runs, polling over axios when there is one, and each rung calls the function again |
@@ -491,7 +491,7 @@ class PollLadder {
 ```
 
 | Member | Description |
-|--------|-------------|
+| --- | --- |
 | `constructor(settings, draw)` | Defaults: `DEFAULT_POLL_SETTINGS`, `Math.random`. |
 | `ladder` | The un-jittered interval the last `next()` or `resume()` set, `null` before the first one. |
 | `next(state)` | `nextDelay` of `state` with `previousDelay` set to `ladder`, and remembers the new `ladderInterval` as `ladder`. |
@@ -502,7 +502,7 @@ With `DEFAULT_POLL_SETTINGS` and no rev change, successive `next()` calls climb 
 intervals; the delay is the interval jittered by ±20 %, floored at 400 ms and at `pollAfterMs`:
 
 | Rung | Interval (ms) | Delay (ms) |
-|------|---------------|------------|
+| --- | --- | --- |
 | 1 | 400 | 400–480 |
 | 2 | 600 | 480–720 |
 | 3 | 900 | 720–1080 |

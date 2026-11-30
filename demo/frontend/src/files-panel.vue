@@ -15,7 +15,9 @@
       </v-btn>
       <span v-if="progress !== null" class="text-caption">
         <span data-testid="file-upload-progress">{{ progress }}%</span>
-        · <span data-testid="file-upload-events">{{ progressEvents }}</span> progress events
+        ·
+        <span data-testid="file-upload-events">{{ progressEvents }}</span>
+        progress events
       </span>
       <span v-if="uploadResult" class="text-caption" data-testid="file-upload-result">{{ uploadResult }}</span>
       <v-btn size="small" variant="tonal" :loading="downloading" data-testid="file-download" @click="download(1)">

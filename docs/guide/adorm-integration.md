@@ -228,7 +228,7 @@ of other viewsets as they are.
 `perform_list` returns `get_queryset(context)` unevaluated, and each stage adds to its SQL, marking itself applied:
 
 | Stage | SQL |
-|---|---|
+| --- | --- |
 | filter | `filter(field__lookup=value)` for each declared filter: `exact`, `iexact`, `contains`, `icontains`, `startswith`, `gt`, `gte`, `lt`, `lte`, `in`, `isnull` |
 | sort | `order_by(F(field).asc(nulls_first=True), ...)`, NULL placed as `nulls` names (descending reverses it) |
 | page | the slice `[offset:offset + limit + 1]`, one row past the page answers `has_more` |
@@ -273,7 +273,7 @@ Without `lookup_title`, `to_lookup_item` is yours to override and the filter run
 ## Writes
 
 | Action | What runs |
-|---|---|
+| --- | --- |
 | create, bulk create | in one transaction, each record validated as `model` and saved in a savepoint; the rows are read back, so the answer carries what the database filled in |
 | update, partial update, bulk update | in one transaction: each key checked against `get_queryset` (404 before any lock), each row locked with `SELECT ... FOR UPDATE` in key order, the record's fields set (for `PATCH` the stated ones), the result validated as `schema`; then each row saved in a savepoint (all its fields, so `auto_now` fields and a `save()` override apply) and read back, so the answer is the row as stored |
 | destroy | the model's delete of the row (its cascades included); bulk destroy deletes each key on its own |
@@ -297,7 +297,7 @@ class MemberViewSet(AdormViewSet[int, Member], BulkViewSetMixin[int, Member]):
 ## Errors
 
 | Raised | Answer |
-|---|---|
+| --- | --- |
 | `DoesNotExist` of retrieve, update or destroy, or a row `get_queryset` excludes | 404 `fastapi-viewsets.not_found` (in bulk destroy, the key's entry) |
 | a record that fails `model` or `schema` | 422 `fastapi-viewsets.validation_failed`, pydantic's errors |
 | `IntegrityError` of a save, its constraint read from PostgreSQL's report | 422, see below |
@@ -308,7 +308,7 @@ A violated constraint is a field error under the field of the column the databas
 it by (`copy` for the generated `copy_`):
 
 | Constraint | Field error |
-|---|---|
+| --- | --- |
 | unique (`23505`) | `fastapi-viewsets.unique` `{fields}`, under the field when the key is one column, else on the form |
 | `NOT NULL` (`23502`) | `fastapi-viewsets.required`, under the field |
 | foreign key (`23503`) | `fastapi-viewsets.invalid` ("The related record does not exist."), under the field |
@@ -347,7 +347,7 @@ replaces a broken connection for the next request.
 ## Reference
 
 | Attribute or method | Meaning |
-|---|---|
+| --- | --- |
 | `model` | the adorm model the viewset reads and writes |
 | `schema` | the pydantic model of the records; `model` when not set |
 | `using`, `session_name` | the session of the viewset's operations; `using = None` (default) is the current session |

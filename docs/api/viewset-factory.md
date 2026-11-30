@@ -95,7 +95,7 @@ way to have both.
 ## Parameters
 
 | Parameter | Type | Description |
-|-----------|------|-------------|
+| --- | --- | --- |
 | `T` (type argument) | — | The record model, e.g. `Item`. Explicit, on the first call. |
 | `pkFieldName` | `PkFieldName<T> & keyof T` | Name of the PK field on the model, e.g. `'id'`. An argument, not a type argument: it is checked against the model's fields, and the pk *type* is read off `T[PK]`. |
 | `declares` | `readonly ViewSetMixinClass[]` | The mixin classes themselves, as values. |
@@ -134,7 +134,7 @@ interface Options {
 ```
 
 | Option | Type | Default | Description |
-|--------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `basePath` | `string` | — | Base path to the resource, e.g. `'/items'`. A trailing slash is stripped. |
 | `validateSchema` | `boolean` | `true` | Set `false` to skip the schema check on the first request (it is advisory and costs one request). |
 | `repeat` | [`RepeatOptions`](./idempotency#repeatoptions) | `{ withinMs: 600000, delayMs: 1000 }` | When a call whose attempt ended without an answer is repeated; see [Idempotent Calls](../guide/idempotency#repeats). |
@@ -217,7 +217,7 @@ class ItemDbApi extends restViewSet<Item>()('id', [CursorListMixin, RetrieveMixi
 ## Compile errors
 
 | Code | Situation | Meaning |
-|------|-----------|---------|
+| --- | --- | --- |
 | `TS2339` | `api.create(...)` on a ViewSet that did not declare `create` | *Property 'create' does not exist on type 'ItemApi'.* The action is not in the declaration, so it is not on the type — caught at compile time rather than as a 404 at runtime. |
 | `TS2339` | `this.http` in a factory-built class body | *Property 'http' does not exist on type 'ItemApi'.* Extend `RestProxyImpl` for direct axios access. |
 | `TS2345` | `restViewSet<Item>()('nope', [...])` | *Argument of type '"nope"' is not assignable to parameter of type '"name" \| "id"'.* The pk field must exist on the model and be a `string` or `number` field — a `string[]` field is rejected the same way. |

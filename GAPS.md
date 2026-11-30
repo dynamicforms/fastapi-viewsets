@@ -18,7 +18,7 @@ FastAPI to parse, and decode FastAPI's response bytes again to hand back. Measur
 page:
 
 | | per call | share |
-|---|---|---|
+| --- | --- | --- |
 | whole muxws command | 0.457 ms | |
 | the ASGI dispatch itself | 0.252 ms | 55% |
 | decoding the response | 0.068 ms | 15% |

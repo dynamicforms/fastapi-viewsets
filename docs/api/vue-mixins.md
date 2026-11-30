@@ -218,7 +218,7 @@ else its `basePath`, to `records_changed`
 ViewSet's options; without it, a muxws ViewSet uses `eventsOf(peer)`, and a REST ViewSet throws.
 
 | Option | Meaning |
-|--------|---------|
+| --- | --- |
 | `onChange` | Required. Called once per `records_changed` event of version `1` of the topic (with `fetch`, twice for an event some of whose records are gone), with its [`RecordsChanged`](./vue-events#records-changed) payload and its [`EventMeta`](./vue-events#eventmeta) |
 | `onResync` | Required. Called on a resync of the topic, and for a `records_changed` event whose version is not `1`, with or without `fetch`: the caller re-reads what it displays |
 | `fetch` | `true`: every `created` and `updated` change without `record` is completed with `retrieve(pk)`, issued inside [`inBackground`](./idempotency#frontend) so call activity reports it as a background call, before `onChange`, and the changes whose retrieve answers 404 follow the event in a second `onChange` with `op: 'deleted'` and the same `meta`; when every retrieve answers 404 only that one is called. A retrieve that fails with another error is passed to `onError` and the event ends in `onResync` instead of `onChange`. A `FetchRows` function: called once per `created` or `updated` event with the pks of its changes without `record`, inside `inBackground`; its rows are matched to the changes by the ViewSet's `pkFieldName`, and a pk without a row follows in the `deleted` `onChange` as a 404 does; a rejection is passed to `onError` and the event ends in `onResync`. With a function, `onChange` receives the rows it returns, whatever their type. Default `false` |
@@ -235,7 +235,7 @@ option's, a wider record type included, does not compile. An `onChange` that dec
 change parameter compiles.
 
 | Throws `Error` | When |
-|----------------|------|
+| --- | --- |
 | ``[ViewSet {basePath}] watch() needs an event client: pass `events` in the ViewSet's options`` | A REST ViewSet without `events` |
 | `[ViewSet {basePath}] watch() found no event client for the peer: createEventClient({ peer }) registers one` | A muxws ViewSet without `events` whose peer has no client. Before a function `peer` has resolved, `watch()` returns, and once the peer resolves `ready` rejects with the error and `onError` is called with it; without `onError` it is rethrown in a microtask |
 
@@ -483,7 +483,7 @@ The returned function:
 - converts each item with `toChoice`.
 
 | Form | Lookup call | Conversion |
-|------|-------------|------------|
+| --- | --- | --- |
 | `lookupChoices(viewset)` | `viewset.lookup(params)` | `pk` → `id`, `title` → `text`, `icon` → `icon`, left out when `null` |
 | `lookupChoices(viewset, toChoice)` | `viewset.lookup(params)` | `toChoice(item)` |
 | `lookupChoices(lookup, toChoice)` | `lookup(params)` | `toChoice(item)` |

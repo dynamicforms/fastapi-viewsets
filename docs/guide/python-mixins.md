@@ -18,7 +18,7 @@ for the request pipeline that builds it, and [Context Processors](./context-proc
 ### Create
 
 | Class | Endpoint | Description |
-|-------|----------|-------------|
+| --- | --- | --- |
 | `CreateMixin[K, T]` | `POST /` | Create a single record |
 | `BulkOnlyCreateMixin[K, T]` | `POST /bulk` | Create multiple records |
 | `BulkCreateMixin[K, T]` | both above | Single + bulk create |
@@ -45,7 +45,7 @@ primary key unless `Item` gives it a default. See
 ### List & Retrieve
 
 | Class | Endpoint | Description |
-|-------|----------|-------------|
+| --- | --- | --- |
 | `ListMixin[T, TFilter]` | `GET /` | Return all records, with optional filter and sort |
 | `RetrieveMixin[K, T]` | `GET /{pk}` | Return a single record by PK |
 
@@ -202,7 +202,7 @@ async def apply_sort(self, context, query, records):
 ### Update
 
 | Class | Endpoint | Description |
-|-------|----------|-------------|
+| --- | --- | --- |
 | `UpdateMixin[K, T]` | `PUT /{pk}`, `PATCH /{pk}` | Full and partial update |
 | `BulkOnlyUpdateMixin[K, T]` | `PUT /bulk`, `PATCH /bulk` | Bulk full and partial update |
 | `BulkUpdateMixin[K, T]` | all four above | Single + bulk update |
@@ -232,7 +232,7 @@ async def perform_update(self, context: Context, pk: int, data: Item, partial: b
 ### Destroy
 
 | Class | Endpoint | Description |
-|-------|----------|-------------|
+| --- | --- | --- |
 | `DestroyMixin[K, T]` | `DELETE /{pk}` | Delete a single record |
 | `BulkOnlyDestroyMixin[K, T]` | `DELETE /bulk` | Delete multiple records |
 | `BulkDestroyMixin[K, T]` | both above | Single + bulk delete |
@@ -333,7 +333,7 @@ memory. Its operators compare values of the field's declared type, so `LookupIte
 For convenience, three pre-composed classes are provided:
 
 | Class | Included actions |
-|-------|-----------------|
+| --- | --- |
 | `ReadOnlyViewSetMixin[K, T]` | `list`, `retrieve` |
 | `ViewSetMixin[K, T, TFilter=None]` | `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy` |
 | `BulkViewSetMixin[K, T, TFilter=None]` | all of the above + `bulk_create`, `bulk_update`, `bulk_partial_update`, `bulk_destroy` |
