@@ -22,8 +22,8 @@ const forwardingDomain = process.env.CODESPACES ? process.env.GITHUB_CODESPACES_
 export default defineConfig({
   plugins: [vue()],
   optimizeDeps: {
-    // all of Vuetify in one pre-bundle: a module served outside it has its own overlay stack in dev, and a menu
-    // opened in a dialog then renders behind the dialog
+    // all Vuetify entry points in one pre-bundle, so that the vuetify/components/<Name> imports of vuetify-inputs and
+    // vue-grid share one Vuetify instance with the application
     include: ['vuetify', 'vuetify/components', 'vuetify/directives', ...vuetifyComponentEntries],
   },
   server: {
