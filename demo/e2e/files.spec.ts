@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createConnection, createServer, type AddressInfo, type Socket } from 'node:net';
 
 import { expect, test, type Download, type Page } from '@playwright/test';
 
@@ -9,9 +10,10 @@ import { expect, test, type Download, type Page } from '@playwright/test';
 
 const PAGE_SIZE = 50;
 const UPLOAD_NAME = 'upload.bin';
-const UPLOAD_SIZE = 3 * 1024 * 1024;
-// bytes per second: a 3 MiB body takes about three seconds, enough for several progress events
-const UPLOAD_THROUGHPUT = 1024 * 1024;
+// larger than the loopback socket buffers, which take in several MiB before the throttle holds the browser back
+const UPLOAD_SIZE = 16 * 1024 * 1024;
+// bytes per second: the body takes about four seconds, enough for several progress events
+const UPLOAD_THROUGHPUT = 4 * 1024 * 1024;
 const PDF_FILENAME = 'track-1-é.pdf';
 
 async function loadedCount(page: Page): Promise<number> {
@@ -39,6 +41,50 @@ async function chooseUploadFile(page: Page) {
   });
 }
 
+/**
+ * A TCP proxy to `target` that forwards at most `throughput` bytes per second from the browser to the server, and the
+ * other direction unthrottled. Works in every browser, unlike the network emulation of Chromium's CDP.
+ */
+async function throttledProxy(target: URL, throughput: number): Promise<{ url: string; close: () => Promise<void> }> {
+  const slice = Math.max(1, Math.floor(throughput / 10));
+  const sockets = new Set<Socket>();
+  const server = createServer((client) => {
+    const upstream = createConnection(Number(target.port), target.hostname);
+    for (const socket of [client, upstream]) {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+      socket.on('error', () => undefined);
+    }
+    client.on('close', () => upstream.destroy());
+    upstream.on('close', () => client.destroy());
+    upstream.pipe(client);
+    // one slice every 100 ms; the client is not read while a chunk is still being sent
+    client.on('data', (chunk: Buffer) => {
+      client.pause();
+      let offset = 0;
+      const sendSlice = () => {
+        if (upstream.destroyed) return;
+        const piece = chunk.subarray(offset, offset + slice);
+        offset += piece.length;
+        upstream.write(piece);
+        if (offset < chunk.length) setTimeout(sendSlice, 100);
+        else setTimeout(() => client.resume(), (100 * piece.length) / slice);
+      };
+      sendSlice();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const socket of sockets) socket.destroy();
+        server.close(() => resolve());
+      }),
+  };
+}
+
 async function switchToMuxws(page: Page) {
   await page.getByTestId('transport-muxws').click();
   await waitForFirstPage(page);
@@ -54,36 +100,27 @@ test.afterEach(async ({ page }) => {
   await expect(page.getByTestId('error')).toHaveCount(0);
 });
 
-test('a file uploaded over REST arrives whole and reports its progress', async ({ page }) => {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Network.enable');
-  await cdp.send('Network.emulateNetworkConditions', {
-    offline: false,
-    latency: 0,
-    downloadThroughput: -1,
-    uploadThroughput: UPLOAD_THROUGHPUT,
-  });
+test('a file uploaded over REST arrives whole and reports its progress', async ({ page, baseURL }) => {
+  const proxy = await throttledProxy(new URL(baseURL!), UPLOAD_THROUGHPUT);
   try {
+    await page.goto(proxy.url);
+    await waitForFirstPage(page);
     await chooseUploadFile(page);
     await page.getByTestId('file-upload').click();
 
     await expect(page.getByTestId('file-upload-result')).toHaveText(`${UPLOAD_NAME} ${UPLOAD_SIZE} bytes`, {
       timeout: 60_000,
     });
+    await expect(page.getByTestId('file-upload-progress')).toHaveText('100%');
+    const events = Number((await page.getByTestId('file-upload-events').innerText()).trim());
+    expect(events).toBeGreaterThanOrEqual(2);
+    await expect(page.getByTestId('file-error')).toHaveCount(0);
+    await expect(page.getByTestId('error')).toHaveCount(0);
   } finally {
-    await cdp.send('Network.emulateNetworkConditions', {
-      offline: false,
-      latency: 0,
-      downloadThroughput: -1,
-      uploadThroughput: -1,
-    });
-    await cdp.detach();
+    // leaves the proxy before it closes, so that no connection of the page breaks
+    await page.goto('about:blank');
+    await proxy.close();
   }
-
-  await expect(page.getByTestId('file-upload-progress')).toHaveText('100%');
-  const events = Number((await page.getByTestId('file-upload-events').innerText()).trim());
-  expect(events).toBeGreaterThanOrEqual(2);
-  await expect(page.getByTestId('file-error')).toHaveCount(0);
 });
 
 test('a PDF downloaded over REST is saved under its decoded file name', async ({ page }) => {
