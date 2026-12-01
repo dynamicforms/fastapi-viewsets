@@ -6,6 +6,18 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.6] - 2026-12-01
+
+### Fixed
+
+- Event client (npm): a client with a `peer` subscribes its topics on the peer's socket once the peer is open and polls
+  nothing over axios while it waits for it: while a call of the peer source is pending, while the peer is not open
+  yet, and while it reconnects (`onClose` with `willRetry: true`), after which the topics are subscribed again and catch
+  up by rev. A topic subscribed on an open socket before the peer source returned that peer, such as a socket-only
+  topic the server refuses over REST, is no longer polled over axios and refused. Over axios the client polls without
+  a `peer`, after the peer closed for good (the topics it followed, until the source returns the next peer), and while
+  the peer source throws or rejects.
+
 ## [0.16.5] - 2026-11-30
 
 ### Added

@@ -1,5 +1,5 @@
 import { JsonCodec, memoryPair, Peer, ResetCode, type Stream } from 'muxws';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { attachEvents, createEventClient, defineEvent } from './events/client';
 import { MuxwsProxyImpl } from './muxws-proxy';
@@ -161,4 +161,40 @@ it('two tenants on one server each receive the pushes of their own scope only', 
   expect(received['8']).toEqual([]);
   seven.close();
   eight.close();
+});
+
+it('a topic subscribed on an open socket before the peer source returns it is subscribed on the socket', async () => {
+  const [left, right] = memoryPair();
+  const client = new Peer(left, { codec: new JsonCodec(), isDialer: true });
+  const server = new Peer(right, { codec: new JsonCodec(), isDialer: false });
+  const paths: unknown[] = [];
+  server.onStream(async (_payload: unknown, stream: Stream) => {
+    paths.push(stream.headers[':path']);
+    await stream.reply({ rev: 3 }, { headers: { ':status': 200 } });
+    return undefined;
+  });
+  void client.serve().catch(() => undefined);
+  void server.serve().catch(() => undefined);
+  attachEvents(client);
+
+  // A socket-only topic: the server refuses it over REST.
+  const post = vi.fn(async () => {
+    throw Object.assign(new Error('Request failed with status code 403'), { response: { status: 403, data: {} } });
+  });
+  let adopt!: (peer: Peer) => void;
+  const source = new Promise<Peer>((resolve) => {
+    adopt = resolve;
+  });
+  const events = createEventClient({ basePath: '/events', peer: () => source, axios: { post } });
+  const subscription = events.subscribe('connection:1', defineEvent<unknown>('envelope'), {
+    onEvent: () => {},
+    onResync: () => {},
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  adopt(client);
+  await subscription.ready;
+
+  expect(paths).toEqual(['/events/subscribe']);
+  expect(post).not.toHaveBeenCalled();
+  events.close();
 });

@@ -2,7 +2,9 @@
  * The event client: follows topics the BE publishes events to, with pushes over a muxws peer and
  * polls over the peer or over axios. Per topic it holds the rev of the last applied event and applies
  * an event only when its `prev` is that rev; a gap is answered by one poll, a poll the BE's log cannot
- * answer is a resync. Without an open peer every followed topic is polled on the ladder (poll.ts).
+ * answer is a resync. A client with a peer subscribes its topics on the peer's socket once it is open,
+ * and waits for that meanwhile; without a peer, after the peer closed for good, and while the peer
+ * source fails, it polls the topics over axios on the ladder (poll.ts).
  *
  * The client's calls carry no `Idempotency-Key`: a `subscribe` answered from a stored outcome would
  * not subscribe the socket it travelled on.
@@ -113,8 +115,12 @@ export interface EventPeerLike extends MuxwsPeerLike {
 /**
  * Where the client's peer comes from: a peer, or a function that returns one. The client calls the
  * function on its first subscription, and again on the ladder's next rung after the peer it returned
- * has closed for good (`onClose` with `willRetry: false`), threw, or rejected; until a peer is
- * adopted the client polls over axios.
+ * has closed for good (`onClose` with `willRetry: false`), threw, or rejected.
+ *
+ * The client subscribes its topics on the peer's socket once the peer is open, and polls nothing over
+ * axios while it waits for that: while a held peer is not open yet or reconnects, and, for a topic
+ * without a rev, while it holds no peer. Over axios it polls every topic after the function threw or
+ * rejected, and the topics with a rev from the time the peer closed for good, until a peer is adopted.
  */
 export type EventPeerSource = EventPeerLike | (() => EventPeerLike | Promise<EventPeerLike>);
 
@@ -127,7 +133,10 @@ export interface EventClientOptions {
    * client needs one; see `EventPeerSource`.
    */
   peer?: EventPeerSource;
-  /** Carries the client's polls while there is no open peer. */
+  /**
+   * Carries the client's polls when there is no connection: without `peer`, after the peer closed for
+   * good, and after the peer source threw or rejected; see `EventPeerSource`.
+   */
   axios?: EventAxiosLike;
   /** The ladder's constants. Default `DEFAULT_POLL_SETTINGS`. */
   pollSettings?: PollSettings;
@@ -401,6 +410,12 @@ class EventClientImpl implements EventClient {
   /** A call of `peerSource` has not settled. */
   private peerRequested = false;
 
+  /** The last call of `peerSource` threw, rejected, or returned a peer that was not adopted. */
+  private sourceFailed = false;
+
+  /** The held peer reported `onClose` with `willRetry: false`. */
+  private peerClosedForGood = false;
+
   private readonly http?: EventAxiosLike;
 
   private readonly headersOption?: Record<string, string> | (() => Record<string, string>);
@@ -513,6 +528,8 @@ class EventClientImpl implements EventClient {
       this.sendSubscribe(state);
       return;
     }
+    // The `subscribe` sent when the socket opens answers the refresh.
+    if (this.awaitsSocket(state)) return;
     state.behind = true;
     state.refreshUnpolled = true;
     if (this.http && this.loop !== 'polling') this.schedule(0);
@@ -730,6 +747,23 @@ class EventClientImpl implements EventClient {
     return this.peer.isOpen ?? this.trackedOpen;
   }
 
+  /**
+   * Whether `state` waits for the peer's socket instead of being polled over axios, while the peer is
+   * not open: always while a peer is held that has not closed for good; without a held peer, a topic
+   * without a rev unless the last call of the peer source failed.
+   */
+  private awaitsSocket(state: TopicState): boolean {
+    if (this.peerOpen()) return false;
+    if (this.peer) return !this.peerClosedForGood && this.peer.isClosed !== true;
+    if (this.peerSource) return state.rev === null && !this.sourceFailed;
+    return false;
+  }
+
+  /** Whether `state` is polled over axios now: there is no open peer, and it does not wait for one. */
+  private pollsOverAxios(state: TopicState): boolean {
+    return this.http !== undefined && !this.peerOpen() && !this.awaitsSocket(state);
+  }
+
   /** `EventClientOptions.headers`, read now. */
   private resolveHeaders(): Record<string, string> {
     const option = this.headersOption;
@@ -891,7 +925,8 @@ class EventClientImpl implements EventClient {
       state.gapRev = Math.max(state.gapRev ?? rev, rev);
       return;
     }
-    if (!this.peerOpen() && !this.http) return;
+    // A topic that waits for the socket catches up with the `subscribe` answer sent when it opens.
+    if (!this.peerOpen() && !this.pollsOverAxios(state)) return;
     state.gapInFlight = true;
     const cursor = state.rev;
     void this.call<WirePollAnswer>('poll', this.pollBody([{ state, cursor }])).then(
@@ -930,26 +965,25 @@ class EventClientImpl implements EventClient {
 
   /**
    * Whether the ladder runs: there is a topic, and either the peer is open and some topic is not
-   * subscribed on its socket or is `behind`, or the peer is not open and there is axios to poll over
-   * or a peer source to call.
+   * subscribed on its socket or is `behind`, or the peer is not open and some topic is polled over
+   * axios, or there is no held peer and no call of the peer source in flight.
    */
   private shouldPoll(): boolean {
     if (this.closed || this.topics.size === 0) return false;
     if (this.peerOpen()) {
       return [...this.topics.values()].some((state) => state.socket !== 'subscribed' || state.behind);
     }
-    return this.http !== undefined || (this.peerSource !== undefined && this.peer === undefined);
+    if (this.peerSource !== undefined && this.peer === undefined && !this.peerRequested) return true;
+    return [...this.topics.values()].some((state) => this.pollsOverAxios(state));
   }
 
   /**
-   * A topic without a rev that no poll has carried, and a topic refreshed since the last poll, are
-   * polled at once over axios when there is no open peer to subscribe them on.
+   * A topic polled over axios that holds no rev and that no poll has carried, and one refreshed since
+   * the last poll, are polled at once.
    */
   private pollNow(): boolean {
-    return (
-      this.http !== undefined &&
-      !this.peerOpen() &&
-      [...this.topics.values()].some((state) => (state.rev === null && state.unpolled) || state.refreshUnpolled)
+    return [...this.topics.values()].some(
+      (state) => this.pollsOverAxios(state) && ((state.rev === null && state.unpolled) || state.refreshUnpolled),
     );
   }
 
@@ -986,8 +1020,8 @@ class EventClientImpl implements EventClient {
 
   /**
    * One rung: a call of the peer source when the client has no peer, one poll of every followed
-   * topic, then the next rung's delay from the ladder. Without an open peer and without axios the
-   * rung polls nothing.
+   * topic over the open peer, or of every topic polled over axios without one, then the next rung's
+   * delay from the ladder. A rung with no topic to poll polls nothing.
    */
   private async rung(): Promise<void> {
     if (!this.shouldPoll()) {
@@ -995,12 +1029,18 @@ class EventClientImpl implements EventClient {
       return;
     }
     this.requestPeer();
-    if (!this.peerOpen() && !this.http) {
-      this.schedule(this.ladder.next({ anyActive: true, anyDialogOpen: false, revChanged: false, pollAfterMs: null }));
+    const open = this.peerOpen();
+    const polled = [...this.topics.values()].filter((state) => open || this.pollsOverAxios(state));
+    if (polled.length === 0) {
+      if (this.shouldPoll()) {
+        this.schedule(
+          this.ladder.next({ anyActive: true, anyDialogOpen: false, revChanged: false, pollAfterMs: null }),
+        );
+      } else this.loop = 'idle';
       return;
     }
     this.loop = 'polling';
-    const sent = [...this.topics.values()].map((state) => ({ state, cursor: state.rev }));
+    const sent = polled.map((state) => ({ state, cursor: state.rev }));
     for (const { state } of sent) {
       state.unpolled = false;
       state.refreshUnpolled = false;
@@ -1009,9 +1049,9 @@ class EventClientImpl implements EventClient {
     let revChanged = false;
     let pollAfterMs: number | null = null;
     try {
-      const polled = this.call<WirePollAnswer>('poll', this.pollBody(sent));
+      const answered = this.call<WirePollAnswer>('poll', this.pollBody(sent));
       this.resubscribe();
-      const { data: answer, headersKey } = await polled;
+      const { data: answer, headersKey } = await answered;
       if (this.closed) return;
       pollAfterMs = typeof answer?.poll_after_ms === 'number' ? answer.poll_after_ms : null;
       for (const { state, cursor } of sent) {
@@ -1113,7 +1153,8 @@ class EventClientImpl implements EventClient {
 
   /**
    * Calls the peer source when the client has none and no call is in flight. A peer it returns is
-   * adopted; a call that throws or rejects leaves the client without a peer until the next rung.
+   * adopted; a call that throws or rejects leaves the client without a peer until the next rung, and
+   * its topics are polled over axios meanwhile.
    */
   private requestPeer(): void {
     const source = this.peerSource;
@@ -1122,6 +1163,7 @@ class EventClientImpl implements EventClient {
     try {
       result = source();
     } catch {
+      this.sourceFailed = true;
       return;
     }
     this.peerRequested = true;
@@ -1133,6 +1175,8 @@ class EventClientImpl implements EventClient {
       },
       () => {
         this.peerRequested = false;
+        this.sourceFailed = true;
+        this.ensureLoop();
       },
     );
   }
@@ -1143,12 +1187,14 @@ class EventClientImpl implements EventClient {
    * client is not adopted, and the error is rethrown outside the client.
    */
   private adoptPeer(peer: EventPeerLike): void {
-    if (peer.isClosed === true) return;
     const other = registry.get(peer);
-    if (other && other !== this) {
-      rethrowLater(new Error('This peer already has an event client'));
+    if (peer.isClosed === true || (other && other !== this)) {
+      if (peer.isClosed !== true) rethrowLater(new Error('This peer already has an event client'));
+      this.sourceFailed = true;
+      this.ensureLoop();
       return;
     }
+    this.sourceFailed = false;
     registry.set(peer, this);
     this.watchPeer(peer);
     this.trackedOpen = peer.isOpen ?? true;
@@ -1165,8 +1211,10 @@ class EventClientImpl implements EventClient {
    */
   private watchPeer(peer: EventPeerLike): void {
     this.peer = peer;
+    this.peerClosedForGood = false;
     peer.onClose?.((reason) => {
       if (this.peer !== peer) return;
+      if (reason?.willRetry === false) this.peerClosedForGood = true;
       this.onPeerClose();
       if (this.peerSource && reason?.willRetry === false) this.dropPeer(peer);
     });
@@ -1184,7 +1232,10 @@ class EventClientImpl implements EventClient {
     this.ensureLoop();
   }
 
-  /** Every socket subscription is gone; the ladder resumes on its base rung. */
+  /**
+   * Every socket subscription is gone. The topics wait for the reconnect; after a close for good the
+   * ladder resumes on its base rung over axios.
+   */
   private onPeerClose(): void {
     // A closed client keeps tracking the socket, for the `unsubscribe` of a subscribe in flight.
     this.trackedOpen = false;

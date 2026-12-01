@@ -23,7 +23,9 @@ const events = createEventClient({ basePath: '/events', peer, axios });
 `basePath` is the path the backend's
 [`register_events(router, base_path="/events")`](./events#subscribing-and-polling-register-events) serves.
 `peer` carries the pushes and, while it is open, the client's own calls. `axios` carries the polls
-while there is no open peer. A client with neither throws; a client with `axios` alone polls and
+when there is no connection: on a client without a peer, and after the peer closed for good. While a
+peer is connecting or reconnecting, the client polls nothing over `axios`: it subscribes the topics on
+the peer's socket once it is open. A client with neither throws; a client with `axios` alone polls and
 receives no pushes:
 
 ```ts
@@ -216,8 +218,8 @@ interface keeps compiling.
 ## Polling
 
 The client polls while a topic it follows has no subscription on an open peer's socket: always on
-an `axios`-only client, after the peer is lost, and while a `subscribe` over the peer is
-unanswered. Every followed topic goes into one `poll` call per rung:
+an `axios`-only client, after the peer closed for good, and over the peer while a `subscribe` is
+unanswered. Every polled topic goes into one `poll` call per rung:
 
 ```json
 { "cursors": { "/api/music": 17, "imports:7": null, "/orgs/7/tags": 12 }, "scopes": { "/orgs/7/tags": "7" } }
@@ -257,15 +259,17 @@ While the peer is open and every topic is subscribed on its socket, the client s
 the check poll: once per `checkIntervalMs` (60 s by default) one `poll` of every subscribed topic
 over the peer. A gap shows when the next event of the topic arrives, so a lost push of the last
 event, dropped between the backend's pub/sub and the socket, is caught only by a poll. When
-the peer closes, the backend drops every subscription that socket held; the client resumes the
-ladder on its base rung over `axios`, from the revs it holds, so the events published meanwhile
-arrive by poll. A client without `axios` waits.
+the peer closes, the backend drops every subscription that socket held. A peer that reconnects
+(`onClose` with `willRetry: true`) keeps the topics waiting: the client sends nothing over `axios`
+and catches up by rev once the socket is back. A peer that closed for good resumes the ladder on its
+base rung over `axios`, from the revs the client holds, so the events published meanwhile arrive by
+poll; a client without `axios` waits.
 
-On `onReconnect` the client sends `subscribe` for every topic it follows. An answer whose rev is
-at most the one the client holds resumes the topic without a read; a larger one is a gap and polls
-from the client's rev. Once every topic has answered, the ladder is held again. A subscribe the
-backend refuses on the new socket, for instance after the user's access was withdrawn, calls the
-subscription's `onError` and removes it.
+On `onReconnect` the client sends `subscribe` for every topic it follows, also for one subscribed
+while the peer was away. An answer whose rev is at most the one the client holds resumes the topic
+without a read; a larger one is a gap and polls from the client's rev over the peer. Once every
+topic has answered, the ladder is held again. A subscribe the backend refuses on the new socket, for
+instance after the user's access was withdrawn, calls the subscription's `onError` and removes it.
 
 ### Replacing the peer
 
@@ -284,10 +288,16 @@ async function currentPeer(): Promise<Peer> {
 const events = createEventClient({ basePath: '/events', peer: currentPeer, axios });
 ```
 
-The client calls the function on its first subscription. When the peer it returned closes for good
+The client calls the function on its first subscription. While that call is pending, the topics wait
+for the socket and nothing is polled over `axios`; once the function returns the peer, the client
+subscribes them on its socket, and on a peer that is not open yet, on its `onReconnect`. A socket-only
+topic, which the backend refuses over REST, is therefore subscribed on the socket even when it is
+subscribed before the function returns the peer. When the peer it returned closes for good
 (`onClose` with `willRetry: false`), the client unregisters from it, polls over `axios` from the revs
-it holds, and calls the function again on the ladder's next rung; a function that throws or rejects
-is called again on each later rung, also without `axios`. Every followed topic is subscribed on the
+it holds, and calls the function again on the ladder's next rung; a topic subscribed after that and
+before the function returns the next peer waits for that peer's socket. A function that throws or
+rejects is called again on each later rung, also without `axios`, and the topics are polled over
+`axios` meanwhile. Every followed topic is subscribed on the
 socket of the new peer, and the client is registered for it, so `eventsOf(peer)` returns it. The
 function attaches the stream handler (`attachEvents` or `handleEventStream`) to the peers it
 returns. A peer whose `isClosed` is `true` is not adopted, and the function is called again on the

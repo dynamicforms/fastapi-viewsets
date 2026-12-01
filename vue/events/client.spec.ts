@@ -959,10 +959,10 @@ describe('the peer: ladder held, lost and reconnected', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('losing the peer resumes the ladder on its base rung over axios, from the held revs', async () => {
+  it('losing the peer for good resumes the ladder on its base rung over axios, from the held revs', async () => {
     const t = makeTransport();
     await followed(t);
-    t.close();
+    t.closeForGood();
     await vi.advanceTimersByTimeAsync(399);
     expect(t.take()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
@@ -970,7 +970,7 @@ describe('the peer: ladder held, lost and reconnected', () => {
     expect(poll).toMatchObject({ via: 'axios', path: '/events/poll', body: { cursors: { a: 10 }, scopes: {} } });
   });
 
-  it('losing the peer while a rung polls over it resumes on the base rung', async () => {
+  it('losing the peer for good while a rung polls over it resumes on the base rung', async () => {
     const t = makeTransport();
     const c = track(client(t, { axios: t.axios }));
     c.subscribe('a', Changed, handlers());
@@ -981,7 +981,7 @@ describe('the peer: ladder held, lost and reconnected', () => {
     await vi.advanceTimersByTimeAsync(600);
     const [inFlight] = t.take();
     expect(inFlight.via).toBe('peer');
-    t.close();
+    t.closeForGood();
     inFlight.fail(Object.assign(new Error('lost'), { name: 'ConnectionLost' }));
     await flush();
     await vi.advanceTimersByTimeAsync(399);
@@ -990,7 +990,7 @@ describe('the peer: ladder held, lost and reconnected', () => {
     expect(t.take()).toMatchObject([{ via: 'axios', body: { cursors: { a: 1 }, scopes: {} } }]);
   });
 
-  it('losing the peer while the ladder waits restarts it on the base rung', async () => {
+  it('losing the peer for good while the ladder waits restarts it on the base rung', async () => {
     const t = makeTransport();
     const c = track(client(t, { axios: t.axios }));
     c.subscribe('a', Changed, handlers());
@@ -1000,19 +1000,19 @@ describe('the peer: ladder held, lost and reconnected', () => {
     await flush();
     // The ladder now waits 600 ms; 300 of them pass before the peer is lost.
     await vi.advanceTimersByTimeAsync(300);
-    t.close();
+    t.closeForGood();
     await vi.advanceTimersByTimeAsync(399);
     expect(t.take()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(t.take()).toMatchObject([{ via: 'axios', body: { cursors: { a: 1 }, scopes: {} } }]);
   });
 
-  it('drops a subscribe answer from the lost socket, and polls a topic without a rev at once', async () => {
+  it('drops a subscribe answer from a socket lost for good, and polls a topic without a rev at once', async () => {
     const t = makeTransport();
     const c = track(client(t, { axios: t.axios }));
     c.subscribe('a', Changed, handlers());
     const [subscribe] = t.take();
-    t.close();
+    t.closeForGood();
     subscribe.answer({ rev: 99 });
     await flush();
     expect(t.take()).toMatchObject([{ via: 'axios', body: { cursors: { a: null }, scopes: {} } }]);
@@ -1037,10 +1037,8 @@ describe('the peer: ladder held, lost and reconnected', () => {
     t.take()[0].answer({ rev: 3 });
     await flush();
     t.close();
-    await vi.advanceTimersByTimeAsync(400);
-    const [poll] = t.take();
-    poll.answer({ topics: { a: { rev: 10, events: [] }, b: { rev: 3, events: [] } } });
-    await flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.take()).toEqual([]);
 
     t.reconnect();
     const subscribes = t.take();
@@ -1180,10 +1178,10 @@ describe('the check poll', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('sends nothing while the peer is closed; the ladder polls over axios', async () => {
+  it('sends nothing while the peer is closed for good; the ladder polls over axios', async () => {
     const t = makeTransport();
     await checked(t);
-    t.close();
+    t.closeForGood();
     await vi.advanceTimersByTimeAsync(400);
     t.take()[0].answer({ topics: { a: { rev: 10, events: [] } } });
     await flush();
@@ -1661,39 +1659,39 @@ describe('attachEvents and handleEventStream', () => {
 });
 
 describe('the axios fallback', () => {
-  it('polls over axios while the peer is not open, and subscribes once it reconnects', async () => {
+  it('polls nothing over axios while the peer is not open yet, and subscribes once it opens', async () => {
     const t = makeTransport();
     t.peer.isOpen = false;
     const c = track(client(t, { axios: t.axios }));
     const sub = c.subscribe('a', Changed, handlers());
-    await flush();
-    const [poll] = t.take();
-    expect(poll.via).toBe('axios');
-    poll.answer({ topics: { a: { rev: 4, events: [] } } });
-    await sub.ready;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.take()).toEqual([]);
+    expect(t.axios.post).not.toHaveBeenCalled();
     t.reconnect();
     const [subscribe] = t.take();
     expect(subscribe).toMatchObject({ via: 'peer', path: '/events/subscribe' });
+    subscribe.answer({ rev: 4 });
+    await expect(sub.ready).resolves.toBeUndefined();
   });
 
-  it('a gap poll that failed before the peer closed is polled on the base rung over axios', async () => {
+  it('a gap poll that failed before the peer closed for good is polled on the base rung over axios', async () => {
     const t = makeTransport();
     await followed(t);
     t.push('a', 12, 11, 'changed', {});
     t.take()[0].fail(Object.assign(new Error('lost'), { name: 'ConnectionLost' }));
-    t.close();
+    t.closeForGood();
     await vi.advanceTimersByTimeAsync(400);
     expect(t.take().map((call) => [call.via, call.body])).toEqual([['axios', { cursors: { a: 10 }, scopes: {} }]]);
   });
 
-  it('sends a gap poll over axios at once while the peer is closed', async () => {
+  it('sends a gap poll over axios at once while the peer is closed for good', async () => {
     const t = makeTransport();
     const c = track(client(t, { axios: t.axios }));
     const h = handlers();
     c.subscribe('a', Changed, h);
     expect(t.take().map((call) => call.path)).toEqual(['/events/subscribe']);
     t.push('a', 12, 11, 'changed', { n: 12 });
-    t.close();
+    t.closeForGood();
     await flush();
     const [first] = t.take();
     expect(first).toMatchObject({ via: 'axios', body: { cursors: { a: null }, scopes: {} } });
@@ -2137,9 +2135,10 @@ describe('peer source', () => {
     c.subscribe('/t', Changed, h);
     await flush();
     const [first] = made;
-    const [subscribed, polled] = first.take();
+    const [subscribed, ...rest] = first.take();
+    expect(rest).toEqual([]);
+    expect(http.axios.post).not.toHaveBeenCalled();
     subscribed.answer({ rev: 10 });
-    polled.answer({ topics: { '/t': { rev: 10, events: [] } }, poll_after_ms: 0 });
     await flush();
 
     first.closeForGood();
@@ -2264,5 +2263,211 @@ describe('peer source', () => {
     await flush();
     c.close();
     expect(eventsOf(made[0].peer)).toBeUndefined();
+  });
+});
+
+describe('waiting for the socket', () => {
+  /** A peer source whose calls stay pending until the test settles them. */
+  function pendingSource() {
+    const calls: ReturnType<typeof deferred<EventPeerLike>>[] = [];
+    const fn = vi.fn(() => {
+      const call = deferred<EventPeerLike>();
+      calls.push(call);
+      return call.promise;
+    });
+    return { fn, calls };
+  }
+
+  function sourceClient(fn: () => EventPeerLike | Promise<EventPeerLike>, http: Transport) {
+    return track(
+      createEventClient({ basePath: '/events', peer: fn, axios: http.axios, draw: () => 0.5, checkIntervalMs: 0 }),
+    );
+  }
+
+  it('sends no poll over axios while the peer source is pending, and subscribes on the peer it returns', async () => {
+    const { fn, calls } = pendingSource();
+    const http = makeTransport();
+    const c = sourceClient(fn, http);
+    const a = c.subscribe('a', Changed, handlers());
+    const b = c.subscribe('b', Changed, handlers());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(http.axios.post).not.toHaveBeenCalled();
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    const t = makeTransport();
+    calls[0].resolve(t.peer);
+    await flush();
+    const subscribes = t.take();
+    expect(subscribes.map((call) => [call.path, call.body])).toEqual([
+      ['/events/subscribe', { topic: 'a' }],
+      ['/events/subscribe', { topic: 'b' }],
+    ]);
+    subscribes[0].answer({ rev: 1 });
+    subscribes[1].answer({ rev: 2 });
+    await expect(Promise.all([a.ready, b.ready])).resolves.toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(http.axios.post).not.toHaveBeenCalled();
+  });
+
+  it('a topic subscribed while the source is pending after a close for good waits for the next peer', async () => {
+    const first = makeTransport();
+    const second = makeTransport();
+    const next = deferred<EventPeerLike>();
+    const fn = vi.fn((): EventPeerLike | Promise<EventPeerLike> =>
+      fn.mock.calls.length === 1 ? first.peer : next.promise,
+    );
+    const http = makeTransport();
+    const c = sourceClient(fn, http);
+    c.subscribe('/t', Changed, handlers());
+    await flush();
+    first.take()[0].answer({ rev: 10 });
+    await flush();
+
+    first.closeForGood();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(fn).toHaveBeenCalledTimes(2);
+    const [poll] = http.take();
+    expect(poll).toMatchObject({ via: 'axios', body: { cursors: { '/t': 10 }, scopes: {} } });
+    poll.answer({ topics: { '/t': { rev: 10, events: [] } } });
+    const added = c.subscribe('/new', Changed, handlers());
+    await vi.advanceTimersByTimeAsync(5_000);
+    const polls = http.take();
+    expect(polls.length).toBeGreaterThan(0);
+    for (const call of polls) expect(Object.keys(call.body.cursors)).toEqual(['/t']);
+
+    next.resolve(second.peer);
+    await flush();
+    const subscribes = second.take().filter((call) => call.path === '/events/subscribe');
+    expect(subscribes.map((call) => call.body)).toEqual([{ topic: '/t' }, { topic: '/new' }]);
+    subscribes[1].answer({ rev: 3 });
+    await expect(added.ready).resolves.toBeUndefined();
+  });
+
+  it('polls over axios at once when the source rejects, and calls it again on the next rung', async () => {
+    const { fn, calls } = pendingSource();
+    const http = makeTransport();
+    const c = sourceClient(fn, http);
+    const sub = c.subscribe('a', Changed, handlers());
+    await flush();
+    expect(http.take()).toEqual([]);
+    calls[0].reject(new Error('not yet'));
+    await flush();
+    const [poll] = http.take();
+    expect(poll).toMatchObject({ via: 'axios', path: '/events/poll', body: { cursors: { a: null }, scopes: {} } });
+    poll.answer({ topics: { a: { rev: 4, events: [] } } });
+    await expect(sub.ready).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(fn).toHaveBeenCalledTimes(2);
+    // The topic stays on axios while the call this rung made is pending.
+    expect(http.take()).toMatchObject([{ via: 'axios', body: { cursors: { a: 4 }, scopes: {} } }]);
+  });
+
+  it('polls over axios at once when the source throws', async () => {
+    const http = makeTransport();
+    const c = sourceClient(() => {
+      throw new Error('not yet');
+    }, http);
+    c.subscribe('a', Changed, handlers());
+    await flush();
+    expect(http.take()).toMatchObject([{ via: 'axios', body: { cursors: { a: null }, scopes: {} } }]);
+  });
+
+  it('sends nothing over axios while the peer reconnects, and catches up by rev once it has', async () => {
+    const t = makeTransport();
+    const { c, h } = await followed(t);
+    t.close();
+    c.subscribe('b', Changed, handlers());
+    t.push('a', 12, 11, 'changed', { n: 12 });
+    c.refresh?.();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.take()).toEqual([]);
+    expect(t.axios.post).not.toHaveBeenCalled();
+
+    t.reconnect();
+    const subscribes = t.take();
+    expect(subscribes.map((call) => [call.via, call.body])).toEqual([
+      ['peer', { topic: 'a' }],
+      ['peer', { topic: 'b' }],
+    ]);
+    subscribes[0].answer({ rev: 11 });
+    subscribes[1].answer({ rev: 1 });
+    await flush();
+    const [poll] = t.take();
+    expect(poll).toMatchObject({ via: 'peer', path: '/events/poll', body: { cursors: { a: 10 }, scopes: {} } });
+    const events = [{ rev: 11, prev: 10, event: 'changed', version: 1, payload: { n: 11 } }];
+    poll.answer({ topics: { a: { rev: 11, events } } });
+    await flush();
+    expect(payloads(h)).toEqual([{ n: 11 }]);
+    expect(h.onResync).not.toHaveBeenCalled();
+    expect(t.axios.post).not.toHaveBeenCalled();
+  });
+
+  it('keeps a peer from the source through a close it retries, without polling over axios', async () => {
+    const t = makeTransport();
+    const http = makeTransport();
+    const c = sourceClient(() => t.peer, http);
+    c.subscribe('a', Changed, handlers());
+    await flush();
+    for (const call of t.take()) {
+      call.answer(call.path === '/events/subscribe' ? { rev: 1 } : { topics: { a: { rev: 1, events: [] } } });
+    }
+    await flush();
+    t.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(http.axios.post).not.toHaveBeenCalled();
+    t.reconnect();
+    expect(t.take().map((call) => call.body)).toEqual([{ topic: 'a' }]);
+  });
+
+  it('waits for a peer from the source that is not open yet', async () => {
+    const t = makeTransport();
+    t.peer.isOpen = false;
+    const http = makeTransport();
+    const c = sourceClient(() => t.peer, http);
+    const sub = c.subscribe('a', Changed, handlers());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(eventsOf(t.peer)).toBe(c);
+    expect(t.take()).toEqual([]);
+    expect(http.axios.post).not.toHaveBeenCalled();
+    t.reconnect();
+    t.take()[0].answer({ rev: 2 });
+    await expect(sub.ready).resolves.toBeUndefined();
+  });
+
+  it('close() while a topic waits rejects ready and sends nothing on the next peer', async () => {
+    const { fn, calls } = pendingSource();
+    const http = makeTransport();
+    const c = sourceClient(fn, http);
+    const sub = c.subscribe('a', Changed, handlers());
+    await flush();
+    c.close();
+    await expect(sub.ready).rejects.toEqual(new Error('The event client is closed'));
+    const t = makeTransport();
+    calls[0].resolve(t.peer);
+    await flush();
+    expect(t.take()).toEqual([]);
+    expect(eventsOf(t.peer)).toBeUndefined();
+    expect(http.axios.post).not.toHaveBeenCalled();
+  });
+
+  it('a subscription removed while it waits is not subscribed on the peer', async () => {
+    const { fn, calls } = pendingSource();
+    const http = makeTransport();
+    const c = sourceClient(fn, http);
+    c.subscribe('a', Changed, handlers()).unsubscribe();
+    c.subscribe('b', Changed, handlers());
+    await flush();
+    const t = makeTransport();
+    calls[0].resolve(t.peer);
+    await flush();
+    expect(t.take().map((call) => call.body)).toEqual([{ topic: 'b' }]);
+  });
+
+  it('a client without a peer polls over axios at once', async () => {
+    const t = makeTransport();
+    const c = track(createEventClient({ basePath: '/events', axios: t.axios, draw: () => 0.5 }));
+    c.subscribe('a', Changed, handlers());
+    await flush();
+    expect(t.take()).toMatchObject([{ via: 'axios', body: { cursors: { a: null }, scopes: {} } }]);
   });
 });

@@ -44,7 +44,7 @@ const DEFAULT_CHECK_INTERVAL_MS = 60000;
 | --- | --- | --- | --- |
 | `basePath` | `string` | — | The path of the BE's events viewset. One trailing slash is stripped. |
 | `peer` | `EventPeerSource` | — | A muxws `Peer`, or a function that returns one or a promise of one ([peer source](#peer-source)). Carries pushes, and the client's calls while it is [open](#the-peer). The client registers one `onClose` and one `onReconnect` handler on each peer it holds. |
-| `axios` | `EventAxiosLike` | — | An `AxiosInstance`, or the `axios` module. Carries `poll` while there is no open peer. |
+| `axios` | `EventAxiosLike` | — | An `AxiosInstance`, or the `axios` module. Carries `poll` when there is no connection: without `peer`, after the peer closed for good, and while the peer source fails (see [The peer](#the-peer)). |
 | `pollSettings` | [`PollSettings`](#pollsettings) | `DEFAULT_POLL_SETTINGS` | The constants of the polling ladder. |
 | `draw` | [`Draw`](#draw) | `Math.random` | The jitter draw of the polling ladder. |
 | `checkIntervalMs` | `number` | `DEFAULT_CHECK_INTERVAL_MS` (60000) | The interval of the [check poll](#the-peer), jittered by `pollSettings.jitterFraction` and drawn with `draw`. `0`, a negative and a non-finite value send none. |
@@ -84,7 +84,7 @@ interface EventClient {
 | `basePath` | `EventClientOptions.basePath` without its trailing slash. |
 | `subscribe(topic, event, handlers)` | Subscribes `handlers` to the events named `event.name` on `topic`. The client holds one server subscription and one rev per topic, and counts the subscriptions on it: the first subscription of a topic sends `subscribe` over an open peer, or adds the topic to the next poll; a further one sends nothing, and its `ready` resolves at once when the topic already holds a rev. `P` is read off `event` only. Throws `Error('The event client is closed')` after `close()`. |
 | `close()` | Clears the client's timer, sends `unsubscribe` for every topic subscribed on an open peer, and for every topic whose `subscribe` is in flight once it is answered on the same socket, rejects every `ready` that has not settled with `Error('The event client is closed')`, ignores every later answer and push, and unregisters the client from its peer, which may then be given a new client. It calls no handler. A second call does nothing. |
-| `refresh(topic?)` | Optional member; the client of `createEventClient` has it. For `topic`, or every followed topic, that holds a rev: sends `subscribe` over the open peer, or polls at once over axios without one, so that the BE resolves the topic's scope anew; the topic's pushes are held until the answer. See [Scoped topics](#scoped-topics). A topic without a rev is refreshed once its first answer arrives; after `close()` it does nothing. |
+| `refresh(topic?)` | Optional member; the client of `createEventClient` has it. For `topic`, or every followed topic, that holds a rev: sends `subscribe` over the open peer, or polls at once over axios when the topic is [polled over axios](#the-peer), so that the BE resolves the topic's scope anew; the topic's pushes are held until the answer. See [Scoped topics](#scoped-topics). A topic without a rev is refreshed once its first answer arrives; after `close()` it does nothing. |
 
 ## defineEvent
 
@@ -245,7 +245,8 @@ resync when pushes applied while the poll was in flight moved the held rev to at
 `rev`. A push whose headers lack `:topic`, `:event`, a `:rev` or `:prev` that is a number or a
 string of one, or a `:version` that is an integer of at least 1 or a string of one, is ignored.
 
-A gap poll is sent at once, over the open peer or over axios, and not when there is neither. A gap
+A gap poll is sent at once, over the open peer or over axios for a topic [polled over axios](#the-peer),
+and not otherwise; a topic that waits for the socket catches up with the `subscribe` answer. A gap
 that arrives while a gap poll of the topic is in flight is polled again after it, when the held rev
 has not reached that gap's `rev` by then. A gap poll is not sent for a topic the client no longer
 follows, also when a handler of a held push replayed before it ended the following.
@@ -267,7 +268,8 @@ unscoped and keeps the rules above unchanged.
 | --- | --- |
 | open, every followed topic subscribed on its socket | holds the ladder; sends a check poll once per `checkIntervalMs` |
 | open, a topic not subscribed on its socket (a `subscribe` in flight, or one that failed without refusing), or a topic whose gap poll or check poll failed without refusing or left the topic unanswered | runs the ladder over the peer; each rung sends `subscribe` again for a topic whose `subscribe` failed |
-| `onClose` fired | drops every socket subscription and resumes the ladder on its base rung over axios; without axios it waits for `onReconnect` |
+| not open yet, or `onClose` fired with `willRetry: true` | drops every socket subscription; every topic waits for `onReconnect`, and nothing is polled over axios |
+| `onClose` fired with `willRetry: false` (closed for good) | drops every socket subscription and resumes the ladder on its base rung over axios; without axios it waits |
 | `onReconnect` fired | sends `subscribe` for every followed topic, runs the ladder over the peer until every one is answered, then holds it |
 
 A check poll is one `poll` over the open peer of every topic that is subscribed on its socket, holds
@@ -280,7 +282,8 @@ not open or the ladder runs sends nothing.
 
 A `subscribe` refused on the new socket refuses the topic. An answer from a socket that has since
 closed is dropped. The peer counts as open while `peer.isOpen` is not `false`; a peer without
-`isOpen` counts as open until `onClose` and again from `onReconnect`.
+`isOpen` counts as open until `onClose` and again from `onReconnect`. A peer counts as closed for good
+from `onClose` with `willRetry: false`, and while `peer.isClosed` is `true`.
 
 ### Peer source
 
@@ -288,10 +291,11 @@ closed is dropped. The peer counts as open while `peer.isOpen` is not `false`; a
 | --- | --- |
 | first `subscribe` | calls the function |
 | the function returns a peer, or its promise resolves to one | adopts the peer: registers for it, sends `subscribe` for every followed topic while the peer is open, starts the check timer |
-| the function throws or its promise rejects | stays without a peer; the ladder runs, polling over axios when there is one, and each rung calls the function again |
-| the returned peer's `isClosed` is `true` | does not adopt it; the next rung calls the function again |
-| the returned peer has another client | does not adopt it; `Error('This peer already has an event client')` is thrown from a microtask, and the next rung calls the function again |
-| the peer's `onClose` with `willRetry: false` | drops every socket subscription, unregisters from the peer, stops the check timer, and calls the function on the next rung |
+| no peer held: before the first peer, and after a peer closed for good | a topic without a rev waits for the next peer's socket, and nothing is polled over axios for it; a topic with a rev, followed before the peer closed for good, is polled over axios |
+| the function throws or its promise rejects | stays without a peer; the ladder runs, polling every topic over axios when there is one, and each rung calls the function again; the topics stay on axios until a peer is adopted |
+| the returned peer's `isClosed` is `true` | does not adopt it, as when the function rejects |
+| the returned peer has another client | does not adopt it, as when the function rejects; `Error('This peer already has an event client')` is thrown from a microtask |
+| the peer's `onClose` with `willRetry: false` | drops every socket subscription, unregisters from the peer, stops the check timer, polls the topics with a rev over axios, and calls the function on the next rung |
 | `onClose` with `willRetry: true`, `onReconnect` | as for a bare peer |
 | a handler of a peer the client no longer holds | does nothing |
 
