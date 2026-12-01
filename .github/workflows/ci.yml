@@ -41,7 +41,7 @@ jobs:
       FASTAPI_VIEWSETS_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
       # PyICU (the `icu` extra) builds against the system ICU
@@ -94,7 +94,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libicu-dev pkg-config
