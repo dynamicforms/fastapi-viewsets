@@ -121,13 +121,15 @@ jobs:
           # none is library code, and none is covered by pytest or vitest, whose coverage is scoped to
           # fastapi_viewsets/ and vue/ respectively (pyproject.toml's [tool.coverage.run] omits
           # demo.py and demo/). vue/index.ts is a re-export barrel excluded from vitest's own coverage
-          # config for the same reason.
+          # config for the same reason. vue/test-setup.ts is a vitest setupFile, which runs outside
+          # instrumented test files and so never appears in the coverage report either.
           extra-ignore-patterns: |
             docs/**
             demo.py
             demo/**
             scripts/**
             vue/index.ts
+            vue/test-setup.ts
           github-token: ${{ secrets.GITHUB_TOKEN }}
         if: github.event_name == 'pull_request'
 

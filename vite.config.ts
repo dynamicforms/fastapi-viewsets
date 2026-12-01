@@ -69,5 +69,6 @@ export default defineConfig({
     },
     globals: true,
     environment: 'jsdom',
+    setupFiles: './vue/test-setup.ts',
   },
 });
