@@ -1,7 +1,7 @@
 /**
  * Response timings for scenario tests: every answer an application or a server gives can arrive at once, on the
- * next macrotask, later than animations and debounces, or as an error. A scenario that depends on an answer runs
- * with each of them.
+ * next macrotask, later than animations and debounces, or as an error at once or late. A scenario that depends on an
+ * answer runs with each of them.
  */
 
 import axios, { AxiosError, AxiosHeaders, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
@@ -11,11 +11,12 @@ import axios, { AxiosError, AxiosHeaders, type AxiosInstance, type InternalAxios
  * - `macrotask`: resolved by a `setTimeout(0)`.
  * - `delayed`: resolved after `DELAYED_MS`.
  * - `rejection`: an already rejected promise.
+ * - `delayedRejection`: rejected after `DELAYED_MS`.
  */
-export type Timing = 'immediate' | 'macrotask' | 'delayed' | 'rejection';
+export type Timing = 'immediate' | 'macrotask' | 'delayed' | 'rejection' | 'delayedRejection';
 
 /** Every timing, for `describe.each` / `it.each`. */
-export const TIMINGS: readonly Timing[] = ['immediate', 'macrotask', 'delayed', 'rejection'];
+export const TIMINGS: readonly Timing[] = ['immediate', 'macrotask', 'delayed', 'rejection', 'delayedRejection'];
 
 /** The timings that answer with a value. */
 export const ANSWER_TIMINGS: readonly Timing[] = ['immediate', 'macrotask', 'delayed'];
@@ -28,7 +29,12 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** `value` with `timing`; `rejection` rejects with `error`. */
+/** Whether `timing` answers with an error. */
+export function isRejection(timing: string): boolean {
+  return timing === 'rejection' || timing === 'delayedRejection';
+}
+
+/** `value` with `timing`; `rejection` and `delayedRejection` reject with `error`. */
 export function answer<T>(timing: Timing, value: T, error: unknown = new Error('rejected')): Promise<T> {
   switch (timing) {
     case 'immediate':
@@ -39,6 +45,8 @@ export function answer<T>(timing: Timing, value: T, error: unknown = new Error('
       return sleep(DELAYED_MS).then(() => value);
     case 'rejection':
       return Promise.reject(error);
+    case 'delayedRejection':
+      return sleep(DELAYED_MS).then(() => Promise.reject(error));
   }
 }
 
@@ -78,7 +86,7 @@ export function networkError(config?: InternalAxiosRequestConfig): AxiosError {
 }
 
 /**
- * An axios instance whose adapter answers every request with `respond(config)` at `timing(config)`; `rejection`
+ * An axios instance whose adapter answers every request with `respond(config)` at `timing(config)`; a rejection
  * rejects with `fail(config)`, by default a 404 with an `ApiErrorBody`. `requests` records each request's URL.
  */
 export function timedAxios(
@@ -91,7 +99,7 @@ export function timedAxios(
     adapter: (config) => {
       requests.push(axios.getUri(config));
       const when = typeof timing === 'function' ? timing(config, requests.length) : timing;
-      if (when === 'rejection') return Promise.reject(fail(config));
+      if (isRejection(when)) return answer(when, null, fail(config)) as never;
       return answer(when, null).then(() => ({
         data: respond(config),
         status: 200,

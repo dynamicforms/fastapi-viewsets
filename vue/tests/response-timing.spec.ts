@@ -26,6 +26,7 @@ import {
   answer,
   ANSWER_TIMINGS,
   DELAYED_MS,
+  isRejection,
   networkError,
   notFoundError,
   sleep,
@@ -99,11 +100,11 @@ describe.each(TIMINGS)('a REST call answered: %s', (timing) => {
         (error: unknown) => ({ error: errorBodyOf(error).detail_code }),
       );
     });
-    if (timing === 'rejection') expect(outcome).toEqual({ error: 'fastapi-viewsets.not_found' });
+    if (isRejection(timing)) expect(outcome).toEqual({ error: 'fastapi-viewsets.not_found' });
     else expect(outcome).toEqual({ item: { id: 7, name: 'item 7' } });
     expect(http.requests).toEqual(['/items/7']);
     expect(events.map((event) => event.type)).toEqual(['start', 'settle']);
-    expect(events[1]).toMatchObject({ ok: timing !== 'rejection' });
+    expect(events[1]).toMatchObject({ ok: !isRejection(timing) });
     expect(pendingCalls()).toEqual([]);
   });
 
@@ -111,7 +112,7 @@ describe.each(TIMINGS)('a REST call answered: %s', (timing) => {
     const page = { results: [ITEM], limit: 1, has_more: true, has_previous: false, next: 'n', previous: null };
     const http = timedAxios(() => ({ ...page, first: null, last: null }), timing);
     const call = restProxy(http).listCursor({ limit: 1 });
-    if (timing === 'rejection') {
+    if (isRejection(timing)) {
       await expect(call).rejects.toMatchObject({ response: { status: 404 } });
     } else {
       await expect(call).resolves.toMatchObject({ results: [ITEM], hasMore: true, next: 'n' });
@@ -127,7 +128,7 @@ describe.each(TIMINGS)('a REST call answered: %s', (timing) => {
       axiosInstance: { get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() } as never,
     });
     const call = proxy.retrieve(1);
-    if (timing === 'rejection') await expect(call).rejects.toMatchObject({ response: { status: 404 } });
+    if (isRejection(timing)) await expect(call).rejects.toMatchObject({ response: { status: 404 } });
     else await expect(call).resolves.toEqual(ITEM);
     expect(get).toHaveBeenCalledTimes(1);
   });
@@ -139,7 +140,7 @@ describe.each(TIMINGS)('a REST call answered: %s', (timing) => {
       (config) => (http.requests.length === 1 ? networkError(config) : notFoundError(config)),
     );
     const call = restProxy(http, { repeat: { delayMs: 5 } }).retrieve(3);
-    if (timing === 'rejection') await expect(call).rejects.toMatchObject({ response: { status: 404 } });
+    if (isRejection(timing)) await expect(call).rejects.toMatchObject({ response: { status: 404 } });
     else await expect(call).resolves.toEqual({ id: 3, name: 'item 3' });
     expect(http.requests).toEqual(['/items/3', '/items/3']);
   });
@@ -164,7 +165,7 @@ describe.each(TIMINGS)('a REST call answered: %s', (timing) => {
       axiosInstance: { get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() } as never,
     });
     const call = proxy.retrieve(1);
-    if (timing === 'rejection') await expect(call).rejects.toMatchObject({ response: { status: 404 } });
+    if (isRejection(timing)) await expect(call).rejects.toMatchObject({ response: { status: 404 } });
     else await expect(call).resolves.toEqual(ITEM);
     expect(attempts).toBe(2);
   });
@@ -196,7 +197,7 @@ describe.each(TIMINGS)('a REST call answered: %s', (timing) => {
               .then(() => Promise.reject(networkError(config as never)))
           : (adapter(config) as never);
       const call = restProxy(http, { repeat: { withinMs: WITHIN_MS, delayMs: 5 } }).retrieve(2);
-      if (timing === 'rejection') await expect(call).rejects.toMatchObject({ response: { status: 404 } });
+      if (isRejection(timing)) await expect(call).rejects.toMatchObject({ response: { status: 404 } });
       else await expect(call).resolves.toEqual({ id: 2, name: 'item 2' });
       expect(http.requests).toEqual(['/items/2', '/items/2']);
       expect(pendingCalls()).toEqual([]);
@@ -245,7 +246,7 @@ describe.each(TIMINGS)('/schema answered: %s', (timing) => {
     const http = timedAxios(() => SCHEMA, timing);
     const proxy = restProxy(http);
     const sort = proxy.defaultSort();
-    if (timing === 'rejection') await expect(sort).rejects.toMatchObject({ response: { status: 404 } });
+    if (isRejection(timing)) await expect(sort).rejects.toMatchObject({ response: { status: 404 } });
     else await expect(sort).resolves.toEqual([{ columnName: 'name', direction: 'desc' }]);
   });
 
@@ -259,7 +260,7 @@ describe.each(TIMINGS)('/schema answered: %s', (timing) => {
     await expect(proxy.retrieve(1)).resolves.toEqual({ id: 1, name: 'item 1' });
     await sleep(SETTLED_MS);
     // The BE serves no GET /items/{pk}: the ViewSet declares retrieve without it.
-    if (timing === 'rejection') expect(warn).not.toHaveBeenCalled();
+    if (isRejection(timing)) expect(warn).not.toHaveBeenCalled();
     else expect(warn).toHaveBeenCalledTimes(1);
     expect(http.requests.filter((url) => url.endsWith('/schema'))).toHaveLength(1);
   });
@@ -269,21 +270,21 @@ describe.each(TIMINGS)('/schema answered: %s', (timing) => {
 // muxws calls
 // ---------------------------------------------------------------------------
 
-/** A stream whose reply headers and result arrive at `timing`; `rejection` resets it with `error`. */
+/** A stream whose reply headers and result arrive at `timing`; a rejection resets it with `error`. */
 function timedStream(timing: Timing, body: unknown, status: number, error: Error): MuxwsStreamLike {
-  const arrived = timing === 'rejection' ? new Promise<void>(() => {}) : answer(timing, undefined);
+  const arrived = isRejection(timing) ? new Promise<void>(() => {}) : answer(timing, undefined);
   const stream: { replyHeaders: Record<string, unknown> | null } & MuxwsStreamLike = {
     replyHeaders: null,
     replyHeadersArrived: arrived.then(() => {
       stream.replyHeaders = { ':status': status };
     }),
-    result: () => (timing === 'rejection' ? Promise.reject(error) : arrived.then(() => body)),
+    result: () => (isRejection(timing) ? answer(timing, body, error) : arrived.then(() => body)),
   };
   return stream;
 }
 
 /**
- * A peer whose streams answer `ITEM` with `status` at `timing(n)` for the n-th stream; `rejection` resets the
+ * A peer whose streams answer `ITEM` with `status` at `timing(n)` for the n-th stream; a rejection resets the
  * stream, the first one with StreamRefused when `refuseFirst`.
  */
 function timedPeer(timing: (attempt: number) => Timing, { status = 200, refuseFirst = false } = {}) {
@@ -315,7 +316,7 @@ describe.each(TIMINGS)('a muxws call answered: %s', (timing) => {
   it('settles with the answer, or with the error the stream ended with', async () => {
     const { peer } = timedPeer(() => timing);
     const call = muxwsProxy(peer).retrieve(1);
-    if (timing === 'rejection') await expect(call).rejects.toThrow('reset by the server');
+    if (isRejection(timing)) await expect(call).rejects.toThrow('reset by the server');
     else await expect(call).resolves.toEqual(ITEM);
     expect(pendingCalls()).toEqual([]);
   });
@@ -323,14 +324,14 @@ describe.each(TIMINGS)('a muxws call answered: %s', (timing) => {
   it('settles with a 404 as a ViewSetRequestError', async () => {
     const { peer } = timedPeer(() => timing, { status: 404 });
     const call = muxwsProxy(peer).retrieve(1);
-    if (timing === 'rejection') await expect(call).rejects.toThrow('reset by the server');
+    if (isRejection(timing)) await expect(call).rejects.toThrow('reset by the server');
     else await expect(call).rejects.toBeInstanceOf(ViewSetRequestError);
   });
 
   it('a refused first stream is repeated and the call settles with the answer to the repeat', async () => {
     const { peer, opened } = timedPeer((attempt) => (attempt === 1 ? 'rejection' : timing), { refuseFirst: true });
     const call = muxwsProxy(peer).retrieve(1);
-    if (timing === 'rejection') await expect(call).rejects.toThrow('reset by the server');
+    if (isRejection(timing)) await expect(call).rejects.toThrow('reset by the server');
     else await expect(call).resolves.toEqual(ITEM);
     expect(opened).toHaveLength(2);
   });
@@ -342,13 +343,13 @@ describe.each([...TIMINGS, 'value' as const])('a muxws peer source answering: %s
     const source = vi.fn(() => (timing === 'value' ? peer : answer(timing, peer, new Error('no connection'))));
     const proxy = muxwsProxy(source);
     const first = proxy.retrieve(1);
-    if (timing === 'rejection') await expect(first).rejects.toThrow('no connection');
+    if (isRejection(timing)) await expect(first).rejects.toThrow('no connection');
     else await expect(first).resolves.toEqual(ITEM);
     const second = proxy.retrieve(1);
-    if (timing === 'rejection') await expect(second).rejects.toThrow('no connection');
+    if (isRejection(timing)) await expect(second).rejects.toThrow('no connection');
     else await expect(second).resolves.toEqual(ITEM);
-    expect(source).toHaveBeenCalledTimes(timing === 'rejection' ? 2 : 1);
-    expect(opened).toHaveLength(timing === 'rejection' ? 0 : 2);
+    expect(source).toHaveBeenCalledTimes(isRejection(timing) ? 2 : 1);
+    expect(opened).toHaveLength(isRejection(timing) ? 0 : 2);
   });
 });
 
@@ -375,7 +376,7 @@ describe.each([...TIMINGS, 'thenable' as const])('a lookup answering: %s', (timi
   it('a search resolves to the choices, or rejects with the lookup’s error', async () => {
     const viewset = source();
     const choices = lookupChoices(viewset)('a');
-    if (timing === 'rejection') await expect(choices).rejects.toThrow('lookup failed');
+    if (isRejection(timing)) await expect(choices).rejects.toThrow('lookup failed');
     else await expect(choices).resolves.toEqual(CHOICES);
     expect(viewset.lookup).toHaveBeenCalledWith({ q: 'a' });
   });
@@ -384,7 +385,7 @@ describe.each([...TIMINGS, 'thenable' as const])('a lookup answering: %s', (timi
     const viewset = source();
     const fetchChoices = lookupChoices(viewset);
     const byIds = fetchChoices(undefined, [1, 2]);
-    if (timing === 'rejection') await expect(byIds).rejects.toThrow('lookup failed');
+    if (isRejection(timing)) await expect(byIds).rejects.toThrow('lookup failed');
     else await expect(byIds).resolves.toEqual(CHOICES);
     await expect(fetchChoices(undefined, [])).resolves.toEqual([]);
     expect(viewset.lookup).toHaveBeenCalledTimes(1);
@@ -403,7 +404,7 @@ describe.each([...TIMINGS, 'thenable' as const])('a lookup answering: %s', (timi
       () => order.push('b!'),
     );
     await Promise.all([a, b]);
-    expect(order).toEqual(timing === 'rejection' ? ['a!', 'b!'] : ['a', 'b']);
+    expect(order).toEqual(isRejection(timing) ? ['a!', 'b!'] : ['a', 'b']);
   });
 });
 
@@ -411,7 +412,7 @@ describe.each(TIMINGS)('a ViewSet lookup over REST answered: %s', (timing) => {
   it('lookupChoices(viewset) resolves to the choices, or rejects with the 404', async () => {
     const http = timedAxios(() => LOOKUP, timing);
     const choices = lookupChoices(restProxy(http))('ap');
-    if (timing === 'rejection') await expect(choices).rejects.toMatchObject({ response: { status: 404 } });
+    if (isRejection(timing)) await expect(choices).rejects.toMatchObject({ response: { status: 404 } });
     else await expect(choices).resolves.toEqual(CHOICES);
     expect(http.requests).toEqual(['/items/lookup?q=ap']);
   });
@@ -450,7 +451,7 @@ function serverError(): Error {
 
 /** What `watch()` passes on for an event whose record answered `timing`. */
 function expected(pk: number, timing: Timing): unknown[] {
-  if (timing === 'rejection') return ['error', 'resync'];
+  if (isRejection(timing)) return ['error', 'resync'];
   return [{ op: 'updated', changes: [{ pk, record: { id: pk, name: `item ${pk}` } }] }];
 }
 
@@ -515,8 +516,8 @@ describe.each(TIMINGS)('watch() over a polling event client whose polls answer: 
       polls += 1;
       const cursor = (body as { cursors: Record<string, number | null> }).cursors['/items'];
       const data = { topics: { '/items': { rev: cursor === null ? 5 : 6, events: cursor === 5 ? [event] : [] } } };
-      // `rejection`: the first poll gets no answer; the ladder polls again.
-      const when = timing === 'rejection' && polls > 1 ? 'immediate' : timing;
+      // A rejection: the first poll gets no answer; the ladder polls again.
+      const when = isRejection(timing) && polls > 1 ? 'immediate' : timing;
       return answer(when, { data }, networkError());
     });
     const events = createEventClient({
@@ -525,7 +526,7 @@ describe.each(TIMINGS)('watch() over a polling event client whose polls answer: 
       pollSettings: { baseIntervalMs: 20, backoffFactor: 1, ceilingMs: 20, jitterFraction: 0 },
     });
     try {
-      const http = timedAxios((config) => itemAt(config.url), timing === 'rejection' ? 'immediate' : timing);
+      const http = timedAxios((config) => itemAt(config.url), isRejection(timing) ? 'immediate' : timing);
       const seen: unknown[] = [];
       const subscription = restProxy(http, { events }).watch({
         fetch: true,
@@ -574,9 +575,9 @@ describe.each(TIMINGS)('a muxws peer that lost its connection and reconnects: %s
       onClose: (handler) => closes.push(handler),
     };
     const call = muxwsProxy(peer).retrieve(1);
-    if (timing === 'rejection') await expect(call).rejects.toMatchObject({ name: 'ConnectionClosed' });
+    if (isRejection(timing)) await expect(call).rejects.toMatchObject({ name: 'ConnectionClosed' });
     else await expect(call).resolves.toEqual(ITEM);
-    expect(streams).toBe(timing === 'rejection' ? 1 : 2);
+    expect(streams).toBe(isRejection(timing) ? 1 : 2);
   });
 });
 
@@ -592,7 +593,7 @@ describe.each([...TIMINGS, 'value' as const])('watch() on a muxws ViewSet whose 
       const proxy = muxwsProxy(() => (timing === 'value' ? peer : answer(timing, peer, new Error('no connection'))));
       const onError = vi.fn();
       const subscription = proxy.watch({ onChange() {}, onResync() {}, onError });
-      if (timing === 'rejection') {
+      if (isRejection(timing)) {
         await expect(subscription.ready).rejects.toThrow('no connection');
         expect(onError).toHaveBeenCalledTimes(1);
         expect(subscribe).not.toHaveBeenCalled();
@@ -640,7 +641,7 @@ describe.each(TIMINGS)('a REST file download answered: %s', (timing) => {
       axiosInstance: { get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), defaults: {} } as never,
     });
     const call = files.pdf();
-    if (timing === 'rejection') {
+    if (isRejection(timing)) {
       const error = await call.then(
         () => null,
         (e: unknown) => e,
