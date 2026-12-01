@@ -42,6 +42,9 @@ interface Item {
 
 const ITEM: Item = { id: 1, name: 'one' };
 
+/** The repeat window of the liveness scenario. */
+const WITHIN_MS = 50;
+
 /** Long enough for any timing to have answered. */
 const SETTLED_MS = DELAYED_MS + 200;
 
@@ -166,7 +169,7 @@ describe.each(TIMINGS)('a REST call answered: %s', (timing) => {
     expect(attempts).toBe(2);
   });
 
-  it('a call held by a waiting sign of life settles with its answer', async () => {
+  it('a call held by a waiting sign of life is repeated past its window and settles with its answer', async () => {
     const listeners = new Set<(signal: CallLiveness) => void>();
     const detach = attachCallLiveness({
       subscribe(listener) {
@@ -180,11 +183,22 @@ describe.each(TIMINGS)('a REST call answered: %s', (timing) => {
       if (event.type === 'settle') listeners.forEach((listener) => listener({ key: event.key }));
     });
     try {
-      const http = timedAxios((config) => itemAt(config.url), timing);
-      const call = restProxy(http, { repeat: { withinMs: 50, delayMs: 5 } }).retrieve(2);
+      const http = timedAxios(
+        (config) => itemAt(config.url),
+        (_config, attempt) => (attempt === 1 ? 'immediate' : timing),
+      );
+      // The first attempt gets no answer, later than the repeat window: only the hold lets the repeat go.
+      const adapter = http.defaults.adapter as (config: unknown) => Promise<unknown>;
+      http.defaults.adapter = (config) =>
+        http.requests.length === 0
+          ? sleep(WITHIN_MS * 2)
+              .then(() => adapter(config))
+              .then(() => Promise.reject(networkError(config as never)))
+          : (adapter(config) as never);
+      const call = restProxy(http, { repeat: { withinMs: WITHIN_MS, delayMs: 5 } }).retrieve(2);
       if (timing === 'rejection') await expect(call).rejects.toMatchObject({ response: { status: 404 } });
       else await expect(call).resolves.toEqual({ id: 2, name: 'item 2' });
-      expect(http.requests).toEqual(['/items/2']);
+      expect(http.requests).toEqual(['/items/2', '/items/2']);
       expect(pendingCalls()).toEqual([]);
     } finally {
       stop();
