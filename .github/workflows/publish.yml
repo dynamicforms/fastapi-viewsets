@@ -1,0 +1,142 @@
+name: Publish
+
+# A version tag (`v0.16.6`, pushed by the `publish` tool) publishes the Python package to PyPI and the npm package
+# to npm through trusted publishing: each registry trusts this workflow file in the `release` environment, and the
+# repository holds no registry token. A GitHub release with the version's `changelog.md` section follows once both
+# packages are published.
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      npm-name: ${{ steps.version.outputs.npm-name }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        name: Tag matches every version file
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          versions=("pyproject.toml $(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)")
+          versions+=("package.json $(node -p "require('./package.json').version")")
+          for entry in "${versions[@]}"; do
+            if [ "${entry#* }" != "$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME, ${entry% *} has ${entry#* }"
+              exit 1
+            fi
+          done
+          grep -q "^## \[$version\]" changelog.md || { echo "::error::changelog.md has no section $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "npm-name=$(node -p "require('./package.json').name")" >> "$GITHUB_OUTPUT"
+          case "$version" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+      # `dist/` is the output directory of `vite build`, which empties it; the packages go to `packages/`.
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv build --out-dir packages/python
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+      # `npm pack` does not create the destination directory.
+      - run: mkdir -p packages/npm && npm pack --pack-destination packages/npm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-packages
+          path: packages/python/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-packages
+          path: packages/npm/
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-packages
+          path: packages/
+      # The action uploads the wheel and the sdist with PEP 740 attestations. `skip-existing` lets a re-run
+      # finish after the files of this version are already on PyPI.
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: packages/
+          skip-existing: true
+
+  npm:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-packages
+          path: packages/
+      # Trusted publishing needs npm 11.5.1 or later; Node 24 ships it.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      # A prerelease is published under the dist-tag `next`, so `latest` stays on the last stable version. A version
+      # already on npm is skipped, so a re-run finishes after the PyPI job failed.
+      - env:
+          NAME: ${{ needs.build.outputs.npm-name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          if [ -n "$(npm view "$NAME@$VERSION" version 2>/dev/null)" ]; then
+            echo "$NAME@$VERSION is already on npm"
+            exit 0
+          fi
+          tag=latest
+          [ "$PRERELEASE" = true ] && tag=next
+          tarballs=(./packages/*.tgz)
+          # The leading `./` makes npm read a file path; `packages/x.tgz` is read as the GitHub repository `packages/x`.
+          npm publish "${tarballs[0]}" --tag "$tag" --access public
+
+  release:
+    needs: [build, pypi, npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-packages'
+          path: packages/
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          awk -v heading="## [$VERSION]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' changelog.md > notes.md
+          flags=()
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" packages/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" packages/* --verify-tag --title "$VERSION" --notes-file notes.md \
+              "${flags[@]}"
+          fi
