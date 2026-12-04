@@ -229,7 +229,8 @@ class ItemDbApi extends restViewSet<Item>()('id', [CursorListMixin, RetrieveMixi
 ## Schema check
 
 Unless `validateSchema: false`, the first call of a ViewSet instance that reaches the BE starts the check: the ViewSet
-fetches `GET {basePath}/schema` over its own transport, as a background call after that first call, and compares the
+fetches `GET {basePath}/schema` over its own transport, as a background, untracked (`tracked: false`) call after that
+first call, and compares the
 declaration against it, `console.warn`-ing any disagreement: an action declared that the BE does not serve,
 an endpoint served that the ViewSet declares no action for, and a custom BE endpoint the ViewSet has no method for — the
 BE method's name (`x-viewset-action`) in camelCase, or the name itself. When `defaultSort()` is the first call, the check

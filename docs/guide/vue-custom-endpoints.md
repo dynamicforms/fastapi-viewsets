@@ -117,7 +117,7 @@ muxws.
 | --- | --- |
 | `method` | `'GET'` \| `'POST'` \| `'PUT'` \| `'PATCH'` \| `'DELETE'` |
 | `path` | relative to `basePath`: `''` for the collection, `'/search'`, `` `/${pk}/history` `` |
-| `options` | `{ query?, body?, headers?, key?, repeat?, background?, onUploadProgress?, responseType? }`, all optional |
+| `options` | `{ query?, body?, headers?, key?, repeat?, background?, tracked?, onUploadProgress?, responseType? }`, all optional |
 
 `body` is sent as JSON, or, when it is a `FormData`, as `multipart/form-data` (REST only).
 `onUploadProgress` and `responseType: 'blob'` are REST only as well; see [Files](#files).

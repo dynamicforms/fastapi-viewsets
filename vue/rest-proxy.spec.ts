@@ -866,6 +866,22 @@ describe('schema validation — when the check starts', () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
+  it('reports the /schema request as untracked and the calls around it as tracked', async () => {
+    http.get.mockImplementation((url: string) =>
+      Promise.resolve({ data: url === '/items/schema' ? READONLY_SCHEMA : MOCK_ITEM }),
+    );
+    const events: CallEvent[] = [];
+    const off = onCallActivity((event) => events.push(event));
+    try {
+      await makeApi().retrieve(1);
+      await settle();
+    } finally {
+      off();
+    }
+    const starts = events.filter((event) => event.type === 'start');
+    expect(starts.map((event) => event.tracked)).toEqual([true, false]);
+  });
+
   it('sends one /schema request for concurrent first calls', async () => {
     http.get.mockImplementation((url: string) =>
       Promise.resolve({ data: url === '/items/schema' ? READONLY_SCHEMA : MOCK_ITEMS }),
@@ -1240,6 +1256,30 @@ describe('RestProxyImpl — Idempotency-Key and repeats', () => {
     expect(signalOf(http.post, 1).aborted).toBe(false);
   });
 
+  it('reports a call with tracked: false as untracked', async () => {
+    class Untracked extends RestProxyImpl<number, Item, 'id'> {
+      async quiet(): Promise<Item> {
+        return this.request<Item>('POST', '/quiet', { tracked: false });
+      }
+    }
+    const events: CallEvent[] = [];
+    const stop = onCallActivity((event) => events.push(event));
+    try {
+      http.post.mockResolvedValueOnce({ data: MOCK_ITEM });
+      const api = new Untracked({
+        basePath: '/items',
+        pkFieldName: 'id',
+        axiosInstance: http as unknown as typeof axios,
+        validateSchema: false,
+      });
+      const call = api.quiet() as Promise<Item> & { key: string };
+      await call;
+      expect(events[0]).toEqual({ type: 'start', key: call.key, background: false, tracked: false });
+    } finally {
+      stop();
+    }
+  });
+
   it('reports the call and its repeat to onCallActivity under the call key, background as asked', async () => {
     class Background extends RestProxyImpl<number, Item, 'id'> {
       async quiet(): Promise<Item> {
@@ -1262,7 +1302,7 @@ describe('RestProxyImpl — Idempotency-Key and repeats', () => {
       await vi.advanceTimersByTimeAsync(0);
       const { key } = call;
       expect(events).toEqual([
-        { type: 'start', key, background: true },
+        { type: 'start', key, background: true, tracked: true },
         { type: 'retry', key, failure: 'lost', attempt: 1, delayMs: 1000 },
         { type: 'settle', key, ok: true },
       ]);

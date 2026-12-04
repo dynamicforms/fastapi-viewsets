@@ -264,6 +264,30 @@ describe.each(TIMINGS)('/schema answered: %s', (timing) => {
     else expect(warn).toHaveBeenCalledTimes(1);
     expect(http.requests.filter((url) => url.endsWith('/schema'))).toHaveLength(1);
   });
+
+  it('the schema check and defaultSort() report their /schema call as untracked, other calls as tracked', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const http = timedAxios(
+      (config) => (config.url?.endsWith('/schema') ? SCHEMA : itemAt(config.url)),
+      (config) => (config.url?.endsWith('/schema') ? timing : 'immediate'),
+    );
+    const check = new ItemReadOnly({ basePath: '/items', pkFieldName: 'id', axiosInstance: http });
+    const sorted = restProxy(http);
+    const events = await withActivity(async () => {
+      await check.retrieve(1);
+      await sorted.defaultSort().catch(() => undefined);
+      await sleep(SETTLED_MS);
+    });
+    const starts = events.filter((event) => event.type === 'start');
+    // retrieve(1), the check's /schema, then defaultSort()'s /schema, sent twice when the first is rejected.
+    const sortCalls = isRejection(timing) ? 2 : 1;
+    expect(starts.map((event) => [event.background, event.tracked])).toEqual([
+      [false, true],
+      [true, false],
+      ...Array.from({ length: sortCalls }, () => [false, false]),
+    ]);
+    expect(pendingCalls()).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------------------

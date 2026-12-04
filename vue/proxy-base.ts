@@ -66,6 +66,11 @@ export interface RequestOptions {
   repeat?: RepeatOptions;
   /** Reported to `onCallActivity` listeners, so a busy indicator can leave the call out. Default false. */
   background?: boolean;
+  /**
+   * Reported to `onCallActivity` listeners: false for a call the BE runs no work for under its key, so a
+   * listener that follows the work behind a call (e.g. a server-side operation) leaves the call out. Default true.
+   */
+  tracked?: boolean;
 }
 
 /** The response shapes of `GET {basePath}`, as the BE names them in `X-List-Shape`. */
@@ -477,12 +482,12 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
   /**
    * The BE viewset's `/schema`, fetched over this proxy's transport on the first call and shared by
-   * every later one. A failed fetch is not kept, so the next call fetches again. `repeat` and
-   * `background` apply only to a call that issues the request.
+   * every later one, as an untracked call. A failed fetch is not kept, so the next call fetches again.
+   * `repeat` and `background` apply only to a call that issues the request.
    */
   private schemaDocument(options: Pick<RequestOptions, 'repeat' | 'background'>): Promise<SchemaDocument> {
     if (!this.schemaRequest) {
-      const request = Promise.resolve(this.request<SchemaDocument>('GET', '/schema', options));
+      const request = Promise.resolve(this.request<SchemaDocument>('GET', '/schema', { ...options, tracked: false }));
       this.schemaRequest = request;
       request.catch(() => {
         if (this.schemaRequest === request) this.schemaRequest = undefined;
