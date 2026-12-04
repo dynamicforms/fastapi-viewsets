@@ -122,9 +122,9 @@ let capturing: { key?: string } | null = null;
  * events. The enclosing keyed method receives the key only when this runs synchronously inside it,
  * and only the first call's key.
  */
-export function issueCall<R>(promise: Promise<R>, key: string, background = false): ViewSetCall<R> {
+export function issueCall<R>(promise: Promise<R>, key: string, background = false, tracked = true): ViewSetCall<R> {
   if (capturing && capturing.key === undefined) capturing.key = key;
-  emit({ type: 'start', key, background: background || backgroundDepth > 0 });
+  emit({ type: 'start', key, background: background || backgroundDepth > 0, tracked });
   promise.then(
     () => emit({ type: 'settle', key, ok: true }),
     (error: unknown) => emit({ type: 'settle', key, ok: false, error }),
@@ -212,7 +212,8 @@ function keyedMethod(method: (...args: unknown[]) => unknown): (...args: unknown
  * What happens to a call issued through a proxy, as `onCallActivity` reports it.
  *
  * - `start`: the call was issued. `background` is `RequestOptions.background`, or true for a call
- *   issued inside `inBackground`.
+ *   issued inside `inBackground`. `tracked` is `RequestOptions.tracked`: false for a call the BE runs
+ *   no work for under its key, such as the schema check's `/schema` request.
  * - `retry`: an attempt ended without an answer and is repeated. `failure` is how it ended,
  *   `attempt` the number of the attempt that ended (1 for the first), `delayMs` the wait before the
  *   repeat is sent.
@@ -220,7 +221,7 @@ function keyedMethod(method: (...args: unknown[]) => unknown): (...args: unknown
  *   reason, the same value the call's promise rejects with.
  */
 export type CallEvent =
-  | { readonly type: 'start'; readonly key: string; readonly background: boolean }
+  | { readonly type: 'start'; readonly key: string; readonly background: boolean; readonly tracked: boolean }
   | {
       readonly type: 'retry';
       readonly key: string;

@@ -122,7 +122,7 @@ export class RestProxyImpl<K extends KeyType, T, PK extends keyof T> extends Vie
     } catch (error) {
       call = Promise.reject(error);
     }
-    return issueCall(call, key, options.background);
+    return issueCall(call, key, options.background, options.tracked);
   }
 
   /**

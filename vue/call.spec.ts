@@ -255,7 +255,7 @@ describe('onCallActivity', () => {
 
   it('reports start at once and settle when the call settles', async () => {
     const call = issueCall(Promise.resolve('ok'), 'k1');
-    expect(events).toEqual([{ type: 'start', key: 'k1', background: false }]);
+    expect(events).toEqual([{ type: 'start', key: 'k1', background: false, tracked: true }]);
     await call;
     await Promise.resolve();
     expect(events.at(-1)).toEqual({ type: 'settle', key: 'k1', ok: true });
@@ -267,7 +267,7 @@ describe('onCallActivity', () => {
     await expect(call).rejects.toThrow('no');
     await Promise.resolve();
     expect(events).toEqual([
-      { type: 'start', key: 'k2', background: true },
+      { type: 'start', key: 'k2', background: true, tracked: true },
       { type: 'settle', key: 'k2', ok: false, error },
     ]);
     expect((events[1] as { error?: unknown }).error).toBe(error);
@@ -290,11 +290,11 @@ describe('onCallActivity', () => {
     issueCall(Promise.resolve(5), 'n5');
     await Promise.all([outer, inner]);
     expect(events.filter((event) => event.type === 'start')).toEqual([
-      { type: 'start', key: 'n1', background: true },
-      { type: 'start', key: 'n2', background: true },
-      { type: 'start', key: 'n3', background: true },
-      { type: 'start', key: 'n4', background: false },
-      { type: 'start', key: 'n5', background: false },
+      { type: 'start', key: 'n1', background: true, tracked: true },
+      { type: 'start', key: 'n2', background: true, tracked: true },
+      { type: 'start', key: 'n3', background: true, tracked: true },
+      { type: 'start', key: 'n4', background: false, tracked: true },
+      { type: 'start', key: 'n5', background: false, tracked: true },
     ]);
   });
 
@@ -316,7 +316,7 @@ describe('onCallActivity', () => {
     });
     try {
       await issueCall(Promise.resolve('ok'), 'k4');
-      expect(events[0]).toEqual({ type: 'start', key: 'k4', background: false });
+      expect(events[0]).toEqual({ type: 'start', key: 'k4', background: false, tracked: true });
       expect(error).toHaveBeenCalled();
     } finally {
       throwing();

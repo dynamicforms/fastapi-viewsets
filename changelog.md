@@ -6,6 +6,18 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.7] - 2026-12-04
+
+### Added
+
+- `RequestOptions.tracked` (default `true`) and `tracked` on the `start` `CallEvent`: `false` marks a call the BE
+  runs no work for under its key, so an `onCallActivity` listener that follows that work by the call's key leaves the
+  call out. `issueCall()` takes it as a fourth argument.
+
+### Changed
+
+- The `/schema` request of the schema check and of `defaultSort()` is an untracked call (`tracked: false`).
+
 ## [0.16.6] - 2026-12-02
 
 ### Changed

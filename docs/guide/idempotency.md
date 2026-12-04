@@ -228,6 +228,9 @@ repeat, and `settle` when its promise settles, with `error`, the rejection reaso
 Each event carries the call's `key`. A busy indicator, a connectivity notice or a central error
 report builds on it; `RequestOptions.background: true` marks a call such an indicator leaves out, and
 the schema check is sent with it, except when it uses the `/schema` request of `defaultSort()`.
+`RequestOptions.tracked: false` marks a call the BE runs no work for under its key, so a listener that
+follows that work by the call's key (a server-side operation, as taskwire's `viewsetCallSource()` does)
+leaves it out; every `/schema` request is sent with it.
 `inBackground(fn)` marks every call a proxy issues while `fn` runs synchronously;
 `watch({ fetch: true })` issues its retrieves that way. `pendingCalls()` lists the calls that have
 not settled, oldest first, with when each was issued and how many of its attempts went unanswered;

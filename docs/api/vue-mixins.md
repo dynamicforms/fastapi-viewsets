@@ -101,6 +101,11 @@ interface RequestOptions {
   repeat?: RepeatOptions;
   /** Reported to `onCallActivity` listeners as `background: true`; default false. See also `inBackground`. */
   background?: boolean;
+  /**
+   * Reported to `onCallActivity` listeners as `tracked: false`: the BE runs no work for the call under its key, so a
+   * listener that follows the work behind a call by its key leaves it out. Default true.
+   */
+  tracked?: boolean;
   /** REST only. Called as the request body is sent; a repeated attempt reports from 0 again. */
   onUploadProgress?: (loaded: number, total: number | undefined) => void;
   /** Default 'json'. With 'blob' (REST only) the call resolves to a FileDownload. */

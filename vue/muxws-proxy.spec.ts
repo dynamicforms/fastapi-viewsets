@@ -337,6 +337,32 @@ describe('route_muxws', () => {
     expect(mock.opened.map((stream) => stream.headers[':path'])).toEqual(['/items/1', '/items/schema']);
   });
 
+  it('reports the /schema stream as an untracked background call', async () => {
+    class Declared extends ItemViewSet {
+      static declares = [BulkViewSetMixin];
+    }
+    const mock = makeMockPeer();
+    mock.reply({ paths: {} });
+    const items = route_muxws<BulkViewSetMixin<number, Item, 'id'>>(Declared, {
+      basePath: '/items',
+      pkFieldName: 'id',
+      peer: mock.peer,
+    });
+    const events: CallEvent[] = [];
+    const stop = onCallActivity((event) => events.push(event));
+    try {
+      await items.retrieve(1);
+      await vi.waitFor(() => expect(mock.opened).toHaveLength(2));
+    } finally {
+      stop();
+    }
+    const starts = events.filter((event) => event.type === 'start');
+    expect(starts.map((event) => [event.background, event.tracked])).toEqual([
+      [false, true],
+      [true, false],
+    ]);
+  });
+
   it('resolves no peer on construction; the first call resolves it once for the call and the check', async () => {
     class Declared extends ItemViewSet {
       static declares = [BulkViewSetMixin];
@@ -588,7 +614,7 @@ describe('MuxwsProxyImpl — repeats', () => {
       await vi.advanceTimersByTimeAsync(0);
       const { key } = call;
       expect(events).toEqual([
-        { type: 'start', key, background: false },
+        { type: 'start', key, background: false, tracked: true },
         { type: 'retry', key, failure: 'timeout', attempt: 1, delayMs: 0 },
         { type: 'settle', key, ok: true },
       ]);
