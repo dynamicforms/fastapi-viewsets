@@ -49,6 +49,8 @@ class EndpointDoc(TypedDict, total=False):
     """Descriptions of the endpoint's path, query and header parameters, by their name in the schema."""
     responses: dict[int | str, dict[str, Any]]
     """`responses` entries by status, merged with `merge_responses()` with the endpoint's entries of the same status."""
+    replace_responses: dict[int | str, dict[str, Any] | None]
+    """`responses` entries by status that replace the endpoint's entries of the same status; `None` removes one."""
     openapi_extra: dict[str, Any]
     """Merged into the operation: `parameters` lists concatenated, dicts merged per key, other values replaced."""
     body: BodyDoc
@@ -74,6 +76,8 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
             )
         if "body" in entry:
             _check_body(action, entry["body"])
+        if "replace_responses" in entry:
+            _check_replace_responses(action, entry["replace_responses"])
 
     def decorator(cls):
         if getattr(cls, "__viewset_metadata__", None) is not None:
@@ -114,6 +118,17 @@ def _check_body(action: str, body: Any) -> None:
             raise ValueError(
                 f"@endpoint_docs entry {action!r}: body name {body['name']!r} is not an OpenAPI component name "
                 f"(letters, digits, '.', '-', '_')"
+            )
+
+
+def _check_replace_responses(action: str, replace: Any) -> None:
+    """Raises `ValueError` for a `replace_responses` that is not a dict of `responses` entries or `None` by status."""
+    if not isinstance(replace, dict):
+        raise ValueError(f"@endpoint_docs entry {action!r}: replace_responses must be a dict of entries by status")
+    for status, entry in replace.items():
+        if entry is not None and not isinstance(entry, dict):
+            raise ValueError(
+                f"@endpoint_docs entry {action!r}: replace_responses[{status!r}] must be a responses entry or None"
             )
 
 
@@ -158,8 +173,9 @@ def _declared_entries(cls: type, action: str):
 def docs_for(cls: type, action: str) -> dict[str, Any]:
     """
     The documentation of one action, merged along the MRO, each class's `'*'` entry before its entry of the
-    action. A later entry replaces a field; `parameters` and `body` merge per key, `responses` with
-    `merge_responses()`, `openapi_extra` with `merge_openapi_extra()`.
+    action. A later entry replaces a field; `parameters`, `body` and `replace_responses` merge per key, `responses`
+    with `merge_responses()`, `openapi_extra` with `merge_openapi_extra()`. A status in an entry's
+    `replace_responses` drops the earlier entries' `responses` of that status; the entry's own `responses` stay.
     """
     merged: dict[str, Any] = {}
     for _name, entry in _declared_entries(cls, action):
@@ -169,6 +185,13 @@ def docs_for(cls: type, action: str) -> dict[str, Any]:
             merged["parameters"] = {**previous.get("parameters", {}), **entry.get("parameters", {})}
         if "body" in previous or "body" in entry:
             merged["body"] = {**previous.get("body", {}), **entry.get("body", {})}
+        if "replace_responses" in previous or "replace_responses" in entry:
+            replaced = {str(status): value for status, value in entry.get("replace_responses", {}).items()}
+            merged["replace_responses"] = {**previous.get("replace_responses", {}), **copy.deepcopy(replaced)}
+            if "responses" in previous:
+                previous["responses"] = {
+                    status: value for status, value in previous["responses"].items() if status not in replaced
+                }
         if "responses" in previous or "responses" in entry:
             merged["responses"] = merge_responses(previous.get("responses"), entry.get("responses"))
         if "openapi_extra" in previous or "openapi_extra" in entry:
@@ -195,8 +218,9 @@ def operation_docs_for(
     cls: type, action: str, responses: dict | None = None, openapi_extra: dict | None = None
 ) -> dict[str, Any]:
     """
-    `docs_for` without `parameters` and `body`, as keyword arguments of `add_api_route`: its `responses` merged over
-    `responses` with `merge_responses()`, its `openapi_extra` merged into `openapi_extra` with
+    `docs_for` without `parameters` and `body`, as keyword arguments of `add_api_route`: `responses` without the
+    statuses of its `replace_responses`, then its `replace_responses` entries, then its `responses` merged over them
+    with `merge_responses()`, its `openapi_extra` merged into `openapi_extra` with
     `merge_openapi_extra()`; both keys are always present. A list the documentation declares in `openapi_extra`,
     other than the top-level `parameters`, replaces the generated operation's list (e.g. the `security` of
     `settings.viewsets_security_scheme`) instead of being appended to it.
@@ -204,7 +228,10 @@ def operation_docs_for(
     docs = docs_for(cls, action)
     docs.pop("parameters", None)
     docs.pop("body", None)
-    docs["responses"] = merge_responses(responses, docs.get("responses"))
+    replace = docs.pop("replace_responses", {})
+    kept = {status: value for status, value in (responses or {}).items() if str(status) not in replace}
+    replacements = {status: value for status, value in replace.items() if value is not None}
+    docs["responses"] = merge_responses(kept, replacements, docs.get("responses"))
     declared = docs.get("openapi_extra")
     docs["openapi_extra"] = merge_openapi_extra(openapi_extra, declared)
     _replace_declared_lists(docs["openapi_extra"], declared or {}, top_level=True)

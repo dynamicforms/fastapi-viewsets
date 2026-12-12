@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.9] - 2026-12-16
 
+### Added
+
+- `@endpoint_docs` entry key `replace_responses`: `responses` entries by status that replace the endpoint's entries of
+  the same status (the mixin's, the package's) instead of merging with them; `None` removes the status. A status it
+  names drops the earlier entries' `responses` of that status along the MRO; the entry's own `responses` merge over
+  the replacement. A value that is not a dict of entries or `None` by status raises `ValueError`.
+
 ### Fixed
 
 - `/schema` builds its OpenAPI document once per endpoint, off the event loop: concurrent first requests, on any
