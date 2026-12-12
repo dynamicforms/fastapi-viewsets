@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Annotated, Any, get_args, get_origin, Literal, TypeVar
 
-from fastapi import APIRouter, Depends, Header, Path, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Header, Path, Request, Response
 from fastapi.params import FieldInfo, Header as HeaderParam, Param, Query as QueryParam
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
@@ -41,7 +41,14 @@ from fastapi_viewsets.mixins import (
     ViewSetBase,
 )
 from fastapi_viewsets.mux_ws import register_viewset, resolve_register_muxws, resolve_register_rest
-from fastapi_viewsets.routing import MUXWS, openapi_endpoint, REST, transport_route_class
+from fastapi_viewsets.routing import (
+    BODY_DOCS_ATTRIBUTE,
+    BodyDocsRoute,
+    MUXWS,
+    openapi_endpoint,
+    REST,
+    transport_route_class,
+)
 
 from .build_schema import _pydantic_generic_args, build_schema, route_to_add_api_route_kwargs
 from .lifecycle_runner import lifecycle_runner, LifecycleType
@@ -642,6 +649,8 @@ def _route(
             f"{', '.join(sorted(unknown))}; it has {', '.join(sorted(documented))}"
         )
 
+    _check_body_names(cls, [*rest_routes, *muxws_routes])
+
     if muxws_routes:
         register_viewset(cls, base_path, muxws_routes, default_tags)
 
@@ -656,6 +665,39 @@ def _route(
     }
 
     return cls
+
+
+def _check_body_names(cls: type, route_kwargs: list[dict]) -> None:
+    """
+    Raises `ValueError` when a body name of `@endpoint_docs` collides with another schema of the viewset's
+    OpenAPI document: the operation would refer to a schema under a name other than the declared one.
+    """
+    named = [
+        (kwargs, docs.name)
+        for kwargs in route_kwargs
+        if (docs := getattr(kwargs["endpoint"], BODY_DOCS_ATTRIBUTE, None)) is not None and docs.name
+    ]
+    if not named:
+        return
+    app = FastAPI()
+    added = set()
+    for kwargs in route_kwargs:
+        key = (kwargs["path"], frozenset(kwargs["methods"]))
+        if key not in added:  # the `/schema` of each transport
+            added.add(key)
+            app.router.add_api_route(**kwargs, route_class_override=BodyDocsRoute)
+    paths = app.openapi()["paths"]
+    for kwargs, name in named:
+        for method in kwargs["methods"]:
+            operation = paths.get(kwargs["path"], {}).get(method.lower())
+            if operation is None:  # not in the document (`include_in_schema=False`)
+                continue
+            body = operation.get("requestBody", {})
+            refs = {media.get("schema", {}).get("$ref") for media in body.get("content", {}).values()}
+            if refs != {f"#/components/schemas/{name}"}:
+                raise ValueError(
+                    f"@endpoint_docs body name {name!r} on {cls.__name__} collides with another schema of that name"
+                )
 
 
 def _split_words(name: str) -> list[str]:

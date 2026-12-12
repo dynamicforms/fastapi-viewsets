@@ -3,20 +3,28 @@ Request transports (REST, muxws) and routes that match only on the transports th
 Both transports go through the same application router, middleware and exception handlers.
 """
 
+import copy
+import dataclasses
+
 from collections.abc import Callable
 from functools import cache
-from typing import Any
+from typing import Any, get_origin
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, create_model, Field
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 from starlette.routing import Match
 from starlette.types import Message, Receive, Scope, Send
 
-from .endpoint_docs import viewset_tags
+from .endpoint_docs import merge_openapi_extra, viewset_tags
 from .error_responses import answers_unhandled_itself, error_response, uniform_exception_handlers
+
+try:
+    from fastapi.routing import _effective_route_context_var
+except ImportError:  # FastAPI before included routes got an effective route context
+    _effective_route_context_var = None
 
 TRANSPORT_SCOPE_KEY = "fastapi_viewsets.transport"
 """The ASGI scope key a transport writes its name under. A request without it is a REST request."""
@@ -36,7 +44,131 @@ def request_transport(scope: Scope) -> str:
     return scope.get(TRANSPORT_SCOPE_KEY, REST)
 
 
-class TransportRoute(APIRoute):
+BODY_DOCS_ATTRIBUTE = "__viewset_body_docs__"
+"""The endpoint attribute holding the `BodyDocs` of its action."""
+
+
+@dataclasses.dataclass(frozen=True)
+class BodyDocs:
+    """The `@endpoint_docs` `body` of one action, as `BodyDocsRoute` applies it."""
+
+    viewset: type
+    action: str
+    name: str | None = None
+    description: str | None = None
+    declared: bool = False
+    """The action's own entry has `body`: an endpoint without a request body raises `ValueError`."""
+
+    @property
+    def label(self) -> str:
+        return f"{self.viewset.__module__}.{self.viewset.__qualname__}.{self.action}"
+
+
+_BODY_DOCS_APPLIED = "_viewset_body_docs_applied"
+
+
+@dataclasses.dataclass(frozen=True)
+class _NamedBody:
+    docs: BodyDocs
+    """The first `BodyDocs` that named the body."""
+    model: type[BaseModel]
+    schema: dict[str, Any]
+    """The JSON schema of `model`; another body of the same name must have this schema."""
+
+
+# body schema name -> the first body declared under it
+_named_bodies: dict[str, _NamedBody] = {}
+
+
+def is_generated_body(route: APIRoute) -> bool:
+    """Whether the route's request body schema is the one FastAPI builds from several parameters (`Body_<id>`)."""
+    annotation = route.body_field.field_info.annotation if route.body_field is not None else None
+    return getattr(annotation, "__name__", None) == f"Body_{route.unique_id}"
+
+
+def _renamed_body_model(route: APIRoute, docs: BodyDocs) -> type[BaseModel]:
+    """
+    The generated body model of `route` under `docs.name`. Bodies of one name share one schema, so the OpenAPI
+    document holds that schema once, under that name; a body of the name with another schema raises `ValueError`.
+    """
+    known = _named_bodies.get(docs.name)
+    if known is not None and known.docs == docs:
+        return known.model
+    model = route.body_field.field_info.annotation
+    renamed = create_model(docs.name, __base__=model, __doc__=docs.description, __module__=model.__module__)
+    schema = renamed.model_json_schema()
+    if known is None:
+        _named_bodies[docs.name] = _NamedBody(docs, renamed, schema)
+    elif known.schema != schema:
+        raise ValueError(
+            f"@endpoint_docs body name {docs.name!r} of {docs.label} is already the body name of {known.docs.label}, "
+            "whose body schema differs"
+        )
+    return renamed
+
+
+def apply_body_docs(route: APIRoute) -> None:
+    """
+    Applies the `BodyDocs` of the route's endpoint: `description` as the request body's description, and on a body
+    schema FastAPI generates, `name` as its name and `description` as its description. Raises `ValueError` for a
+    declared body on a route without a request body and for a `name` on a body FastAPI does not generate.
+    """
+    docs: BodyDocs | None = getattr(route.endpoint, BODY_DOCS_ATTRIBUTE, None)
+    if docs is None:
+        return
+    if route.body_field is None:
+        if docs.declared:
+            raise ValueError(f"@endpoint_docs on {docs.label} documents a body; the endpoint has no request body")
+        return
+    generated = is_generated_body(route)
+    if docs.name and not generated:
+        model = route.body_field.field_info.annotation
+        plain_class = isinstance(model, type) and get_origin(model) is None
+        if plain_class and issubclass(model, BaseModel):
+            raise ValueError(
+                f"@endpoint_docs on {docs.label} names the body {docs.name!r}; its body is the model "
+                f"{model.__name__!r}, whose schema other operations may share - rename the model instead"
+            )
+        shown = model.__name__ if plain_class else str(model)
+        raise ValueError(
+            f"@endpoint_docs on {docs.label} names the body {docs.name!r}; its body is the single parameter of type "
+            f"{shown!r}, not a schema FastAPI generates - only a generated body schema takes a name"
+        )
+    if generated and (docs.name or docs.description):
+        model = route.body_field.field_info.annotation
+        if docs.name:
+            renamed = _renamed_body_model(route, docs)
+        else:
+            renamed = create_model(
+                model.__name__, __base__=model, __doc__=docs.description, __module__=model.__module__
+            )
+        field_info = copy.copy(route.body_field.field_info)
+        field_info.annotation = renamed
+        route.body_field = dataclasses.replace(route.body_field, field_info=field_info)
+    if docs.description:
+        route.openapi_extra = merge_openapi_extra(
+            route.openapi_extra, {"requestBody": {"description": docs.description}}
+        )
+
+
+class BodyDocsRoute(APIRoute):
+    """
+    An `APIRoute` applying the `@endpoint_docs` `body` of its endpoint (`apply_body_docs`), also to the state FastAPI
+    derives from the route when a router including it is included elsewhere.
+    """
+
+    def get_route_handler(self) -> Callable:
+        # An included route's state, body schema included, is built in a separate object that FastAPI holds in
+        # `_effective_route_context_var` while it calls this method; FastAPI versions without it copy the route.
+        context = _effective_route_context_var.get() if _effective_route_context_var is not None else None
+        target = context if context is not None and getattr(context, "original_route", None) is self else self
+        if not getattr(target, _BODY_DOCS_APPLIED, False):
+            apply_body_docs(target)
+            setattr(target, _BODY_DOCS_APPLIED, True)
+        return super().get_route_handler()
+
+
+class TransportRoute(BodyDocsRoute):
     """
     An `APIRoute` matching only requests over one of `transports`, answering its errors with an
     `ApiErrorBody` without registered handlers. An unhandled exception becomes 500 `unhandled_error`
@@ -120,7 +252,7 @@ def openapi_endpoint(route_kwargs: list[dict[str, Any]]) -> Callable[[], dict[st
         if app is None:
             app = FastAPI(openapi_tags=viewset_tags())
             for kwargs in route_kwargs:
-                app.router.add_api_route(**kwargs)
+                app.router.add_api_route(**kwargs, route_class_override=BodyDocsRoute)
         return app.openapi()
 
     return schema

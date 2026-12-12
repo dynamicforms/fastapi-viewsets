@@ -82,6 +82,7 @@ omitted is left alone:
 | `parameters` | descriptions of path, query and header parameters, by their name in the schema (`pk`, `sort`, `limit`, `X-List-Shape`, …) |
 | `responses` | `responses` entries by status, merged into the endpoint's entries of the same status (see [Error responses](#error-responses)) |
 | `openapi_extra` | fields merged into the operation, e.g. `security` or full parameter objects under `parameters` |
+| `body` | the request body: `description`, and `name` of a body schema FastAPI generates (see [Request body](#request-body)) |
 
 A key outside these raises `ValueError`.
 
@@ -95,6 +96,54 @@ A key outside these raises `ValueError`.
 A name in `parameters` that the endpoint does not have raises. A parameter is named the same whether it
 is declared `Annotated[int, Path()]` or `int = Path()`. The fields of a filter model are not
 endpoint parameters: their descriptions come from the model's `Field(description=...)`.
+
+### Request body
+
+`body` is a `BodyDoc` (`fastapi_viewsets.endpoint_docs`) with two optional keys:
+
+| key | |
+| --- | --- |
+| `description` | the operation's `requestBody.description`; on a body schema FastAPI generates, also that schema's description |
+| `name` | the name of the body schema FastAPI generates, in place of `Body_<operation id>` |
+
+FastAPI generates the body schema of an endpoint that reads several body, form or file parameters, such as a
+multipart upload, and names it after the operation id. `name` renames that schema and every reference to it, in the
+application's OpenAPI document and in `/schema`:
+
+```python
+from typing import Annotated
+
+from fastapi import APIRouter, Form, UploadFile
+
+@route_viewset(router, base_path="/photos", pk_field_name="id")
+@endpoint_docs({
+    "upload": {"body": {"name": "PhotoUpload", "description": "The image file and its caption."}},
+    "create": {"body": {"description": "The photo's metadata; the image is sent to `upload`."}},
+})
+class PhotoViewSet(CollectionViewSet[int, Photo], CreateMixin[int, Photo]):
+    __router = APIRouter()
+
+    @__router.post("/upload")
+    async def upload(self, file: UploadFile, caption: Annotated[str, Form()]) -> Photo: ...
+```
+
+`POST /photos/upload` refers to `#/components/schemas/PhotoUpload`, described by the text of `description`, with the
+fields `file` and `caption`. The body of `create` is the model `PhotoNoPK`: `description` describes the request
+body only, and the model's schema keeps its own description.
+
+`@endpoint_docs` raises `ValueError` for a key of `body` outside `BodyDoc`, an empty value, and a `name` with
+characters OpenAPI does not allow in a component name (letters, digits, `.`, `-`, `_` are allowed). `@route_viewset`
+raises `ValueError` for:
+
+- `body` in the action's own entry when the endpoint has no request body;
+- `name` on a body that is a model of its own: its schema is shared by every operation that uses the model, so the
+  model is renamed instead;
+- `name` on a body that is a single parameter of another type (e.g. `ids: list[int]`): FastAPI generates no schema
+  for it;
+- `name` already given to a body with a different schema. Bodies with the same schema share the name, e.g. the
+  upload of two viewsets that inherit the action and its `@endpoint_docs` entry from one base class;
+- `name` of another schema in the viewset's document (a model of one of its endpoints). The name is not checked
+  against the schemas of the rest of the application.
 
 ### Every action: `'*'`
 
@@ -114,7 +163,9 @@ from fastapi_viewsets.response_classes import error_entry
 })
 ```
 
-A name in its `parameters` that an endpoint does not have is skipped for that endpoint.
+A name in its `parameters` that an endpoint does not have is skipped for that endpoint. Its `body` describes the
+bodies of the endpoints that have one and is skipped for the others; `name` under `'*'` raises `ValueError`, since one
+schema name cannot name the bodies of several endpoints.
 
 ### Inheritance and merging
 
@@ -126,6 +177,7 @@ entry replaces a field, except:
 | field | merged |
 | --- | --- |
 | `parameters` | per parameter |
+| `body` | per key: an action's `name` and the `description` of `'*'` both apply |
 | `responses` | per status with `merge_responses()`, starting from the endpoint's entry of that status (the mixin's, the package's) |
 | `openapi_extra` | `parameters` lists concatenated; dicts merged per key, recursively; any other value replaced (`security`, …): `merge_openapi_extra(base, extra)` |
 
