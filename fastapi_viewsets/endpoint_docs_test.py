@@ -797,6 +797,22 @@ def test_a_body_name_given_again_with_another_description_is_refused():
         body_upload_client({"upload": {"body": {"name": "PhotoUploadTwice", "description": "Second."}}})
 
 
+def test_naming_a_single_parameter_body_is_refused():
+    with pytest.raises(ValueError, match=r"single parameter of type 'list\[int\]', not a schema FastAPI generates"):
+
+        @route_viewset(APIRouter(), base_path="/ids", pk_field_name="id")
+        @endpoint_docs({"bulk": {"body": {"name": "TrackIds"}}})
+        class IdsViewSet(CollectionViewSet[int, Track]):
+            __router = APIRouter()
+
+            def __init__(self):
+                super().__init__(container={}, pk_field="id")
+
+            @__router.post("/bulk")
+            async def bulk(self, ids: list[int]) -> int:
+                return len(ids)
+
+
 def test_a_body_name_of_another_schema_is_refused():
     """`Track` is the response model of the viewset's own endpoints."""
     with pytest.raises(ValueError, match="collides with another schema"):

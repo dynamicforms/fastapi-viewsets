@@ -100,9 +100,9 @@ route_viewset(APIRouter(prefix="/orgs/{org_slug}"), "/tags", pk_field_name="id")
 - Applies the `body` of `@endpoint_docs`: its `description` as the request body's description, and on a body schema
   FastAPI generates from several body, form or file parameters, `name` as that schema's name and `description` as its
   description, in the application's OpenAPI document and in `/schema`. Raises `ValueError` for `body` in the action's
-  own entry on an endpoint without a request body, for `name` on a body that is a model, and for `name` that another
-  action's body or another schema of the viewset's document already has; a `body` of the `'*'` entry is skipped on an
-  endpoint without a request body.
+  own entry on an endpoint without a request body, for `name` on a body FastAPI does not generate (a model or a single
+  parameter of another type), and for `name` that a body with another schema or another schema of the viewset's
+  document already has; a `body` of the `'*'` entry is skipped on an endpoint without a request body.
 - Documents every operation with the package's error responses (`VIEWSET_ERROR_RESPONSES` under the endpoint's own
   entries) and then with `@endpoint_docs`: its `responses` merged with `merge_responses()` into the entries of the same
   status, its `openapi_extra` merged into the route's, and the middleware parameters appended after it. The

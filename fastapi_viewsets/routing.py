@@ -111,7 +111,7 @@ def apply_body_docs(route: APIRoute) -> None:
     """
     Applies the `BodyDocs` of the route's endpoint: `description` as the request body's description, and on a body
     schema FastAPI generates, `name` as its name and `description` as its description. Raises `ValueError` for a
-    declared body on a route without a request body and for a `name` on a body that is a model of its own.
+    declared body on a route without a request body and for a `name` on a body FastAPI does not generate.
     """
     docs: BodyDocs | None = getattr(route.endpoint, BODY_DOCS_ATTRIBUTE, None)
     if docs is None:
@@ -123,9 +123,15 @@ def apply_body_docs(route: APIRoute) -> None:
     generated = is_generated_body(route)
     if docs.name and not generated:
         model = route.body_field.field_info.annotation
+        if isinstance(model, type) and issubclass(model, BaseModel):
+            raise ValueError(
+                f"@endpoint_docs on {docs.label} names the body {docs.name!r}; its body is the model "
+                f"{model.__name__!r}, whose schema other operations may share - rename the model instead"
+            )
+        shown = model.__name__ if isinstance(model, type) else str(model)
         raise ValueError(
-            f"@endpoint_docs on {docs.label} names the body {docs.name!r}; its body is the model "
-            f"{getattr(model, '__name__', model)!r}, whose schema other operations may share - rename the model instead"
+            f"@endpoint_docs on {docs.label} names the body {docs.name!r}; its body is the single parameter of type "
+            f"{shown!r}, not a schema FastAPI generates - only a generated body schema takes a name"
         )
     if generated and (docs.name or docs.description):
         model = route.body_field.field_info.annotation
