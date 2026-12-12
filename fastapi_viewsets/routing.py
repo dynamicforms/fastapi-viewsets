@@ -8,7 +8,7 @@ import dataclasses
 
 from collections.abc import Callable
 from functools import cache
-from typing import Any
+from typing import Any, get_origin
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
@@ -123,12 +123,13 @@ def apply_body_docs(route: APIRoute) -> None:
     generated = is_generated_body(route)
     if docs.name and not generated:
         model = route.body_field.field_info.annotation
-        if isinstance(model, type) and issubclass(model, BaseModel):
+        plain_class = isinstance(model, type) and get_origin(model) is None
+        if plain_class and issubclass(model, BaseModel):
             raise ValueError(
                 f"@endpoint_docs on {docs.label} names the body {docs.name!r}; its body is the model "
                 f"{model.__name__!r}, whose schema other operations may share - rename the model instead"
             )
-        shown = model.__name__ if isinstance(model, type) else str(model)
+        shown = model.__name__ if plain_class else str(model)
         raise ValueError(
             f"@endpoint_docs on {docs.label} names the body {docs.name!r}; its body is the single parameter of type "
             f"{shown!r}, not a schema FastAPI generates - only a generated body schema takes a name"
