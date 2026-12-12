@@ -6,6 +6,7 @@ docstring becomes its tag description (see docs/guide/endpoint-docs.md).
 
 import copy
 import inspect
+import re
 
 from typing import Any, TypedDict
 
@@ -18,6 +19,22 @@ EVERY_ACTION = "*"
 
 SCHEMA_ACTION = "schema"
 """The action name of a viewset's `/schema` endpoint."""
+
+
+class BodyDoc(TypedDict, total=False):
+    """The request body of one endpoint."""
+
+    name: str
+    """Name of the body schema FastAPI generates from several body, form or file parameters (`Body_<operation id>`)."""
+    description: str
+    """Description of the request body, and of the body schema FastAPI generates."""
+
+
+BODY_DOC_KEYS = frozenset(BodyDoc.__annotations__)
+"""The keys a `body` entry accepts."""
+
+COMPONENT_NAME = re.compile(r"^[a-zA-Z0-9._-]+$")
+"""The names OpenAPI allows for a component."""
 
 
 class EndpointDoc(TypedDict, total=False):
@@ -34,6 +51,8 @@ class EndpointDoc(TypedDict, total=False):
     """`responses` entries by status, merged with `merge_responses()` with the endpoint's entries of the same status."""
     openapi_extra: dict[str, Any]
     """Merged into the operation: `parameters` lists concatenated, dicts merged per key, other values replaced."""
+    body: BodyDoc
+    """The request body; `name` only for a body schema FastAPI generates, not under `'*'`."""
 
 
 ENDPOINT_DOC_KEYS = frozenset(EndpointDoc.__annotations__)
@@ -44,7 +63,7 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
     """
     Attach per-action documentation to a viewset; the key `'*'` documents every action but `schema`. Must go
     below `@route_viewset`, which reads it while building routes; the other order raises `ValueError`, as does
-    a key of an entry outside `EndpointDoc`.
+    a key of an entry outside `EndpointDoc` and a `body` that `_check_body` rejects.
     """
     for action, entry in docs.items():
         unknown = set(entry) - ENDPOINT_DOC_KEYS
@@ -53,6 +72,8 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
                 f"@endpoint_docs entry {action!r} has key(s) outside EndpointDoc: {', '.join(sorted(unknown))}; "
                 f"the keys are {', '.join(sorted(ENDPOINT_DOC_KEYS))}"
             )
+        if "body" in entry:
+            _check_body(action, entry["body"])
 
     def decorator(cls):
         if getattr(cls, "__viewset_metadata__", None) is not None:
@@ -65,6 +86,35 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
         return cls
 
     return decorator
+
+
+def _check_body(action: str, body: Any) -> None:
+    """
+    Raises `ValueError` for a `body` that is not a dict of `BodyDoc` keys with string values, a `name` OpenAPI does
+    not allow for a component, and a `name` under `'*'`: one schema name cannot name the bodies of several endpoints.
+    """
+    if not isinstance(body, dict):
+        raise ValueError(f"@endpoint_docs entry {action!r}: body must be a dict with the keys of BodyDoc")
+    unknown = set(body) - BODY_DOC_KEYS
+    if unknown:
+        raise ValueError(
+            f"@endpoint_docs entry {action!r} has body key(s) outside BodyDoc: {', '.join(sorted(unknown))}; "
+            f"the keys are {', '.join(sorted(BODY_DOC_KEYS))}"
+        )
+    for key, value in body.items():
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"@endpoint_docs entry {action!r}: body {key} must be a non-empty string")
+    if "name" in body:
+        if action == EVERY_ACTION:
+            raise ValueError(
+                f"@endpoint_docs entry {EVERY_ACTION!r} cannot name the body: one schema name cannot name the bodies "
+                f"of several endpoints"
+            )
+        if not COMPONENT_NAME.match(body["name"]):
+            raise ValueError(
+                f"@endpoint_docs entry {action!r}: body name {body['name']!r} is not an OpenAPI component name "
+                f"(letters, digits, '.', '-', '_')"
+            )
 
 
 def merge_openapi_extra(base: dict[str, Any] | None, extra: dict[str, Any] | None) -> dict[str, Any]:
@@ -108,7 +158,7 @@ def _declared_entries(cls: type, action: str):
 def docs_for(cls: type, action: str) -> dict[str, Any]:
     """
     The documentation of one action, merged along the MRO, each class's `'*'` entry before its entry of the
-    action. A later entry replaces a field; `parameters` merges per parameter, `responses` with
+    action. A later entry replaces a field; `parameters` and `body` merge per key, `responses` with
     `merge_responses()`, `openapi_extra` with `merge_openapi_extra()`.
     """
     merged: dict[str, Any] = {}
@@ -117,6 +167,8 @@ def docs_for(cls: type, action: str) -> dict[str, Any]:
         merged.update(entry)
         if "parameters" in previous or "parameters" in entry:
             merged["parameters"] = {**previous.get("parameters", {}), **entry.get("parameters", {})}
+        if "body" in previous or "body" in entry:
+            merged["body"] = {**previous.get("body", {}), **entry.get("body", {})}
         if "responses" in previous or "responses" in entry:
             merged["responses"] = merge_responses(previous.get("responses"), entry.get("responses"))
         if "openapi_extra" in previous or "openapi_extra" in entry:
@@ -134,11 +186,16 @@ def action_parameter_names(cls: type, action: str) -> set[str]:
     }
 
 
+def action_declares_body(cls: type, action: str) -> bool:
+    """Whether an entry of `action` itself, not of `'*'`, has `body`."""
+    return any(entry_name == action and "body" in entry for entry_name, entry in _declared_entries(cls, action))
+
+
 def operation_docs_for(
     cls: type, action: str, responses: dict | None = None, openapi_extra: dict | None = None
 ) -> dict[str, Any]:
     """
-    `docs_for` without `parameters`, as keyword arguments of `add_api_route`: its `responses` merged over
+    `docs_for` without `parameters` and `body`, as keyword arguments of `add_api_route`: its `responses` merged over
     `responses` with `merge_responses()`, its `openapi_extra` merged into `openapi_extra` with
     `merge_openapi_extra()`; both keys are always present. A list the documentation declares in `openapi_extra`,
     other than the top-level `parameters`, replaces the generated operation's list (e.g. the `security` of
@@ -146,6 +203,7 @@ def operation_docs_for(
     """
     docs = docs_for(cls, action)
     docs.pop("parameters", None)
+    docs.pop("body", None)
     docs["responses"] = merge_responses(responses, docs.get("responses"))
     declared = docs.get("openapi_extra")
     docs["openapi_extra"] = merge_openapi_extra(openapi_extra, declared)

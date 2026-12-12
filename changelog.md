@@ -6,6 +6,16 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.8] - 2026-12-12
+
+### Added
+
+- `@endpoint_docs` entry key `body` (`BodyDoc`): `description` describes the operation's request body, and `name`
+  renames the body schema FastAPI generates from several body, form or file parameters (`Body_<operation id>`, e.g.
+  a multipart upload), with `description` as that schema's description, in the application's OpenAPI document and
+  in `/schema`. `body` of an action without a request body, `name` under `'*'`, `name` on a body that is a model, and
+  `name` of another action's body or of another schema of the viewset raise `ValueError`.
+
 ## [0.16.7] - 2026-12-04
 
 ### Added

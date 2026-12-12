@@ -594,3 +594,180 @@ def test_merge_openapi_extra_merges_dicts_concatenates_parameters_and_replaces_t
     }
     assert base["parameters"] == [{"n": 1}]
     assert merge_openapi_extra(None, None) == {}
+
+
+# body
+
+
+def body_upload_client(docs: dict, prefix: str = "", base_path: str = "/p") -> tuple[FastAPI, TestClient]:
+    """A viewset with a model body (`create`), a multipart upload body (`upload`) and no body (`count`)."""
+    from typing import Annotated
+
+    from fastapi import Form, UploadFile
+
+    from .mixins import CreateMixin
+
+    app, router = FastAPI(), APIRouter()
+
+    @route_viewset(router, base_path=base_path, pk_field_name="id")
+    @endpoint_docs(docs)
+    class PhotoViewSet(CollectionViewSet[int, Track], CreateMixin[int, Track]):
+        __router = APIRouter()
+
+        def __init__(self):
+            super().__init__(container={}, pk_field="id")
+
+        @__router.post("/upload")
+        async def upload(self, file: UploadFile, title: Annotated[str, Form()]) -> dict:
+            return {"title": title, "content": (await file.read()).hex()}
+
+        @__router.get("/count")
+        async def count(self) -> int:
+            return 0
+
+    app.include_router(router, prefix=prefix)
+    return app, TestClient(app)
+
+
+def upload_body(document: dict, path: str = "/p/upload") -> dict:
+    return document["paths"][path]["post"]["requestBody"]
+
+
+UPLOAD_DOCS = {"upload": {"body": {"name": "PhotoUploadBody", "description": "The photo and its title."}}}
+
+
+def test_a_generated_body_schema_takes_the_declared_name_and_description():
+    app, client = body_upload_client(UPLOAD_DOCS)
+    for document in (app.openapi(), client.get("/p/schema").json()):
+        body = upload_body(document)
+        assert body["description"] == "The photo and its title."
+        assert body["content"]["multipart/form-data"]["schema"] == {"$ref": "#/components/schemas/PhotoUploadBody"}
+        schema = document["components"]["schemas"]["PhotoUploadBody"]
+        assert schema["description"] == "The photo and its title."
+        assert set(schema["properties"]) == {"file", "title"}
+        assert not [name for name in document["components"]["schemas"] if name.startswith("Body_")]
+
+
+def test_an_upload_with_a_named_body_still_answers():
+    _app, client = body_upload_client(UPLOAD_DOCS)
+    response = client.post("/p/upload", data={"title": "Logo"}, files={"file": ("logo.png", b"\x89PNG", "image/png")})
+    assert response.json() == {"title": "Logo", "content": "89504e47"}
+    assert client.post("/p/upload", data={"title": "Logo"}).status_code == 422
+
+
+def test_the_named_body_survives_a_router_included_under_a_prefix():
+    app, client = body_upload_client(UPLOAD_DOCS, prefix="/api")
+    body = upload_body(app.openapi(), "/api/p/upload")
+    assert body["content"]["multipart/form-data"]["schema"] == {"$ref": "#/components/schemas/PhotoUploadBody"}
+    response = client.post("/api/p/upload", data={"title": "a"}, files={"file": ("a.txt", b"a")})
+    assert response.json() == {"title": "a", "content": "61"}
+
+
+def test_a_description_alone_describes_the_generated_schema_under_fastapis_name():
+    app, _client = body_upload_client({"upload": {"body": {"description": "The photo and its title."}}})
+    document = app.openapi()
+    ref = upload_body(document)["content"]["multipart/form-data"]["schema"]["$ref"]
+    name = ref.rsplit("/", 1)[1]
+    assert name.startswith("Body_")
+    assert document["components"]["schemas"][name]["description"] == "The photo and its title."
+
+
+def test_a_description_of_a_model_body_describes_the_request_body_only():
+    app, client = body_upload_client({"create": {"body": {"description": "The new track."}}})
+    for document in (app.openapi(), client.get("/p/schema").json()):
+        body = document["paths"]["/p"]["post"]["requestBody"]
+        assert body["description"] == "The new track."
+        assert body["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/TrackNoPK"}
+        assert "description" not in document["components"]["schemas"]["TrackNoPK"]
+
+
+def test_naming_a_model_body_is_refused():
+    """The model's schema is shared with every operation using that model."""
+    with pytest.raises(ValueError, match="rename the model instead"):
+        body_upload_client({"create": {"body": {"name": "NewTrack"}}})
+
+
+def test_a_body_on_an_endpoint_without_one_is_refused():
+    with pytest.raises(ValueError, match="has no request body"):
+        body_upload_client({"count": {"body": {"description": "Nothing to send."}}})
+
+
+def test_the_every_action_entry_describes_the_bodies_of_the_endpoints_that_have_one():
+    app, _client = body_upload_client({"*": {"body": {"description": "Sent as described."}}})
+    document = app.openapi()
+    assert upload_body(document)["description"] == "Sent as described."
+    assert document["paths"]["/p"]["post"]["requestBody"]["description"] == "Sent as described."
+    assert "requestBody" not in document["paths"]["/p/count"]["get"]
+
+
+def test_the_action_body_entry_merges_per_key_over_the_every_action_entry():
+    app, _client = body_upload_client(
+        {"*": {"body": {"description": "Sent as described."}}, "upload": {"body": {"name": "PhotoUploadMerged"}}}
+    )
+    document = app.openapi()
+    assert upload_body(document)["content"]["multipart/form-data"]["schema"] == {
+        "$ref": "#/components/schemas/PhotoUploadMerged"
+    }
+    assert document["components"]["schemas"]["PhotoUploadMerged"]["description"] == "Sent as described."
+
+
+@pytest.mark.parametrize(
+    ("body", "match"),
+    [
+        ({"title": "x"}, "outside BodyDoc"),
+        ("The photo.", "must be a dict"),
+        ({"description": ""}, "non-empty string"),
+        ({"name": "Photo upload"}, "not an OpenAPI component name"),
+    ],
+)
+def test_an_invalid_body_entry_is_refused(body, match):
+    with pytest.raises(ValueError, match=match):
+        endpoint_docs({"upload": {"body": body}})
+
+
+def test_a_body_name_under_every_action_is_refused():
+    with pytest.raises(ValueError, match="cannot name the body"):
+        endpoint_docs({"*": {"body": {"name": "Everything"}}})
+
+
+def test_a_body_name_of_another_action_is_refused():
+    """Two body schemas of one name would leave neither under that name in the application's document."""
+    from typing import Annotated
+
+    from fastapi import Form
+
+    body_upload_client({"upload": {"body": {"name": "PhotoUploadTaken"}}})
+    router = APIRouter()
+
+    with pytest.raises(ValueError, match="already the body name of .*PhotoViewSet.upload"):
+
+        @route_viewset(router, base_path="/q", pk_field_name="id")
+        @endpoint_docs({"rename": {"body": {"name": "PhotoUploadTaken"}}})
+        class OtherViewSet(CollectionViewSet[int, Track]):
+            __router = APIRouter()
+
+            def __init__(self):
+                super().__init__(container={}, pk_field="id")
+
+            @__router.post("/rename")
+            async def rename(self, old: Annotated[str, Form()], new: Annotated[str, Form()]) -> dict:
+                return {"old": old, "new": new}
+
+
+def test_a_body_name_of_another_schema_is_refused():
+    """`Track` is the response model of the viewset's own endpoints."""
+    with pytest.raises(ValueError, match="collides with another schema"):
+        body_upload_client({"upload": {"body": {"name": "Track"}}})
+
+
+def test_a_library_routed_viewset_describes_its_body_through_its_class(monkeypatch):
+    from .events.viewset import EventsViewSet, register_events
+
+    monkeypatch.setattr(EventsViewSet, DOCS_ATTRIBUTE, {}, raising=False)
+    endpoint_docs({"poll": {"body": {"description": "The topics and their cursors."}}})(EventsViewSet)
+    app, router = FastAPI(), APIRouter()
+    register_events(router)
+    app.include_router(router)
+    assert app.openapi()["paths"]["/events/poll"]["post"]["requestBody"]["description"] == (
+        "The topics and their cursors."
+    )

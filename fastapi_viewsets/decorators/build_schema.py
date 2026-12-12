@@ -7,10 +7,10 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 from starlette.responses import Response
 
-from ..endpoint_docs import operation_docs_for, SCHEMA_ACTION, viewset_tags
+from ..endpoint_docs import action_declares_body, docs_for, operation_docs_for, SCHEMA_ACTION, viewset_tags
 from ..middleware import unwrap_viewset_result_type
 from ..response_classes import CURSOR_ERROR_RESPONSES, with_error_responses
-from ..routing import SCHEMA_ENDPOINT_DOCS
+from ..routing import BODY_DOCS_ATTRIBUTE, BodyDocs, BodyDocsRoute, SCHEMA_ENDPOINT_DOCS
 
 
 def _generic_args(annotation) -> tuple:
@@ -108,6 +108,23 @@ def _own_error_responses(cls, route: APIRoute) -> dict:
     return route.responses
 
 
+def _attach_body_docs(cls, action: str, endpoint) -> None:
+    """Sets the `BodyDocs` of `action` on `endpoint`, for `BodyDocsRoute` to apply wherever the route is added."""
+    body = docs_for(cls, action).get("body")
+    if body:
+        setattr(
+            endpoint,
+            BODY_DOCS_ATTRIBUTE,
+            BodyDocs(
+                viewset=cls,
+                action=action,
+                name=body.get("name"),
+                description=body.get("description"),
+                declared=action_declares_body(cls, action),
+            ),
+        )
+
+
 def build_schema(cls, base_path: str = "", default_tags=None, get_wrapper=None, disable_response_model=False):
     """
     Builds `__router` (all mixin routes) and `__app` (the FastAPI app serving `/schema`) on the class. With
@@ -164,7 +181,8 @@ def build_schema(cls, base_path: str = "", default_tags=None, get_wrapper=None, 
         schema_route_kwargs.update(
             operation_docs_for(cls, SCHEMA_ACTION, with_error_responses(SCHEMA_ENDPOINT_DOCS["responses"]))
         )
-        class_router.add_api_route(**schema_route_kwargs)
+        _attach_body_docs(cls, SCHEMA_ACTION, schema)
+        class_router.add_api_route(**schema_route_kwargs, route_class_override=BodyDocsRoute)
 
         for route in sorted(all_routes, key=route_sort_key, reverse=True):
             full_path = f"{base_path.rstrip('/')}/{route.path.lstrip('/')}".rstrip("/")
@@ -186,6 +204,7 @@ def build_schema(cls, base_path: str = "", default_tags=None, get_wrapper=None, 
                     response_model = None
 
             action_name = route.endpoint.__name__
+            _attach_body_docs(cls, action_name, endpoint_wrapper)
             # Per-viewset documentation applied here, so that /schema shows it too; it replaces `tags`.
             route_kwargs = {
                 "path": full_path,
@@ -202,7 +221,10 @@ def build_schema(cls, base_path: str = "", default_tags=None, get_wrapper=None, 
                     ),
                 ),
             }
-            class_router.add_api_route(**route_to_add_api_route_kwargs(route, **route_kwargs))
+            # BodyDocsRoute raises here for an invalid `body` of `@endpoint_docs`.
+            class_router.add_api_route(
+                **route_to_add_api_route_kwargs(route, **route_kwargs), route_class_override=BodyDocsRoute
+            )
 
         app.include_router(class_router)
         cls.__app = app
