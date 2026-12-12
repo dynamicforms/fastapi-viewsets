@@ -138,7 +138,8 @@ raises `ValueError` for:
 - `body` in the action's own entry when the endpoint has no request body;
 - `name` on a body that is a model of its own: its schema is shared by every operation that uses the model, so the
   model is renamed instead;
-- `name` that another action already uses for its body;
+- `name` already given to a body with a different schema. Bodies with the same schema share the name, e.g. the
+  upload of two viewsets that inherit the action and its `@endpoint_docs` entry from one base class;
 - `name` of another schema in the viewset's document (a model of one of its endpoints). The name is not checked
   against the schemas of the rest of the application.
 

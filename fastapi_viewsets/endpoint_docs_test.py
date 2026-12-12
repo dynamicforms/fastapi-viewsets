@@ -754,6 +754,49 @@ def test_a_body_name_of_another_action_is_refused():
                 return {"old": old, "new": new}
 
 
+def test_viewsets_inheriting_a_named_body_share_its_schema():
+    from typing import Annotated
+
+    from fastapi import Form, UploadFile
+
+    @endpoint_docs({"upload": {"body": {"name": "InheritedUpload", "description": "The file and its title."}}})
+    class BaseUploadViewSet(CollectionViewSet[int, Track]):
+        __router = APIRouter()
+
+        def __init__(self):
+            super().__init__(container={}, pk_field="id")
+
+        @__router.post("/upload")
+        async def upload(self, file: UploadFile, title: Annotated[str, Form()]) -> dict:
+            return {"title": title, "file": file.filename}
+
+    class FirstViewSet(BaseUploadViewSet):
+        pass
+
+    class SecondViewSet(BaseUploadViewSet):
+        pass
+
+    app = FastAPI()
+    for viewset, base_path in ((FirstViewSet, "/first"), (SecondViewSet, "/second")):
+        router = APIRouter()
+        route_viewset(router, base_path=base_path, pk_field_name="id")(viewset)
+        app.include_router(router)
+    document = app.openapi()
+    for path in ("/first/upload", "/second/upload"):
+        assert upload_body(document, path)["content"]["multipart/form-data"]["schema"] == {
+            "$ref": "#/components/schemas/InheritedUpload"
+        }
+    assert document["components"]["schemas"]["InheritedUpload"]["description"] == "The file and its title."
+    assert [name for name in document["components"]["schemas"] if "InheritedUpload" in name] == ["InheritedUpload"]
+
+
+def test_a_body_name_given_again_with_another_description_is_refused():
+    """Two classes of one qualified name, each declaring the name: the schemas differ in their description."""
+    body_upload_client({"upload": {"body": {"name": "PhotoUploadTwice", "description": "First."}}})
+    with pytest.raises(ValueError, match="already the body name of .*PhotoViewSet.upload, whose body schema differs"):
+        body_upload_client({"upload": {"body": {"name": "PhotoUploadTwice", "description": "Second."}}})
+
+
 def test_a_body_name_of_another_schema_is_refused():
     """`Track` is the response model of the viewset's own endpoints."""
     with pytest.raises(ValueError, match="collides with another schema"):

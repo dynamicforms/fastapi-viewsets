@@ -66,8 +66,18 @@ class BodyDocs:
 
 _BODY_DOCS_APPLIED = "_viewset_body_docs_applied"
 
-# body schema name -> (BodyDocs that declared it, the renamed model)
-_named_bodies: dict[str, tuple[BodyDocs, type[BaseModel]]] = {}
+
+@dataclasses.dataclass(frozen=True)
+class _NamedBody:
+    docs: BodyDocs
+    """The first `BodyDocs` that named the body."""
+    model: type[BaseModel]
+    schema: dict[str, Any]
+    """The JSON schema of `model`; another body of the same name must have this schema."""
+
+
+# body schema name -> the first body declared under it
+_named_bodies: dict[str, _NamedBody] = {}
 
 
 def is_generated_body(route: APIRoute) -> bool:
@@ -78,20 +88,22 @@ def is_generated_body(route: APIRoute) -> bool:
 
 def _renamed_body_model(route: APIRoute, docs: BodyDocs) -> type[BaseModel]:
     """
-    The generated body model of `route` under `docs.name`, one model per name, so every route of the action refers to
-    the same schema. Raises `ValueError` when another action declared the name.
+    The generated body model of `route` under `docs.name`. Bodies of one name share one schema, so the OpenAPI
+    document holds that schema once, under that name; a body of the name with another schema raises `ValueError`.
     """
     known = _named_bodies.get(docs.name)
-    if known is not None:
-        if known[0].label != docs.label:
-            raise ValueError(
-                f"@endpoint_docs body name {docs.name!r} of {docs.label} is already the body name of {known[0].label}"
-            )
-        if known[0] == docs:
-            return known[1]
+    if known is not None and known.docs == docs:
+        return known.model
     model = route.body_field.field_info.annotation
     renamed = create_model(docs.name, __base__=model, __doc__=docs.description, __module__=model.__module__)
-    _named_bodies[docs.name] = (docs, renamed)
+    schema = renamed.model_json_schema()
+    if known is None:
+        _named_bodies[docs.name] = _NamedBody(docs, renamed, schema)
+    elif known.schema != schema:
+        raise ValueError(
+            f"@endpoint_docs body name {docs.name!r} of {docs.label} is already the body name of {known.docs.label}, "
+            "whose body schema differs"
+        )
     return renamed
 
 
