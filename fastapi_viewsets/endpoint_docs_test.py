@@ -480,6 +480,17 @@ def test_replace_responses_replaces_a_package_entry_and_none_removes_one():
     assert set(media(responses["500"])["examples"]) == {"crashed"}
 
 
+def test_removing_every_status_fastapi_would_replace_with_its_own_422_is_refused():
+    with pytest.raises(ValueError, match="removes 422, 4XX and default"):
+        app_document({"retrieve": {"replace_responses": {422: None, "default": None}}})
+
+
+def test_removing_422_alone_keeps_default_and_no_fastapi_422():
+    document, _ = app_document({"retrieve": {"replace_responses": {422: None}}})
+    assert "422" not in document["paths"]["/t/{pk}"]["get"]["responses"]
+    assert "HTTPValidationError" not in document["components"]["schemas"]
+
+
 def test_responses_of_the_entry_merge_over_its_replacement():
     document, _ = app_document(
         {
@@ -511,7 +522,17 @@ def test_a_later_replacement_drops_the_earlier_responses_of_its_status():
 
 @pytest.mark.parametrize(
     ("replace", "message"),
-    [([], "must be a dict of entries by status"), ({404: "Not found"}, r"replace_responses\[404\] must be")],
+    [
+        ([], "must be a dict of entries by status"),
+        ({404: "Not found"}, r"replace_responses\[404\] must be"),
+        ({200: None}, "status 200 is not an error status"),
+        ({"2XX": None}, "status '2XX' is not an error status"),
+        ({None: {}}, "status None is not an error status"),
+        ({"forty": {}}, "status 'forty' is not an error status"),
+        ({600: {}}, "status 600 is not an error status"),
+        ({"4X4": {}}, "status '4X4' is not an error status"),
+        ({404: {}, "404": None}, "gives status 404 twice"),
+    ],
 )
 def test_replace_responses_of_another_shape_is_refused(replace, message):
     with pytest.raises(ValueError, match=message):

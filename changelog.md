@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@endpoint_docs` entry key `replace_responses`: `responses` entries by status that replace the endpoint's entries of
   the same status (the mixin's, the package's) instead of merging with them; `None` removes the status. A status it
   names drops the earlier entries' `responses` of that status along the MRO; the entry's own `responses` merge over
-  the replacement. A value that is not a dict of entries or `None` by status raises `ValueError`.
+  the replacement. Statuses are error statuses (not `2XX`: the success response comes from the route's response
+  model). A value that is not a dict of entries or `None` by error status, a status given twice (`404` and `"404"`),
+  and removing all of `422`, `4XX` and `default` (FastAPI would add its own `422`) raise `ValueError`.
 
 ### Fixed
 

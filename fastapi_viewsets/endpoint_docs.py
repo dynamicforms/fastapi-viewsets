@@ -65,7 +65,8 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
     """
     Attach per-action documentation to a viewset; the key `'*'` documents every action but `schema`. Must go
     below `@route_viewset`, which reads it while building routes; the other order raises `ValueError`, as does
-    a key of an entry outside `EndpointDoc` and a `body` that `_check_body` rejects.
+    a key of an entry outside `EndpointDoc`, a `body` that `_check_body` rejects and a `replace_responses` that
+    `_check_replace_responses` rejects.
     """
     for action, entry in docs.items():
         unknown = set(entry) - ENDPOINT_DOC_KEYS
@@ -121,11 +122,33 @@ def _check_body(action: str, body: Any) -> None:
             )
 
 
+ERROR_STATUS = re.compile(r"^(?:[13-5](?:[0-9]{2}|XX)|default)$")
+"""The statuses `replace_responses` accepts: OpenAPI error statuses and ranges, without the route's success `2XX`."""
+
+
 def _check_replace_responses(action: str, replace: Any) -> None:
-    """Raises `ValueError` for a `replace_responses` that is not a dict of `responses` entries or `None` by status."""
+    """
+    Raises `ValueError` for a `replace_responses` that is not a dict of `responses` entries or `None` by error status,
+    and for a status given both as `int` and as `str`.
+    """
     if not isinstance(replace, dict):
         raise ValueError(f"@endpoint_docs entry {action!r}: replace_responses must be a dict of entries by status")
+    seen: set[str] = set()
     for status, entry in replace.items():
+        key = str(status)
+        if (
+            isinstance(status, bool)
+            or not isinstance(status, int | str)
+            or not ERROR_STATUS.match(key)
+            or (isinstance(status, int) and not 100 <= status <= 599)
+        ):
+            raise ValueError(
+                f"@endpoint_docs entry {action!r}: replace_responses status {status!r} is not an error status "
+                f"(100-599 but not 2XX, 1XX-5XX but not 2XX, 'default'); the route's response model gives the success"
+            )
+        if key in seen:
+            raise ValueError(f"@endpoint_docs entry {action!r}: replace_responses gives status {key} twice")
+        seen.add(key)
         if entry is not None and not isinstance(entry, dict):
             raise ValueError(
                 f"@endpoint_docs entry {action!r}: replace_responses[{status!r}] must be a responses entry or None"
@@ -232,6 +255,11 @@ def operation_docs_for(
     kept = {status: value for status, value in (responses or {}).items() if str(status) not in replace}
     replacements = {status: value for status, value in replace.items() if value is not None}
     docs["responses"] = merge_responses(kept, replacements, docs.get("responses"))
+    if replace and not {"422", "4XX", "default"} & set(docs["responses"]):
+        raise ValueError(
+            f"@endpoint_docs of {cls.__name__}.{action}: replace_responses removes 422, 4XX and default; FastAPI "
+            f"documents its own 422 without one of them"
+        )
     declared = docs.get("openapi_extra")
     docs["openapi_extra"] = merge_openapi_extra(openapi_extra, declared)
     _replace_declared_lists(docs["openapi_extra"], declared or {}, top_level=True)

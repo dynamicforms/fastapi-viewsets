@@ -299,9 +299,20 @@ entry the endpoint declares itself (`@router.get(..., responses={409: {...}})`) 
 entry of the same status. An entry of `@endpoint_docs` `responses` is merged with the entry of the same status, so
 the package's examples stay. An entry of `@endpoint_docs` `replace_responses` replaces the endpoint's entry of the same
 status (the mixin's, the package's), and `None` removes it: a `retrieve` that answers its own 404 code documents only
-that code.
+that code. Its statuses are error statuses (`100`–`599` but not `2XX`, `1XX`–`5XX` but not `2XX`, `default`): the
+success response comes from the route's response model. One of `422`, `4XX` or `default` stays, since FastAPI adds its
+own `422` without them.
 
 ```python
+from fastapi_viewsets.exceptions import DfViewSetError
+from fastapi_viewsets.response_classes import error_entry
+
+
+class StopNotFoundError(DfViewSetError):
+    def __init__(self, stop_id: str):
+        super().__init__(404, f"No stop {stop_id}", "app.stop_not_found", {"stop_id": stop_id})
+
+
 @endpoint_docs({
     "retrieve": {
         "replace_responses": error_entry(
@@ -309,7 +320,9 @@ that code.
         ),
     },
 })
-``` The entries are in `fastapi_viewsets.response_classes`: `VIEWSET_ERROR_RESPONSES` on every
+```
+
+The entries are in `fastapi_viewsets.response_classes`: `VIEWSET_ERROR_RESPONSES` on every
 endpoint, and the endpoints' own `NOT_FOUND_RESPONSE`, `BULK_NOT_FOUND_RESPONSE`, `CURSOR_ERROR_RESPONSES`,
 `SUBSCRIBE_ERROR_RESPONSES` and `POLL_ERROR_RESPONSES`.
 
