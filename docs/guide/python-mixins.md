@@ -330,9 +330,10 @@ memory. Its operators compare values of the field's declared type, so `LookupIte
 
 #### Limited lookup and X-Total-Count
 
-`lookup_limit` caps the answer at the first N choices after filtering, in the source's order. A limited lookup
-sends the number of matching choices in the `X-Total-Count` response header, so a select can show that more
-match than it lists:
+`lookup_limit` caps the answer of a search at the first N choices after filtering, in the source's order. A
+limited lookup sends the number of matching choices in the `X-Total-Count` response header, so a select can show
+that more match than it lists. A request with `ids` (the labels of selected values) answers every requested choice
+and sends no header.
 
 ```python
 class TagViewSet(DjangoORMViewSet[int, Tag], LookupMixin[TagLookupFilter, TagLookup]):
@@ -343,8 +344,8 @@ class TagViewSet(DjangoORMViewSet[int, Tag], LookupMixin[TagLookupFilter, TagLoo
 | Matches | `X-Total-Count` |
 | --- | --- |
 | up to `lookup_limit` | their number, without a count query |
-| more, up to `lookup_count_limit` | their number |
-| more than `lookup_count_limit` | `<lookup_count_limit>+`, e.g. `100+` |
+| more than `lookup_limit`, up to `lookup_count_limit` | their number |
+| more than `lookup_limit` and `lookup_count_limit` | `<lookup_count_limit>+`, e.g. `100+` |
 
 `lookup_count_limit = None` counts every match; `0` counts none and sends no header. Without `lookup_limit` the
 endpoint answers every choice and sends no header.
@@ -363,7 +364,8 @@ from fastapi_viewsets.mixins import LookupPage
 
 class TagViewSet(..., LookupMixin[TagLookupFilter, TagLookup]):
     async def get_lookup(self, context, query):
-        tags = Tag.objects.filter(name__icontains=query.fltr.q or "").order_by("name")
+        q = query.fltr.q if query.fltr else None
+        tags = Tag.objects.filter(name__icontains=q or "").order_by("name")
         items = [TagLookup(id=t.id, name=t.name, color=t.color) async for t in tags[:20]]
         return LookupPage(items=items, total=await tags.acount())
 ```

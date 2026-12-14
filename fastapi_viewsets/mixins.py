@@ -937,14 +937,14 @@ class LookupMixin(ViewSetBase, Generic[TLookupFilter, TLookupItem], ABC):
 
     lookup_limit: int | None = None
     """
-    Most choices a lookup answers: the first ones after filtering, in source order; None for all. With a
-    limit, the response carries `X-Total-Count`.
+    Most choices a search answers: the first ones after filtering, in source order; None for all. With a
+    limit, the response carries `X-Total-Count`. A request with `ids` is not limited.
     """
 
     lookup_count_limit: int | None = 100
     """
-    With `lookup_limit`, matches counted for `X-Total-Count` at most: more are reported as `<cap>+`. None
-    counts all; 0 counts none and sends no header.
+    With `lookup_limit`, matches counted for `X-Total-Count` at most when more than `lookup_limit` match: more
+    are reported as `<cap>+`. None counts all; 0 counts none and sends no header.
     """
 
     @abstractmethod
@@ -957,12 +957,13 @@ class LookupMixin(ViewSetBase, Generic[TLookupFilter, TLookupItem], ABC):
 
     async def get_lookup(self, context: Context, query: ListQuery) -> list[TLookupItem] | LookupPage[TLookupItem]:
         """
-        The lookup pipeline: source, filter, `limit_lookup` with `lookup_limit`, conversion. Overridable as
-        a whole; an override returns the items, or a `LookupPage` to send `X-Total-Count` with them.
+        The lookup pipeline: source, filter, `limit_lookup` with `lookup_limit` (not for a filter with `ids`),
+        conversion. Overridable as a whole; an override returns the items, or a `LookupPage` to send
+        `X-Total-Count` with them.
         """
         records = await self.perform_lookup(context)
         records = await self.apply_lookup_filter(context, query, records)
-        if self.lookup_limit is None:
+        if self.lookup_limit is None or getattr(query.fltr, "ids", None) is not None:
             return await self.land_lookup(query, records)
         return await self.limit_lookup(context, query, records)
 
@@ -989,13 +990,15 @@ class LookupMixin(ViewSetBase, Generic[TLookupFilter, TLookupItem], ABC):
     ) -> LookupPage[TLookupItem]:
         """
         `items` with their total: `len(items)` without more, else `await count(cap)`, which counts at most
-        `cap` matches (None: all). `lookup_count_limit` + 1 is passed as `cap`, so a result above
+        `cap` matches (None: all). `lookup_count_limit` + 1 is passed as `cap`, so a counted result above
         `lookup_count_limit` is reported as `<lookup_count_limit>+`; 0 counts nothing.
         """
         count_limit = self.lookup_count_limit
         if count_limit == 0:
             return LookupPage(items=items)
-        total = len(items) if not has_more else await count(None if count_limit is None else count_limit + 1)
+        if not has_more:
+            return LookupPage(items=items, total=len(items))
+        total = await count(None if count_limit is None else count_limit + 1)
         if total is not None and count_limit is not None and total > count_limit:
             return LookupPage(items=items, total=count_limit, total_capped=True)
         return LookupPage(items=items, total=total)

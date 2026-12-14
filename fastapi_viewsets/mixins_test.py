@@ -1083,6 +1083,7 @@ def _fruit_viewset(limit: int | None, count_limit: int | None = 100, lazy: bool 
         (2, None, {}, ["Apple", "Apricot"], "5"),
         (10, 100, {"q": "an"}, ["Banana"], "1"),
         (10, 100, {"q": "zzz"}, [], "0"),
+        (10, 3, {}, ["Apple", "Apricot", "Avocado", "Banana", "Cherry"], "5"),
     ],
 )
 def test_a_limited_lookup_answers_the_first_items_and_the_number_of_matches(
@@ -1098,6 +1099,14 @@ def test_a_limited_lookup_answers_the_first_items_and_the_number_of_matches(
 def test_a_lookup_without_a_limit_or_counting_sends_no_total(limit, count_limit):
     response = _lookup_client(_fruit_viewset(limit, count_limit)).get("/fruit/lookup")
     assert len(response.json()) == (len(_FRUIT) if limit is None else limit)
+    assert "x-total-count" not in response.headers
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+def test_a_lookup_by_ids_is_not_limited(lazy):
+    client = _lookup_client(_fruit_viewset(2, 100, lazy))
+    response = client.get("/fruit/lookup", params={"ids": [0, 1, 2, 3]})
+    assert [item["pk"] for item in response.json()] == [0, 1, 2, 3]
     assert "x-total-count" not in response.headers
 
 

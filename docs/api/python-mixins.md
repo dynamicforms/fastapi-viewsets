@@ -275,15 +275,17 @@ it with the response model.
   - `land_lookup(query, records) -> list[TLookupItem]` — materialises the source and converts it,
     once per request.
   - `limit_lookup(context, query, records) -> LookupPage[TLookupItem]` — runs instead of `land_lookup` when
-    `lookup_limit` is set: the first `lookup_limit` converted items and their total through `lookup_page`. The
-    default materialises the source and counts it in memory; `DjangoORMViewSet` and `AdormViewSet` read
-    `lookup_limit + 1` rows of a query set and count with `count_records` over the query set cut at the cap.
+    `lookup_limit` is set and the filter has no `ids`: the first `lookup_limit` converted items and their total
+    through `lookup_page`. The default materialises the source and counts it in memory; `DjangoORMViewSet` and
+    `AdormViewSet` read `lookup_limit + 1` rows of a query set and count with `count_records` over the query set cut
+    at the cap.
 - `lookup_page(items, has_more, count) -> LookupPage[TLookupItem]` — `items` with their total: `len(items)` when
   `has_more` is false, otherwise `await count(cap)`, where `cap` is `lookup_count_limit + 1` (`None` without a
   `lookup_count_limit`) and `count` returns the number of matches, at most `cap`, or `None` when unknown. A
-  total above `lookup_count_limit` becomes `lookup_count_limit` with `total_capped`; `lookup_count_limit = 0`
+  counted total above `lookup_count_limit` becomes `lookup_count_limit` with `total_capped`; `lookup_count_limit = 0`
   gives no total.
-- Class attributes: `lookup_limit: int | None = None` — most choices answered, `None` for all;
+- Class attributes: `lookup_limit: int | None = None` — most choices a search answers, `None` for all; a request
+  with `ids` is not limited;
   `lookup_count_limit: int | None = 100` — most matches counted for `X-Total-Count`, `None` for all, `0` for no
   header.
 - The response model is `list[TLookupItem]`. The 200 response documents the `X-Total-Count` header: the number of
