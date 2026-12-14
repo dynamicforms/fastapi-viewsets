@@ -270,6 +270,9 @@ GET /clubs/lookup?ids=1&ids=7    → the clubs 1 and 7
 
 Without `lookup_title`, `to_lookup_item` is yours to override and the filter runs in memory.
 
+With `lookup_limit`, the lookup reads `lookup_limit + 1` rows and counts the matches for `X-Total-Count` in SQL, up
+to `lookup_count_limit + 1` ([Limited lookup](./python-mixins#limited-lookup-and-x-total-count)).
+
 ## Writes
 
 | Action | What runs |

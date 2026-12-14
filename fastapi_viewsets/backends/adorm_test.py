@@ -84,6 +84,13 @@ class ScopedMemberViewSet(MemberViewSet):
         return (await super().get_queryset(context)).filter(club_id=1)
 
 
+class LimitedMemberViewSet(MemberViewSet):
+    """Members, at most two choices per lookup, counted up to three."""
+
+    lookup_limit = 2
+    lookup_count_limit = 3
+
+
 class MemberRow(BaseModel):
     """A row of a members list, read from a `values()` query set with annotations."""
 
@@ -196,6 +203,7 @@ route_viewset(router, base_path="/members", pk_field_name="id")(MemberViewSet)
 route_viewset(router, base_path="/cleaned-members", pk_field_name="id")(CleanedMemberViewSet)
 route_viewset(router, base_path="/clubs", pk_field_name="id")(ClubViewSet)
 route_viewset(router, base_path="/scoped-members", pk_field_name="id")(ScopedMemberViewSet)
+route_viewset(router, base_path="/limited-members", pk_field_name="id")(LimitedMemberViewSet)
 route_viewset(router, base_path="/member-list", pk_field_name="id")(MemberListViewSet)
 route_viewset(router, base_path="/probe", pk_field_name="id")(SessionProbeViewSet)
 route_viewset(router, base_path="/unwrapped-probe", pk_field_name="id")(UnwrappedProbeViewSet)
@@ -451,6 +459,35 @@ async def test_a_lookup_searches_and_resolves_ids_in_the_database(client):
     records = await viewset.apply_lookup_filter(None, query, await viewset.perform_lookup(None))
     assert isinstance(records, adorm.QuerySet)
     assert "filter" in query.applied
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize(
+    ("q", "titles", "total"),
+    [(None, ["Ana", "Bor"], "3+"), ("a", ["Ana", "Dana"], "3"), ("e", ["Cene", "Eva"], "2")],
+)
+async def test_a_limited_lookup_reads_and_counts_in_the_database(client, q, titles, total):
+    response = await client.get("/limited-members/lookup", params={} if q is None else {"q": q})
+    assert [item["title"] for item in response.json()] == titles
+    assert response.headers["x-total-count"] == total
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("adorm_driver", "members")
+async def test_a_limited_lookup_counts_over_the_query_set_cut_at_the_cap(monkeypatch):
+    viewset = LimitedMemberViewSet()
+    counted = []
+    count_records = viewset.count_records
+
+    async def spy(context, query, records):
+        counted.append(records)
+        return await count_records(context, query, records)
+
+    monkeypatch.setattr(viewset, "count_records", spy)
+    page = await viewset.get_lookup(None, ListQuery())
+    assert (page.total, page.total_capped) == (3, True)
+    assert [await records.count() for records in counted] == [4]
 
 
 # ---------------------------------------------------------------------------

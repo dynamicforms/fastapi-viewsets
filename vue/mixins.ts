@@ -195,9 +195,21 @@ export class BulkDestroyMixin<K extends KeyType> extends DestroyMixin<K> {
  */
 export interface LookupMixin<L = LookupItem> {
   lookup(params?: LookupParams): ViewSetActionCall<L[]>;
+  /** `lookup()` with the number of matching choices; see `LookupPage`. */
+  lookupPage(params?: LookupParams): ViewSetActionCall<LookupPage<L>>;
 }
 export class LookupMixin<L = LookupItem> {
   static readonly actions: readonly string[] = ['lookup'];
+}
+
+/**
+ * A lookup answer with the number of matching choices from the BE's `X-Total-Count` header, which a BE viewset
+ * with `lookup_limit` sends. `total` is null without the header; with `totalCapped` more than `total` match.
+ */
+export interface LookupPage<L = LookupItem> {
+  items: L[];
+  total: number | null;
+  totalCapped: boolean;
 }
 
 /**

@@ -22,7 +22,7 @@ themselves live in the proxy underneath.
 | `DestroyMixin<K>` | `destroy(pk)` |
 | `BulkOnlyDestroyMixin<K>` | `bulkDestroy(pks[])` |
 | `BulkDestroyMixin<K>` | `destroy`, `bulkDestroy` |
-| `LookupMixin<L = LookupItem>` | `lookup(params?)` |
+| `LookupMixin<L = LookupItem>` | `lookup(params?)`, `lookupPage(params?)` |
 
 ## Combined viewset mixins
 
@@ -57,6 +57,23 @@ interface LookupItem {
 }
 ```
 
+## Limited lookup: lookupPage
+
+A BE viewset with `lookup_limit` answers at most that many choices and sends the number of matching choices in
+`X-Total-Count` ([Limited lookup](./python-mixins#limited-lookup-and-x-total-count)). `lookupPage(params?)` sends
+the request `lookup()` sends and resolves to the items with that number, on both transports:
+
+```ts
+const page = await tagsApi.lookupPage({ q: 'ur' });
+// { items: [...50 tags], total: 100, totalCapped: true }   for X-Total-Count: 100+
+// { items: [...3 tags], total: 3, totalCapped: false }      for X-Total-Count: 3
+// { items: [...], total: null, totalCapped: false }         without the header
+```
+
+A page on another origin reads `X-Total-Count` only when the server lists it in `Access-Control-Expose-Headers`;
+otherwise `total` is `null`. `RequestOptions.onResponseHeaders` gives the response headers of any call, e.g. of a
+custom endpoint.
+
 ## Select choices: lookupChoices
 
 `lookupChoices` turns a lookup into the `fetchChoices` of a `@dynamicforms/vuetify-inputs` `df-select`.
@@ -85,6 +102,11 @@ const fetchActivityTagChoices = lookupChoices(
 ```vue
 <df-select :control="form.fields.tags" label="Tags" :fetch-choices="fetchTagChoices" multiple />
 ```
+
+A search through a viewset calls its `lookupPage()`. When the BE reports more matches than it answered, the
+search resolves to `{ choices, total, totalCapped }`, from which `df-select` shows that more choices match;
+otherwise, and for ids, it resolves to the choices. A lookup call of the third form returns either the items or a
+`LookupPage`, e.g. `(params) => tagsApi.lookupPage({ ...params, activity: 12 })`.
 
 The one-argument form takes only a viewset whose lookup answers `LookupItem`; for any other item type
 it is a compile error. The ids reach the BE default `LookupFilter.ids`; a custom filter model needs an
@@ -120,7 +142,8 @@ async function fetchTagChoices(queryValue?: string, idValue?: number | number[] 
   if (idValue == null) return fetchTags(queryValue);
   const ids = Array.isArray(idValue) ? idValue : [idValue];
   const missing = ids.filter((id) => !knownTags.has(id));
-  const fetched = missing.length ? await fetchTags(undefined, missing) : [];
+  // ids resolve to an array of choices
+  const fetched = missing.length ? ((await fetchTags(undefined, missing)) as LookupChoice[]) : [];
   return [...ids.flatMap((id) => knownTags.get(id) ?? []), ...fetched];
 }
 ```

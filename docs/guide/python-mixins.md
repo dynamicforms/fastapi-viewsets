@@ -328,6 +328,50 @@ A filter model built with `make_filter_model(TLookupItem, {...})` is applied wit
 memory. Its operators compare values of the field's declared type, so `LookupItem.pk`, declared as
 `object`, takes no typed comparison: `?pk__in=1&pk__in=2` compares strings.
 
+#### Limited lookup and X-Total-Count
+
+`lookup_limit` caps the answer at the first N choices after filtering, in the source's order. A limited lookup
+sends the number of matching choices in the `X-Total-Count` response header, so a select can show that more
+match than it lists:
+
+```python
+class TagViewSet(DjangoORMViewSet[int, Tag], LookupMixin[TagLookupFilter, TagLookup]):
+    lookup_limit = 50          # at most 50 choices per answer; default None: all
+    lookup_count_limit = 100   # count at most 100 matches; default 100
+```
+
+| Matches | `X-Total-Count` |
+| --- | --- |
+| up to `lookup_limit` | their number, without a count query |
+| more, up to `lookup_count_limit` | their number |
+| more than `lookup_count_limit` | `<lookup_count_limit>+`, e.g. `100+` |
+
+`lookup_count_limit = None` counts every match; `0` counts none and sends no header. Without `lookup_limit` the
+endpoint answers every choice and sends no header.
+
+The default `limit_lookup(context, query, records)` materialises the filtered source and counts it in memory.
+`DjangoORMViewSet` and `AdormViewSet` read `lookup_limit + 1` rows of an unevaluated query set and count the
+matches with `count_records` over the query set cut at `lookup_count_limit + 1`
+(`SELECT COUNT(*) FROM (... LIMIT n)`), so the count stops at the cap.
+
+An overridden `get_lookup` that limits the answer itself returns a `LookupPage`; the endpoint answers its
+`items` and sends `total` in `X-Total-Count` (no header when `total` is `None`, `<total>+` with
+`total_capped=True`). A plain list sends no header.
+
+```python
+from fastapi_viewsets.mixins import LookupPage
+
+class TagViewSet(..., LookupMixin[TagLookupFilter, TagLookup]):
+    async def get_lookup(self, context, query):
+        tags = Tag.objects.filter(name__icontains=query.fltr.q or "").order_by("name")
+        items = [TagLookup(id=t.id, name=t.name, color=t.color) async for t in tags[:20]]
+        return LookupPage(items=items, total=await tags.acount())
+```
+
+The header is a response header on REST and on [muxws](./muxws). A browser page on another origin reads it
+only when the server lists `X-Total-Count` in `Access-Control-Expose-Headers` (e.g. Starlette's `CORSMiddleware`
+`expose_headers=["X-Total-Count"]`). The TS [`lookupPage()`](./vue-mixins#limited-lookup-lookuppage) reads it.
+
 ## Combined viewset mixins
 
 For convenience, three pre-composed classes are provided:

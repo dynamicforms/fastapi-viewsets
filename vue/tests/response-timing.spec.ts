@@ -294,13 +294,22 @@ describe.each(TIMINGS)('/schema answered: %s', (timing) => {
 // muxws calls
 // ---------------------------------------------------------------------------
 
-/** A stream whose reply headers and result arrive at `timing`; a rejection resets it with `error`. */
-function timedStream(timing: Timing, body: unknown, status: number, error: Error): MuxwsStreamLike {
+/**
+ * A stream whose reply headers (`:status` and `headers`) and result arrive at `timing`; a rejection resets it with
+ * `error`.
+ */
+function timedStream(
+  timing: Timing,
+  body: unknown,
+  status: number,
+  error: Error,
+  headers: Record<string, string> = {},
+): MuxwsStreamLike {
   const arrived = isRejection(timing) ? new Promise<void>(() => {}) : answer(timing, undefined);
   const stream: { replyHeaders: Record<string, unknown> | null } & MuxwsStreamLike = {
     replyHeaders: null,
     replyHeadersArrived: arrived.then(() => {
-      stream.replyHeaders = { ':status': status };
+      stream.replyHeaders = { ':status': status, ...headers };
     }),
     result: () => (isRejection(timing) ? answer(timing, body, error) : arrived.then(() => body)),
   };
@@ -439,6 +448,32 @@ describe.each(TIMINGS)('a ViewSet lookup over REST answered: %s', (timing) => {
     if (isRejection(timing)) await expect(choices).rejects.toMatchObject({ response: { status: 404 } });
     else await expect(choices).resolves.toEqual(CHOICES);
     expect(http.requests).toEqual(['/items/lookup?q=ap']);
+  });
+});
+
+describe.each(TIMINGS)('a limited lookup answered: %s', (timing) => {
+  it('lookupPage() over REST resolves to the items and X-Total-Count, or rejects with the 404', async () => {
+    const http = timedAxios(() => LOOKUP, timing, undefined, { 'X-Total-Count': '100+' });
+    const page = restProxy(http).lookupPage({ q: 'a' });
+    if (isRejection(timing)) await expect(page).rejects.toMatchObject({ response: { status: 404 } });
+    else await expect(page).resolves.toEqual({ items: LOOKUP, total: 100, totalCapped: true });
+    expect(http.requests).toEqual(['/items/lookup?q=a']);
+  });
+
+  it('lookupPage() over muxws resolves to the items and X-Total-Count, or rejects with the reset', async () => {
+    const peer: MuxwsPeerLike = {
+      open: () => timedStream(timing, LOOKUP, 200, new Error('reset by the server'), { 'x-total-count': '7' }),
+    };
+    const page = muxwsProxy(peer).lookupPage({ q: 'a' });
+    if (isRejection(timing)) await expect(page).rejects.toThrow('reset by the server');
+    else await expect(page).resolves.toEqual({ items: LOOKUP, total: 7, totalCapped: false });
+  });
+
+  it('lookupChoices(viewset) resolves a search to a page of choices with the total', async () => {
+    const http = timedAxios(() => LOOKUP, timing, undefined, { 'X-Total-Count': '12' });
+    const choices = lookupChoices(restProxy(http))('a');
+    if (isRejection(timing)) await expect(choices).rejects.toMatchObject({ response: { status: 404 } });
+    else await expect(choices).resolves.toEqual({ choices: CHOICES, total: 12, totalCapped: false });
   });
 });
 

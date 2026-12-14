@@ -238,6 +238,27 @@ class DjangoORMViewSet(ImplMixin[K, T], Generic[K, T]):
         return await queryset.acount()
 
     # -----------------------------------------------------------------------
+    # Lookup (with LookupMixin)
+    # -----------------------------------------------------------------------
+
+    async def limit_lookup(self, context: Context, query: ListQuery, records: ListRecords) -> Any:
+        """
+        Reads `lookup_limit` + 1 rows (LIMIT) and counts more matches with `count_records` over the query
+        set cut at the count cap (`SELECT COUNT(*)` over a LIMIT subquery).
+        """
+        queryset = _as_queryset(records)
+        if queryset is None:
+            return await super().limit_lookup(context, query, records)
+        limit = self.lookup_limit
+        rows = [row async for row in queryset[: limit + 1]]
+        items = await self.land_lookup(query, rows[:limit])
+
+        async def count(cap: int | None) -> int | None:
+            return await self.count_records(context, query, queryset if cap is None else queryset[:cap])
+
+        return await self.lookup_page(items, len(rows) > limit, count)
+
+    # -----------------------------------------------------------------------
     # Single-record operations
     # -----------------------------------------------------------------------
 

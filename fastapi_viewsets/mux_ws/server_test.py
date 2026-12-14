@@ -13,7 +13,7 @@ from ..collection_viewset import CollectionViewSet
 from ..conf import settings
 from ..context import Context
 from ..decorators import route_viewset
-from ..mixins import BulkViewSetMixin
+from ..mixins import BulkViewSetMixin, LookupItem, LookupMixin
 from .registry import is_registered, registered_viewsets, reset_registry, schema_for
 from .server import process_command
 from .transports import transports
@@ -189,6 +189,27 @@ async def test_query_parameters_reach_the_endpoint():
     await process_command(ABSENT, stream, app=app_of(cls))
     assert stream.status == 200
     assert [record["id"] for record in stream.payload] == [2, 1]
+
+
+@pytest.mark.asyncio
+async def test_a_limited_lookup_sends_x_total_count_in_the_reply_headers():
+    router = APIRouter()
+
+    @route_viewset(router, base_path="/tracks", pk_field_name="id")
+    class TrackLookupViewSet(CollectionViewSet[int, Track], LookupMixin):
+        lookup_limit = 1
+
+        def __init__(self):
+            super().__init__(container={}, pk_field="id")
+
+        async def perform_lookup(self, _context: Context):
+            return [LookupItem(pk=n, title=f"Track {n}") for n in range(1, 4)]
+
+    stream = FakeStream({":method": "GET", ":path": "/tracks/lookup"})
+    await process_command(ABSENT, stream, app=app_of(TrackLookupViewSet))
+    assert stream.status == 200
+    assert [item["title"] for item in stream.payload] == ["Track 1"]
+    assert stream.reply_headers["x-total-count"] == "3"
 
 
 @pytest.mark.asyncio

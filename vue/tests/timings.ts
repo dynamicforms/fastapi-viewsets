@@ -86,13 +86,15 @@ export function networkError(config?: InternalAxiosRequestConfig): AxiosError {
 }
 
 /**
- * An axios instance whose adapter answers every request with `respond(config)` at `timing(config)`; a rejection
- * rejects with `fail(config)`, by default a 404 with an `ApiErrorBody`. `requests` records each request's URL.
+ * An axios instance whose adapter answers every request with `respond(config)` and `headers` at `timing(config)`; a
+ * rejection rejects with `fail(config)`, by default a 404 with an `ApiErrorBody`. `requests` records each request's
+ * URL.
  */
 export function timedAxios(
   respond: (config: InternalAxiosRequestConfig) => unknown,
   timing: Timing | ((config: InternalAxiosRequestConfig, attempt: number) => Timing),
   fail: (config: InternalAxiosRequestConfig) => unknown = notFoundError,
+  headers: Record<string, string> = {},
 ): AxiosInstance & { requests: string[] } {
   const requests: string[] = [];
   const http = axios.create({
@@ -104,7 +106,7 @@ export function timedAxios(
         data: respond(config),
         status: 200,
         statusText: 'OK',
-        headers: {},
+        headers: new AxiosHeaders(headers),
         config,
       }));
     },
