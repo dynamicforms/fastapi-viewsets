@@ -194,7 +194,7 @@ export class BulkDestroyMixin<K extends KeyType> extends DestroyMixin<K> {
  * fields of its lookup filter model, sent as query parameters.
  */
 export interface LookupMixin<L = LookupItem> {
-  lookup(params?: LookupParams): ViewSetActionCall<L[]>;
+  lookup(params?: LookupParams, options?: LookupOptions): ViewSetActionCall<L[]>;
   /** `lookup()` with the number of matching choices; see `LookupPage`. */
   lookupPage(params?: LookupParams): ViewSetActionCall<LookupPage<L>>;
 }
@@ -216,6 +216,15 @@ export interface LookupPage<L = LookupItem> {
  * Query parameters a lookup call accepts: `q` and `ids` of the BE default `LookupFilter`, and whatever else the BE
  * lookup filter model declares. `ids` is sent as a repeated key.
  */
+/**
+ * Call options of `lookup()`. `lookupPage()` calls `lookup()` with them, so an override of `lookup()` passes them on
+ * for `lookupPage()` to read the total.
+ */
+export interface LookupOptions {
+  /** See `RequestOptions.onResponseHeaders`. */
+  onResponseHeaders?: (headers: Record<string, string>) => void;
+}
+
 export interface LookupParams {
   q?: string;
   ids?: Array<string | number>;

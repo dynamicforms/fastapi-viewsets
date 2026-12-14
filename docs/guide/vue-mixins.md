@@ -59,9 +59,10 @@ interface LookupItem {
 
 ## Limited lookup: lookupPage
 
-A BE viewset with `lookup_limit` answers at most that many choices and sends the number of matching choices in
-`X-Total-Count` ([Limited lookup](./python-mixins#limited-lookup-and-x-total-count)). `lookupPage(params?)` sends
-the request `lookup()` sends and resolves to the items with that number, on both transports:
+A BE viewset with `lookup_limit` answers a search with at most that many choices and sends the number of matching
+choices in `X-Total-Count` ([Limited lookup](./python-mixins#limited-lookup-and-x-total-count)).
+`lookupPage(params?)` calls `lookup(params, options)` and resolves to the items with that number, on both
+transports. An override of `lookup()` applies to it and passes `options` on, otherwise `total` is `null`:
 
 ```ts
 const page = await tagsApi.lookupPage({ q: 'ur' });
@@ -103,10 +104,16 @@ const fetchActivityTagChoices = lookupChoices(
 <df-select :control="form.fields.tags" label="Tags" :fetch-choices="fetchTagChoices" multiple />
 ```
 
-A search through a viewset calls its `lookupPage()`. When the BE reports more matches than it answered, the
+`lookupChoicesWithTotal` takes the same three forms and passes on the number of matches of a limited lookup: a
+search through a viewset calls its `lookupPage()`, and when the BE reports more matches than it answered, the
 search resolves to `{ choices, total, totalCapped }`, from which `df-select` shows that more choices match;
-otherwise, and for ids, it resolves to the choices. A lookup call of the third form returns either the items or a
-`LookupPage`, e.g. `(params) => tagsApi.lookupPage({ ...params, activity: 12 })`.
+otherwise, and for ids, it resolves to the choices. Its lookup call of the third form returns either the items or a
+`LookupPage`, e.g. `(params) => tagsApi.lookupPage({ ...params, activity: 12 })`. The `df-select` must be of a
+`@dynamicforms/vuetify-inputs` version whose `fetchChoices` accepts that page.
+
+```ts
+const fetchTagChoices = lookupChoicesWithTotal(tagsApi, (tag) => ({ id: tag.id, text: tag.name }));
+```
 
 The one-argument form takes only a viewset whose lookup answers `LookupItem`; for any other item type
 it is a compile error. The ids reach the BE default `LookupFilter.ids`; a custom filter model needs an
@@ -142,8 +149,7 @@ async function fetchTagChoices(queryValue?: string, idValue?: number | number[] 
   if (idValue == null) return fetchTags(queryValue);
   const ids = Array.isArray(idValue) ? idValue : [idValue];
   const missing = ids.filter((id) => !knownTags.has(id));
-  // ids resolve to an array of choices
-  const fetched = missing.length ? ((await fetchTags(undefined, missing)) as LookupChoice[]) : [];
+  const fetched = missing.length ? await fetchTags(undefined, missing) : [];
   return [...ids.flatMap((id) => knownTags.get(id) ?? []), ...fetched];
 }
 ```

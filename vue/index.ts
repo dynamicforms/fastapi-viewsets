@@ -34,6 +34,7 @@ export type {
   ListDefaultSort,
   ListParams,
   LookupItem,
+  LookupOptions,
   LookupPage,
   LookupParams,
   PageParams,
@@ -42,12 +43,13 @@ export type {
 
 export type {
   FetchLookupChoices,
+  FetchLookupChoicesWithTotal,
   LookupChoice,
   LookupChoicesPage,
   LookupChoicesParams,
   LookupChoicesSource,
 } from './lookup-choices';
-export { lookupChoices } from './lookup-choices';
+export { lookupChoices, lookupChoicesWithTotal } from './lookup-choices';
 
 export type { SortState, SortStateColumn } from './sort';
 export { formatSort, parseSort } from './sort';

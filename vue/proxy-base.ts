@@ -24,6 +24,7 @@ import type {
   LookupItem,
   LookupParams,
   LookupMixin,
+  LookupOptions,
   LookupPage,
   PageParams,
   PaginatedList,
@@ -658,15 +659,17 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   /** `I` is the BE viewset's lookup item type; a factory-built ViewSet takes it from `restViewSet<T, L>()`. */
-  lookup<I = LookupItem>(params?: LookupParams): ViewSetActionCall<I[]> {
-    return this.request<I[]>('GET', '/lookup', { query: params });
+  lookup<I = LookupItem>(params?: LookupParams, options?: LookupOptions): ViewSetActionCall<I[]> {
+    return this.request<I[]>('GET', '/lookup', { query: params, onResponseHeaders: options?.onResponseHeaders });
   }
 
-  /** `lookup()` with the number of matching choices the BE sends in `X-Total-Count`; see `LookupPage`. */
+  /**
+   * `lookup()` with the number of matching choices the BE sends in `X-Total-Count`; see `LookupPage`. Calls
+   * `this.lookup()`, so an override of it applies.
+   */
   lookupPage<I = LookupItem>(params?: LookupParams): ViewSetActionCall<LookupPage<I>> {
     let totalCount: string | undefined;
-    const call = this.request<I[]>('GET', '/lookup', {
-      query: params,
+    const call = this.lookup<I>(params, {
       onResponseHeaders: (headers) => {
         totalCount = headers[TOTAL_COUNT_HEADER];
       },

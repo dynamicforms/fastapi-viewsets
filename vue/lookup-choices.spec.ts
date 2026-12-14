@@ -6,8 +6,14 @@
 import axios, { AxiosHeaders } from 'axios';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type FetchLookupChoices, type LookupChoice, type LookupChoicesParams, lookupChoices } from './lookup-choices';
-import { LookupMixin, type LookupItem, type LookupPage } from './mixins';
+import {
+  type FetchLookupChoices,
+  type FetchLookupChoicesWithTotal,
+  type LookupChoicesParams,
+  lookupChoices,
+  lookupChoicesWithTotal,
+} from './lookup-choices';
+import { LookupMixin, type LookupItem, type LookupOptions, type LookupPage, type LookupParams } from './mixins';
 import { parseTotalCount, type ViewSetProxyBase } from './proxy-base';
 import { restViewSet } from './viewset';
 
@@ -56,7 +62,7 @@ describe('lookupChoices(viewset)', () => {
       { id: 1, text: 'Apple', icon: 'mdi-food-apple' },
       { id: 2, text: 'Banana' },
     ]);
-    expect(await lookupChoices(api)('a').then((choices) => 'icon' in (choices as LookupChoice[])[1])).toBe(false);
+    expect(await lookupChoices(api)('a').then((choices) => 'icon' in choices[1])).toBe(false);
   });
 
   it('searches with q', async () => {
@@ -162,54 +168,75 @@ describe('parseTotalCount()', () => {
   });
 });
 
-describe('lookupChoices() with a total', () => {
+describe('lookupChoicesWithTotal()', () => {
   const CHOICES = [
     { id: 1, text: 'Apple', icon: 'mdi-food-apple' },
     { id: 2, text: 'Banana' },
   ];
 
-  it('resolves a search to choices and total when more match than were answered', async () => {
-    const { api } = viewSet(ItemApi, ITEMS, { 'X-Total-Count': '100+' });
-    expect(await lookupChoices(api)('a')).toEqual({ choices: CHOICES, total: 100, totalCapped: true });
+  it.each<[string, number, boolean]>([
+    ['100+', 100, true],
+    ['9', 9, false],
+    ['2+', 2, true],
+    ['1+', 1, true],
+  ])('resolves a search to choices and total when more match than were answered (%s)', async (h, total, capped) => {
+    const { api } = viewSet(ItemApi, ITEMS, { 'X-Total-Count': h });
+    expect(await lookupChoicesWithTotal(api)('a')).toEqual({ choices: CHOICES, total, totalCapped: capped });
   });
 
   it.each<Record<string, string>>([{ 'X-Total-Count': '2' }, {}])(
     'resolves a search to the choices when all matches came (%j)',
     async (h) => {
       const { api } = viewSet(ItemApi, ITEMS, h);
-      expect(await lookupChoices(api)('a')).toEqual(CHOICES);
+      expect(await lookupChoicesWithTotal(api)('a')).toEqual(CHOICES);
     },
   );
 
   it('resolves ids to the choices, also with a total', async () => {
     const { api, urls } = viewSet(ItemApi, ITEMS, { 'X-Total-Count': '9' });
-    expect(await lookupChoices(api)(undefined, [1, 2])).toEqual(CHOICES);
+    expect(await lookupChoicesWithTotal(api)(undefined, [1, 2])).toEqual(CHOICES);
     expect(urls).toEqual(['/items/lookup?ids=1&ids=2']);
+  });
+
+  it('searches through an overridden lookup()', async () => {
+    class ActiveItemApi extends ItemApi {
+      override lookup(params?: LookupParams, options?: LookupOptions) {
+        return super.lookup({ ...params, active: true }, options);
+      }
+    }
+    const { api, urls } = viewSet(ActiveItemApi as unknown as typeof ItemApi, ITEMS, { 'X-Total-Count': '5' });
+    expect(await lookupChoicesWithTotal(api)('a')).toEqual({ choices: CHOICES, total: 5, totalCapped: false });
+    await lookupChoicesWithTotal(api)(undefined, [1]);
+    expect(urls).toEqual(['/items/lookup?q=a&active=true', '/items/lookup?ids=1&active=true']);
   });
 
   it('takes a LookupPage from a lookup function', async () => {
     const lookup = vi.fn((params: LookupChoicesParams) =>
       Promise.resolve<LookupPage<TagLookup>>({ items: params.ids ? [] : TAGS, total: 3, totalCapped: false }),
     );
-    const fetchChoices = lookupChoices(lookup, (tag) => ({ id: tag.id, text: tag.name }));
+    const fetchChoices = lookupChoicesWithTotal(lookup, (tag) => ({ id: tag.id, text: tag.name }));
     expect(await fetchChoices('u')).toEqual({ choices: [{ id: 7, text: 'Urgent' }], total: 3, totalCapped: false });
     expect(await fetchChoices(undefined, 7)).toEqual([]);
   });
 
   it('uses lookup() of a source without lookupPage()', async () => {
     const source = { lookup: vi.fn(() => Promise.resolve(ITEMS)) };
-    expect(await lookupChoices(source)('a')).toEqual(CHOICES);
+    expect(await lookupChoicesWithTotal(source)('a')).toEqual(CHOICES);
     expect(source.lookup).toHaveBeenCalledWith({ q: 'a' });
+  });
+
+  it('lookupChoices() resolves to the choices also when more match', async () => {
+    const { api } = viewSet(ItemApi, ITEMS, { 'X-Total-Count': '100+' });
+    expect(await lookupChoices(api)('a')).toEqual(CHOICES);
   });
 });
 
 describe('types', () => {
   /** The shape of a `@dynamicforms/vuetify-inputs` `SelectFetchChoices`. */
-  type SelectChoice = { id: any; text: any; icon?: string };
   type SelectFetchChoices<T1 = any, T2 = any> = (
     queryValue?: T1,
     idValue?: T2,
-  ) => Promise<SelectChoice[] | { choices: SelectChoice[]; total: number; totalCapped?: boolean }>;
+  ) => Promise<{ id: any; text: any; icon?: string }[]>;
 
   function _forms(items: ItemApi, tags: TagApi, proxy: ViewSetProxyBase<number, Item, 'id'>) {
     const fromItems: SelectFetchChoices = lookupChoices(items);
@@ -231,7 +258,30 @@ describe('types', () => {
     return [fromItems, fromProxy, fromTags, fromCall];
   }
 
+  /** The page-accepting shape of a `@dynamicforms/vuetify-inputs` `SelectFetchChoices`. */
+  type SelectChoice = { id: any; text: any; icon?: string };
+  type SelectFetchChoicesWithTotal = (
+    queryValue?: any,
+    idValue?: any,
+  ) => Promise<SelectChoice[] | { choices: SelectChoice[]; total: number; totalCapped?: boolean }>;
+
+  function _formsWithTotal(items: ItemApi, tags: TagApi) {
+    const fromItems: SelectFetchChoicesWithTotal = lookupChoicesWithTotal(items);
+    const fromTags: SelectFetchChoicesWithTotal = lookupChoicesWithTotal(tags, (tag) => ({
+      id: tag.id,
+      text: tag.name,
+    }));
+    const fromCall: FetchLookupChoicesWithTotal = lookupChoicesWithTotal(
+      (params) => tags.lookupPage(params),
+      (tag) => ({ id: tag.id, text: tag.name }),
+    );
+    // @ts-expect-error a search may resolve to a page, which an array-only fetchChoices does not take
+    const arrayOnly: SelectFetchChoices = lookupChoicesWithTotal(items);
+    return [fromItems, fromTags, fromCall, arrayOnly];
+  }
+
   it('checks the three forms', () => {
     expect(_forms).toBeTypeOf('function');
+    expect(_formsWithTotal).toBeTypeOf('function');
   });
 });
