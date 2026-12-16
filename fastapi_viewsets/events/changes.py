@@ -13,7 +13,7 @@ from typing import Any, get_args, get_origin, Literal, TYPE_CHECKING, Union
 
 from pydantic import BaseModel, ConfigDict
 
-from ..action_configuration import resolve_action_configuration
+from ..action_configuration import class_action_configuration, resolve_action_configuration
 from ..conf import settings
 from ..context import _Deferred, _resolve_config_value, Context
 from ..decorators.lifecycle_runner import execution_translator
@@ -194,7 +194,7 @@ class ChangeEvents(Middleware):
         """Raises `TypeError` when an `op` for this instance is configured outside the action's methods."""
         layers = (
             settings.default_action_configuration,
-            getattr(execution.viewset_class, "__action_configuration__", {}),
+            class_action_configuration(execution.viewset_class),
         )
         for layer in layers:
             for key in (self, type(self)):

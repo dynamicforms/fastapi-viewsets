@@ -63,6 +63,25 @@ def test_resolve_class_level_overrides_global_default():
     assert resolve_action_configuration(Foo, "list_items") == {_MARKER: "class-value"}
 
 
+def test_resolve_merges_the_class_level_configuration_of_base_classes_per_key():
+    """A subclass's class-level entry replaces its base's entry for that key only; the nearest class wins."""
+    other = object()
+
+    @action_configuration({_MARKER: "base-value", other: "base-other"})
+    class Base:
+        pass
+
+    @action_configuration({_MARKER: "sub-value"})
+    class Sub(Base):
+        pass
+
+    class Leaf(Sub):
+        pass
+
+    assert resolve_action_configuration(Leaf, "list_items") == {_MARKER: "sub-value", other: "base-other"}
+    assert resolve_action_configuration(Base, "list_items") == {_MARKER: "base-value", other: "base-other"}
+
+
 def test_resolve_method_level_overrides_class_level_per_key_only():
     """A method-level override replaces just its own key - other class-level keys still apply."""
     other = object()

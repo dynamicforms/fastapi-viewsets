@@ -49,7 +49,8 @@ settings.default_action_configuration = {SomeIdentifier: "fallback-value"}
 ```
 
 For a given call, configuration is merged **per identifier** - `settings.default_action_configuration`
-(lowest priority) → the viewset class's `@action_configuration` → the specific method's
+(lowest priority) → the viewset class's `@action_configuration`, its base classes' entries merged under it along the
+MRO (the nearest class wins per identifier) → the specific method's
 `@action_configuration` (highest priority). A method-level entry replaces the class-level entry for
 *that identifier only* - other identifiers the method doesn't mention still fall through from the
 class or the global default:
@@ -198,6 +199,3 @@ processor or a `depends()` has no result to return and raises.
   are opaque and can legitimately be app-defined keys unrelated to any processor/middleware (read
   directly via `context.configuration_for(...)` by your own code), so there's no generic way to
   tell "this was supposed to match something" from "this is a bespoke key."
-- `__action_configuration__` at the class level does not merge across inheritance - a subclass that
-  redeclares `@action_configuration` fully replaces the base class's version (the same shadowing
-  behaviour as any plain class attribute).

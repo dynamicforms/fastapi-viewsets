@@ -61,15 +61,26 @@ def _candidate_method_names(action_name: str) -> list[str]:
     return names
 
 
+def class_action_configuration(cls: type) -> dict[Any, Any]:
+    """
+    The class-level `@action_configuration` of `cls`: the entries of the classes of its MRO merged per key, the
+    nearest class winning.
+    """
+    merged: dict[Any, Any] = {}
+    for klass in reversed(cls.__mro__):
+        merged.update(klass.__dict__.get("__action_configuration__", {}))
+    return merged
+
+
 def resolve_action_configuration(cls: type, action_name: str) -> dict[Any, Any]:
     """
-    Merges settings.default_action_configuration, then the class's, then the method's
-    @action_configuration, each replacing the previous layer's entry per key. The method layer is the
+    Merges settings.default_action_configuration, then the class's (`class_action_configuration`), then the
+    method's @action_configuration, each replacing the previous layer's entry per key. The method layer is the
     action method, then its perform_* method. Takes the class, so it works before an instance exists.
     `ByAction` values are left for `Context.configuration_for` to resolve at read time.
     """
     merged: dict[Any, Any] = dict(settings.default_action_configuration)
-    merged.update(getattr(cls, "__action_configuration__", {}))
+    merged.update(class_action_configuration(cls))
     for candidate in _candidate_method_names(action_name):
         method_config = getattr(getattr(cls, candidate, None), "__action_configuration__", None)
         if method_config:
