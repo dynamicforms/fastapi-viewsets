@@ -441,6 +441,53 @@ async def test_a_cursor_walk_over_a_nullable_key_visits_every_row_once_both_ways
     assert backward == forward
 
 
+async def reorder_the_heap(database) -> None:
+    """Rewrites members 1 and 2, which PostgreSQL then reads last in a scan without `ORDER BY`."""
+    await database.execute("UPDATE backends_adormmember SET email = email WHERE id IN (1, 2)")
+
+
+async def offset_walk(client, path: str, params: dict) -> list[int]:
+    """The ids of every page of `path`, two rows a page, read by offset until the last page."""
+    ids: list[int] = []
+    while True:
+        response = await client.get(path, params={**params, "offset": len(ids), "limit": 2})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        ids += [record["id"] for record in body["results"]]
+        if not body["has_more"]:
+            return ids
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [("", [1, 2, 3, 4, 5]), ("rating:asc", [2, 4, 3, 1, 5]), ("rating:desc", [1, 5, 3, 2, 4])],
+)
+async def test_offset_pages_over_equal_sort_values_return_every_row_once_in_key_order(client, database, sort, expected):
+    await reorder_the_heap(database)
+    assert await offset_walk(client, "/members", {"sort": sort}) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("adorm_driver", "members")
+async def test_offset_pages_sorted_in_memory_keep_equal_sort_values_in_key_order(database):
+    await reorder_the_heap(database)
+
+    class InMemory(MemberViewSet):
+        async def filter_list(self, fltr, records):  # noqa: ARG002
+            return records
+
+    sort = [SortStateColumn(column_name="rating", direction=SortDirection.asc)]
+    ids = []
+    for offset in range(0, 5, 2):
+        query = ListQuery(fltr=make_all_optional(Member)(), sort=list(sort), offset=offset, limit=2)
+        page = await InMemory().get_list(None, query)
+        assert "sort" not in query.applied
+        ids += [member.id for member in page.results]
+    assert ids == [2, 4, 3, 1, 5]
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("members")
 async def test_a_members_list_over_a_values_query_set_keeps_its_own_order(client):

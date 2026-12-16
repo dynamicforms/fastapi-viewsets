@@ -231,7 +231,7 @@ of other viewsets as they are.
 | --- | --- |
 | filter | `filter(field__lookup=value)` for each declared filter: `exact`, `iexact`, `contains`, `icontains`, `startswith`, `gt`, `gte`, `lt`, `lte`, `in`, `isnull` |
 | sort | `order_by(F(field).asc(nulls_first=True), ...)`, NULL placed as `nulls` names (descending reverses it) |
-| page | the slice `[offset:offset + limit + 1]`, one row past the page answers `has_more` |
+| page | the slice `[offset:offset + limit + 1]` of the ordering with the primary key appended, one row past the page answers `has_more` |
 | count | `count()` |
 | cursor | the cursor predicate as a union of per-key conditions, NULL placement and mixed directions spelled out |
 
@@ -248,6 +248,14 @@ from fastapi_viewsets.filters import compiles
 def _decade(viewset, fltr, queryset):
     return queryset.filter(year__gte=fltr.value, year__lt=fltr.value + 10)
 ```
+
+### Unique order of the pages
+
+A page ends the ordering with the model's primary key unless the ordering has it, so rows with equal sort values
+keep their places from page to page and a walk through the pages returns every row once. A list without `sort` and
+without `default_sort` is ordered by the primary key; a Django model's `Meta.ordering` does not apply to it. When an
+in-memory stage reads the query set of a paged list, it reads it in primary key order, so the stable in-memory sort
+keeps equal values in that order. The plain shape, which is not paged, keeps the query set's order as it is.
 
 ## Lookup
 

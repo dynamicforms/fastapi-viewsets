@@ -234,13 +234,39 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         return await super().apply_sort(context, query, queryset.order_by(*ordering))
 
     async def take_page(self, query: ListQuery, records: ListRecords) -> tuple[list, bool]:
-        """Slices the query set into LIMIT/OFFSET, reading one extra row to answer `has_more`."""
+        """
+        Slices the query set into LIMIT/OFFSET, reading one extra row to answer `has_more`. The ordering ends with the
+        primary key (`_in_row_order`), so rows with equal sort values keep their places from page to page.
+        """
         queryset = _as_queryset(records)
         if queryset is None:
             return await super().take_page(query, records)
+        queryset = self._in_row_order(queryset)
         rows = [row async for row in queryset[query.offset : query.offset + query.limit + 1]]
         query.mark_applied("pagination")
         return rows[: query.limit], len(rows) > query.limit
+
+    async def land(self, query: ListQuery, records: ListRecords) -> list:
+        """
+        Reads a query set the in-memory stages need in `_in_row_order` when the list is paged, so the stable
+        in-memory sort keeps rows with equal sort values in primary key order on every page.
+        """
+        queryset = _as_queryset(records)
+        if queryset is not None and query.is_paginated:
+            records = self._in_row_order(queryset)
+        return await super().land(query, records)
+
+    def _in_row_order(self, queryset: adorm.QuerySet) -> adorm.QuerySet:
+        """
+        `queryset` with the primary key appended to its ordering, unless the ordering has it already, so every row
+        has one place in it. An unordered query set is ordered by the primary key alone (a model's `Meta.ordering`
+        does not apply then); a sliced one is returned as it is.
+        """
+        query = queryset.query
+        pk = self.model._meta.pk
+        if query.is_sliced or any(_is_primary_key(order.expression, pk) for order in query.ordering):
+            return queryset
+        return queryset.order_by(*query.ordering, F(pk).asc())
 
     async def count_records(self, context: Context, query: ListQuery, records: ListRecords) -> int | None:
         """One `SELECT COUNT(*)`."""
@@ -737,6 +763,11 @@ class _FieldView:
         if name in self._values:
             return self._values[name]
         return getattr(self._instance, name)
+
+
+def _is_primary_key(expression: Any, pk: str) -> bool:
+    """Whether `expression` references the primary key field `pk`, by its name or as `pk`."""
+    return isinstance(expression, F) and expression.name in (pk, "pk")
 
 
 def _as_queryset(records: ListRecords) -> adorm.QuerySet | None:
