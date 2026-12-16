@@ -407,6 +407,58 @@ class Tenant(Middleware):
         return () if configuration is False else self.openapi_parameters
 ```
 
+## OpenAPI responses: `openapi_responses`
+
+A middleware that answers a request itself, with an error its `depends()` or `__call__` raises or with a header it
+sets, declares the answer in `openapi_responses`, a dict of OpenAPI `responses` entries by status (the form of
+`@endpoint_docs` `responses`, built with `error_entry()`, see
+[Error responses](./endpoint-docs#error-responses)); a function middleware sets it as an attribute. `route_viewset`
+merges them into every operation of a viewset it routes but `/schema`, reading them from
+`settings.viewsets_command_middleware` when it decorates the class:
+
+```python
+from fastapi_viewsets.response_classes import error_entry
+
+
+class Tenant(Middleware):
+    openapi_responses = {
+        **error_entry(400, "`X-Tenant` names no tenant: `app.tenant_not_found`.", TenantNotFoundError("acme")),
+        "2XX": {"headers": {"X-Tenant-Fallback": {"schema": {"type": "string"},
+                                                  "description": "The tenant the call worked in."}}},
+    }
+```
+
+The status key `"2XX"` stands for the operation's success responses: its entry is merged into the route's success
+status (`201` of a route declared with `status_code=201`) and into each other `2xx` entry of the operation, so a
+middleware declares a response header without knowing the status. An entry without `description` keeps the
+operation's description of that status.
+
+`route_viewset` asks each `Middleware` per operation, through `openapi_responses_for(viewset, action, configuration)`,
+with `configuration` as for `openapi_parameters_for()`. It returns `openapi_responses`. A middleware that does not
+answer on some operations overrides it:
+
+```python
+class Tenant(Middleware):
+    openapi_responses = {...}
+
+    def openapi_responses_for(self, viewset, action, configuration):
+        return {} if configuration is False else self.openapi_responses
+```
+
+The entries of the middleware in `settings.viewsets_command_middleware`, then of the middleware instances
+`@action_configuration` injects, are merged with `merge_responses()` in that order. Per status, the operation's
+entry is built in layers, each merged over the previous one:
+
+1. the package's entries (`VIEWSET_ERROR_RESPONSES`), replaced by the endpoint's own entry of the same status;
+2. on a [sub-viewset](./nested-viewsets#openapi), the entries the middleware declares for the checks of the
+   viewsets above it (the parent's action named by the mount path);
+3. the entries the middleware declares for the operation;
+4. `@endpoint_docs` `responses`, `'*'` before the action's own entry; `replace_responses` replaces the entry of its
+   status built so far, middleware entries included.
+
+`Session` declares its `401` on every operation it checks, `Authorization` its `403` on the operations with a
+callable check.
+
 ## Around the execution: `Middleware.execute()`
 
 ```python

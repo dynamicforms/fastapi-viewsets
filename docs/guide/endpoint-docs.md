@@ -152,13 +152,12 @@ The entry under the key `'*'` (`EVERY_ACTION` in `fastapi_viewsets.endpoint_docs
 viewset except `schema`:
 
 ```python
-from fastapi_viewsets.exceptions import SessionExpiredError
 from fastapi_viewsets.response_classes import error_entry
 
 @endpoint_docs({
     "*": {
         "openapi_extra": {"security": [{"session": []}]},
-        "responses": error_entry(401, "No session: `fastapi-viewsets.session_expired`.", SessionExpiredError()),
+        "responses": error_entry(423, "The account is locked: `app.account_locked`."),
     },
     "lookup": {"openapi_extra": {"security": []}},
 })
@@ -179,7 +178,7 @@ entry replaces a field, except:
 | --- | --- |
 | `parameters` | per parameter |
 | `body` | per key: an action's `name` and the `description` of `'*'` both apply |
-| `responses` | per status with `merge_responses()`, starting from the endpoint's entry of that status (the mixin's, the package's) |
+| `responses` | per status with `merge_responses()`, starting from the endpoint's entry of that status (the mixin's, the package's, merged with the [command middleware](./command-middleware#openapi-responses-openapi-responses)'s) |
 | `replace_responses` | per status; a status it names drops the earlier entries' `responses` of that status, the entry's own `responses` merge over the replacement |
 | `openapi_extra` | `parameters` lists concatenated; dicts merged per key, recursively; any other value replaced (`security`, …): `merge_openapi_extra(base, extra)` |
 
@@ -296,12 +295,13 @@ has a description. Nothing to write:
 
 The entries replace FastAPI's own `422` with `HTTPValidationError`, which no longer appears in the document. An
 entry the endpoint declares itself (`@router.get(..., responses={409: {...}})`) is kept, and replaces the package's
-entry of the same status. An entry of `@endpoint_docs` `responses` is merged with the entry of the same status, so
-the package's examples stay. An entry of `@endpoint_docs` `replace_responses` replaces the endpoint's entry of the same
-status (the mixin's, the package's), and `None` removes it: a `retrieve` that answers its own 404 code documents only
-that code. Its statuses are error statuses (`100`–`599` but not `2XX`, `1XX`–`5XX` but not `2XX`, `default`): the
-success response comes from the route's response model. One of `422`, `4XX` or `default` stays, since FastAPI adds its
-own `422` without them.
+entry of the same status. The entries the [command middleware](./command-middleware#openapi-responses-openapi-responses)
+declares are merged over them. An entry of `@endpoint_docs` `responses` is merged with the entry of the same status, so
+the package's and the middleware's examples stay. An entry of `@endpoint_docs` `replace_responses` replaces the
+endpoint's entry of the same status (the mixin's, the package's, the middleware's), and `None` removes it: a
+`retrieve` that answers its own 404 code documents only that code. Its statuses are error statuses (`100`–`599` but
+not `2XX`, `1XX`–`5XX` but not `2XX`, `default`): the success response comes from the route's response model. One of
+`422`, `4XX` or `default` stays, since FastAPI adds its own `422` without them.
 
 ```python
 from fastapi_viewsets.exceptions import DfViewSetError

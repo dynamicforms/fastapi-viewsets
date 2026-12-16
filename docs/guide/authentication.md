@@ -211,7 +211,8 @@ so a missing/expired session is rejected before FastAPI even parses the request 
 (the onion command-middleware chain) is a trivial passthrough, since `depends()` already made the
 only decision that matters. With this wired in alongside `auth_context_processor`, a request with
 no recognized/valid session gets a `401` before `perform_*` ever runs; a request with a valid one
-passes through untouched.
+passes through untouched. `Session` declares the `401` in the
+[OpenAPI responses](./command-middleware#openapi-responses-openapi-responses) of every operation it checks.
 
 ### Opting a viewset out: `@action_configuration({Session: False})`
 

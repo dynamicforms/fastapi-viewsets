@@ -28,8 +28,8 @@ class Settings:
         """Decodes context values on the Celery worker; None is the standard decoder."""
         self.viewsets_command_middleware: list[CommandMiddleware] = []
         """
-        Wraps every request-facing execution. The list is read on every call; the `modifies_response_shape`
-        and `openapi_parameters` of its entries when a viewset is decorated.
+        Wraps every request-facing execution. The list is read on every call; the `modifies_response_shape`,
+        `openapi_parameters` and `openapi_responses` of its entries when a viewset is decorated.
         """
         self.viewsets_idempotency_ttl: float = 86400
         """Seconds an `Idempotency` outcome is kept; a later repeat runs the action again."""

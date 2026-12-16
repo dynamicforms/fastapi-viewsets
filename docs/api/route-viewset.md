@@ -106,9 +106,9 @@ route_viewset(APIRouter(prefix="/orgs/{org_slug}"), "/tags", pk_field_name="id")
   parameter of another type), and for `name` that a body with another schema or another schema of the viewset's
   document already has; a `body` of the `'*'` entry is skipped on an endpoint without a request body.
 - Documents every operation with the package's error responses (`VIEWSET_ERROR_RESPONSES` under the endpoint's own
-  entries) and then with `@endpoint_docs`: its `responses` merged with `merge_responses()` into the entries of the same
-  status, its `openapi_extra` merged into the route's, and the middleware parameters appended after it. The
-  application's OpenAPI document and `/schema` carry the same operation.
+  entries), then with the middleware responses (below), then with `@endpoint_docs`: its `responses` merged with
+  `merge_responses()` into the entries of the same status, its `openapi_extra` merged into the route's, and the
+  middleware parameters appended after it. The application's OpenAPI document and `/schema` carry the same operation.
 - Leaves out a filter parameter whose type resolves to `None` (a `ListMixin` without `TFilter`).
 - Reads the filter model of an endpoint parameter annotated `Annotated[Model, Query()]` (a list's `TFilter`, a
   lookup's `TLookupFilter`) from the query string: every field of the model is a query parameter, documented with its
@@ -124,6 +124,12 @@ route_viewset(APIRouter(prefix="/orgs/{org_slug}"), "/tags", pk_field_name="id")
 - Adds the OpenAPI parameters of the entries of `settings.viewsets_command_middleware` to every operation but
   `/schema`, a parameter of the same name and location once: `openapi_parameters_for(viewset, action, configuration)`
   of a `Middleware`, the `openapi_parameters` attribute of a function middleware.
+- Merges the OpenAPI responses of the entries of `settings.viewsets_command_middleware` and of the `Middleware`
+  instances `@action_configuration` injects into every operation but `/schema`, with `merge_responses()`:
+  `openapi_responses_for(viewset, action, configuration)` of a `Middleware`, the `openapi_responses` attribute of a
+  function middleware. The entry of status `"2XX"` is merged into the route's success status and into each other
+  `2xx` entry. A sub-viewset's operations also get what the middleware declares for each viewset above it, for the
+  action named by the mount path with the mount's `action_configuration` over the viewset's own.
 - Leaves the cursor codes (`CURSOR_ERROR_RESPONSES`) out of the list endpoint's responses when the viewset does not serve
   the cursor shape.
 - Raises `ValueError` when `lifecycle` is none of `"singleton"`, `"per-request"`, `"instance-key"`, when

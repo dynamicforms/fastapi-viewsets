@@ -186,6 +186,12 @@ mount's path in front of FastAPI's default, `Members: List Items`, so it is told
 parent's `List Items`; a summary given with `@endpoint_docs` or on a custom route is kept as written.
 Operation ids are FastAPI's, unique by path.
 
+The parent's checks run on a request to the sub-viewset, so its operations also carry the
+[responses the command middleware declares](./command-middleware#openapi-responses-openapi-responses) for the
+parent's action named by the mount path (with the mount's `action_configuration`), whatever the sub-viewset's own
+configuration: with `Session`, `GET /accounts/members` documents the `401` of the parent's session check even when
+`MembersViewSet` opts out of its own.
+
 The sub-viewset answers `GET /accounts/members/schema` with an OpenAPI document of its own endpoints;
 the parent's `/schema` does not list them. Both are registered for muxws through the same
 registration as a viewset routed with `route_viewset`.

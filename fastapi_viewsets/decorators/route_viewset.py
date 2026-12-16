@@ -32,6 +32,7 @@ from fastapi_viewsets.middleware import (
     any_modifies_response_shape,
     Middleware,
     middleware_openapi_parameters,
+    middleware_openapi_responses,
     unwrap_viewset_result_type,
 )
 from fastapi_viewsets.mixins import (
@@ -41,6 +42,7 @@ from fastapi_viewsets.mixins import (
     ViewSetBase,
 )
 from fastapi_viewsets.mux_ws import register_viewset, resolve_register_muxws, resolve_register_rest
+from fastapi_viewsets.response_classes import merge_responses
 from fastapi_viewsets.routing import (
     BODY_DOCS_ATTRIBUTE,
     BodyDocsRoute,
@@ -529,6 +531,16 @@ def _route(
         wrapper.__shape_openapi_extra__ = shape_openapi_extra
         return wrapper, new_return_annotation
 
+    gate_responses = parent.gate_responses if parent is not None else {}
+
+    def middleware_responses(action_name: str) -> dict:
+        return merge_responses(
+            gate_responses,
+            middleware_openapi_responses(
+                settings.viewsets_command_middleware, cls, action_name, resolve_action_configuration(cls, action_name)
+            ),
+        )
+
     # A middleware with modifies_response_shape=True makes the declared return type unusable as response_model.
     build_schema(
         cls,
@@ -536,6 +548,7 @@ def _route(
         default_tags,
         get_wrapper,
         disable_response_model=any_modifies_response_shape(settings.viewsets_command_middleware),
+        middleware_responses=middleware_responses,
     )
 
     def is_schema_route(route) -> bool:
@@ -577,6 +590,15 @@ def _route(
                 cls=cls,
                 tags=default_tags,
                 gates=(*gates, Depends(_make_sub_viewset_gate(cls, mount))),
+                gate_responses=merge_responses(
+                    gate_responses,
+                    middleware_openapi_responses(
+                        settings.viewsets_command_middleware,
+                        cls,
+                        mount.path,
+                        {**resolve_action_configuration(cls, mount.path), **mount.action_configuration},
+                    ),
+                ),
                 summary_prefix=" / ".join(
                     part for part in (parent.summary_prefix if parent else "", _summary_label(mount.path)) if part
                 ),
@@ -754,6 +776,8 @@ class _Parent:
     """The OpenAPI tags of the sub-viewset's routes: those of the viewset at the top of its mounts."""
     gates: tuple
     """The `Depends` of the checks of every viewset above the sub-viewset, the outermost first."""
+    gate_responses: dict
+    """The OpenAPI `responses` the middleware of those checks declare, merged."""
     summary_prefix: str
     """What a default summary of the sub-viewset's routes starts with: `Members`, `Members / Active`."""
     chain: tuple[type, ...]

@@ -1,15 +1,18 @@
 import inspect
+import re
 import warnings
 
-from typing import get_args, TypeVar
+from collections.abc import Callable
+from typing import Any, get_args, TypeVar
 
 from fastapi import APIRouter, FastAPI
+from fastapi.datastructures import DefaultPlaceholder
 from fastapi.routing import APIRoute
 from starlette.responses import Response
 
 from ..endpoint_docs import action_declares_body, docs_for, operation_docs_for, SCHEMA_ACTION, viewset_tags
 from ..middleware import unwrap_viewset_result_type
-from ..response_classes import CURSOR_ERROR_RESPONSES, with_error_responses
+from ..response_classes import CURSOR_ERROR_RESPONSES, merge_responses, with_error_responses
 from ..routing import BODY_DOCS_ATTRIBUTE, BodyDocs, BodyDocsRoute, SCHEMA_ENDPOINT_DOCS
 
 
@@ -108,6 +111,35 @@ def _own_error_responses(cls, route: APIRoute) -> dict:
     return route.responses
 
 
+SUCCESS_RESPONSES = "2XX"
+"""The status key of a middleware's `responses` entry that applies to each success response of the operation."""
+
+
+def _success_status(route: APIRoute) -> str:
+    """The status FastAPI documents the route's answer under: its `status_code`, else its response class's default."""
+    if route.status_code is not None:
+        return str(route.status_code)
+    response_class = route.response_class
+    if isinstance(response_class, DefaultPlaceholder):
+        response_class = response_class.value
+    default = inspect.signature(response_class.__init__).parameters.get("status_code")
+    return str(default.default) if default is not None and isinstance(default.default, int) else "200"
+
+
+def _with_middleware_responses(route: APIRoute, responses: dict, declared: dict[str, dict[str, Any]]) -> dict:
+    """
+    `declared` merged into `responses` with `merge_responses()`; its `"2XX"` entry merged into the route's success
+    status and into each other 2xx status of `responses`.
+    """
+    declared = dict(declared)
+    success = declared.pop(SUCCESS_RESPONSES, None)
+    merged = merge_responses(responses, declared)
+    if success is not None:
+        statuses = {_success_status(route)} | {status for status in merged if re.fullmatch(r"2\d\d", status)}
+        merged = merge_responses(merged, dict.fromkeys(sorted(statuses), success))
+    return merged
+
+
 def _attach_body_docs(cls, action: str, endpoint) -> None:
     """Sets the `BodyDocs` of `action` on `endpoint`, for `BodyDocsRoute` to apply wherever the route is added."""
     body = docs_for(cls, action).get("body")
@@ -125,11 +157,18 @@ def _attach_body_docs(cls, action: str, endpoint) -> None:
         )
 
 
-def build_schema(cls, base_path: str = "", default_tags=None, get_wrapper=None, disable_response_model=False):
+def build_schema(
+    cls,
+    base_path: str = "",
+    default_tags=None,
+    get_wrapper=None,
+    disable_response_model=False,
+    middleware_responses: Callable[[str], dict[str, dict[str, Any]]] | None = None,
+):
     """
     Builds `__router` (all mixin routes) and `__app` (the FastAPI app serving `/schema`) on the class. With
-    `get_wrapper`, each route carries its own `responses` over `VIEWSET_ERROR_RESPONSES`, merged with the
-    `responses` of the class's `@endpoint_docs`.
+    `get_wrapper`, each route carries its own `responses` over `VIEWSET_ERROR_RESPONSES`, merged with what
+    `middleware_responses(action)` returns, then with the `responses` of the class's `@endpoint_docs`.
 
     Without `get_wrapper` only `__router` is built, unwrapped, and only once per class; with it the routes are
     rebuilt per routing. `disable_response_model`: set when a middleware declares `modifies_response_shape`,
@@ -214,7 +253,11 @@ def build_schema(cls, base_path: str = "", default_tags=None, get_wrapper=None, 
                 **operation_docs_for(
                     cls,
                     action_name,
-                    with_error_responses(_own_error_responses(cls, route)),
+                    _with_middleware_responses(
+                        route,
+                        with_error_responses(_own_error_responses(cls, route)),
+                        middleware_responses(action_name) if middleware_responses is not None else {},
+                    ),
                     action_openapi_extra(
                         action_name,
                         getattr(endpoint_wrapper, "__shape_openapi_extra__", None) or route.openapi_extra,

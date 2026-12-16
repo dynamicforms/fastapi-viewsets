@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Generic, get_args, get_origin, Literal, TYPE_CHECKING, TypeVar
 
 from ..context import ByAction, Context, from_jsonable, SerializableObject, to_jsonable
+from ..response_classes import merge_responses
 from .cookies import apply_cookies as apply_cookies, Cookie, DeleteCookie, SameSite
 
 if TYPE_CHECKING:
@@ -201,6 +202,23 @@ class Middleware(ABC):
         """
         return self.openapi_parameters
 
+    openapi_responses: dict[str, dict[str, Any]] = {}
+    """
+    OpenAPI `responses` entries by status of the answers this middleware gives itself, such as an error its
+    `depends()` raises or a header it sets. `route_viewset` merges what `openapi_responses_for()` returns into
+    each operation of a viewset it routes, reading `settings.viewsets_command_middleware` at that time. The key
+    `"2XX"` stands for the operation's success responses. A function middleware sets it as an attribute, which
+    applies to every operation.
+    """
+
+    def openapi_responses_for(self, _viewset: type, _action: str, _configuration: Any) -> dict[str, dict[str, Any]]:
+        """
+        The OpenAPI `responses` entries of the operation of `action` on `viewset`, by status. `configuration`
+        is this middleware's `@action_configuration` value for that action (`ByAction` resolved), None without
+        one. Returns `openapi_responses`; override it to leave out the operations the middleware does not answer.
+        """
+        return self.openapi_responses
+
     def config_from(self, context: Context) -> Any:
         """This middleware's `@action_configuration` value for the current call, or None."""
         return context.configuration_for(type(self))
@@ -261,6 +279,12 @@ def any_modifies_response_shape(middlewares: list) -> bool:
     return any(getattr(middleware, "modifies_response_shape", False) for middleware in middlewares)
 
 
+def _configuration_value(middleware: "Middleware", action: str, action_configuration: dict[Any, Any]) -> Any:
+    """`middleware`'s `@action_configuration` value for `action`, `ByAction` resolved; None without one."""
+    value = action_configuration.get(type(middleware))
+    return value.resolve(action) if isinstance(value, ByAction) else value
+
+
 def middleware_openapi_parameters(
     middlewares: list,
     viewset: type | None = None,
@@ -276,9 +300,8 @@ def middleware_openapi_parameters(
     configuration = action_configuration or {}
     for middleware in middlewares:
         if isinstance(middleware, Middleware) and viewset is not None and action is not None:
-            value = configuration.get(type(middleware))
             declared = middleware.openapi_parameters_for(
-                viewset, action, value.resolve(action) if isinstance(value, ByAction) else value
+                viewset, action, _configuration_value(middleware, action, configuration)
             )
         else:
             declared = getattr(middleware, "openapi_parameters", ())
@@ -288,6 +311,29 @@ def middleware_openapi_parameters(
                 seen.add(identity)
                 parameters.append(parameter)
     return parameters
+
+
+def middleware_openapi_responses(
+    middlewares: list, viewset: type, action: str, action_configuration: dict[Any, Any] | None = None
+) -> dict[str, dict[str, Any]]:
+    """
+    The OpenAPI `responses` of `middlewares` and of the `Middleware` instances among the keys of
+    `action_configuration` (those that run for the call), merged with `merge_responses()` in that order:
+    `openapi_responses_for()` of a `Middleware`, the `openapi_responses` attribute of a function middleware.
+    """
+    configuration = action_configuration or {}
+    extras = [key for key in configuration if isinstance(key, Middleware)]
+    declared = []
+    for middleware in [*middlewares, *extras]:
+        if isinstance(middleware, Middleware):
+            declared.append(
+                middleware.openapi_responses_for(
+                    viewset, action, _configuration_value(middleware, action, configuration)
+                )
+            )
+        else:
+            declared.append(getattr(middleware, "openapi_responses", {}))
+    return merge_responses(*declared)
 
 
 def unwrap_viewset_result_type(annotation: Any) -> Any:

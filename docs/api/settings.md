@@ -36,7 +36,8 @@ attributes once, before any viewset class is decorated with `route_viewset`.
 take a `config` keyword, see [Action Configuration](../guide/action-configuration).
 
 `viewsets_register_muxws`, `viewsets_tag_name` and `viewsets_security_scheme` are read when a viewset is decorated, and
-so are the `modifies_response_shape` and `openapi_parameters` of the entries of `viewsets_command_middleware`: changed
+so are the `modifies_response_shape`, `openapi_parameters` and `openapi_responses` of the entries of
+`viewsets_command_middleware`: changed
 later, they do not reach viewsets already decorated. The middleware list itself, the processors,
 the auth backends, the idempotency TTLs and the `viewsets_event_*` settings are read on every use.
 
