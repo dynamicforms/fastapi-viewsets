@@ -48,9 +48,11 @@ class StaticUserAuthBackend(AuthBackend):
         self.scheme_name = scheme_name
 
     @classmethod
-    def from_json_file(cls, path: str | Path, header_name: str = "x-session-token") -> "StaticUserAuthBackend":
+    def from_json_file(
+        cls, path: str | Path, header_name: str = "x-session-token", scheme_name: str = "sessionToken"
+    ) -> "StaticUserAuthBackend":
         """Loads the token -> user data mapping from a JSON object file."""
-        return cls(json.loads(Path(path).read_text()), header_name)
+        return cls(json.loads(Path(path).read_text()), header_name, scheme_name)
 
     def try_handle(self, request: "Request") -> LazyObject | None:
         token = request.headers.get(self.header_name)
@@ -78,9 +80,11 @@ class StaticUserCookieAuthBackend(AuthBackend):
         self.scheme_name = scheme_name
 
     @classmethod
-    def from_json_file(cls, path: str | Path, cookie_name: str = "sessionid") -> "StaticUserCookieAuthBackend":
+    def from_json_file(
+        cls, path: str | Path, cookie_name: str = "sessionid", scheme_name: str = "sessionCookie"
+    ) -> "StaticUserCookieAuthBackend":
         """Loads the token -> user data mapping from a JSON object file."""
-        return cls(json.loads(Path(path).read_text()), cookie_name)
+        return cls(json.loads(Path(path).read_text()), cookie_name, scheme_name)
 
     def try_handle(self, request: "Request") -> LazyObject | None:
         token = request.cookies.get(self.cookie_name)
