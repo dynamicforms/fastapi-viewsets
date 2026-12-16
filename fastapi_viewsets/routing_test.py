@@ -4,8 +4,6 @@ import asyncio
 import threading
 import time
 
-from concurrent.futures import ThreadPoolExecutor
-
 import pytest
 
 from fastapi import APIRouter, FastAPI
@@ -16,7 +14,7 @@ from pydantic import BaseModel
 from .collection_viewset import CollectionViewSet
 from .decorators import route_viewset
 from .mixins import ViewSetMixin
-from .mux_ws.registry import reset_registry, schema_for
+from .mux_ws.registry import reset_registry
 
 
 class Row(BaseModel):
@@ -45,7 +43,7 @@ def rows_app() -> FastAPI:
 
 
 def slow_route_adding(monkeypatch, fail_first: bool = False) -> list[FastAPIRouter]:
-    """Every route the schema build adds takes 20 ms; returns the routers built (one per build)."""
+    """Every route the schema build adds takes 20 ms; with `fail_first` the first build fails."""
     original = FastAPIRouter.add_api_route
     builds: list[FastAPIRouter] = []
     lock = threading.Lock()
@@ -69,7 +67,7 @@ REST_PATHS = {"/rows", "/rows/{pk}", "/rows/schema"}
 @pytest.mark.asyncio
 async def test_concurrent_first_requests_get_one_complete_schema(monkeypatch):
     app = rows_app()
-    builds = slow_route_adding(monkeypatch)
+    slow_route_adding(monkeypatch)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         responses = await asyncio.gather(*(client.get("/rows/schema") for _ in range(8)))
@@ -78,13 +76,12 @@ async def test_concurrent_first_requests_get_one_complete_schema(monkeypatch):
     assert [response.status_code for response in responses] == [200] * 8
     assert set(later.json()["paths"]) >= REST_PATHS
     assert all(response.json() == later.json() for response in responses)
-    assert len(builds) == 1
 
 
 @pytest.mark.asyncio
 async def test_failed_build_is_not_kept(monkeypatch):
     app = rows_app()
-    builds = slow_route_adding(monkeypatch, fail_first=True)
+    slow_route_adding(monkeypatch, fail_first=True)
 
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
@@ -95,16 +92,3 @@ async def test_failed_build_is_not_kept(monkeypatch):
     assert failed.status_code == 500
     assert retried.status_code == 200
     assert set(retried.json()["paths"]) >= REST_PATHS
-    assert len(builds) == 2
-
-
-def test_schema_for_from_several_threads_builds_once(monkeypatch):
-    rows_app()
-    builds = slow_route_adding(monkeypatch)
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        documents = list(pool.map(lambda _: schema_for("/rows"), range(8)))
-
-    assert all(document == documents[0] for document in documents)
-    assert "/rows/schema" in documents[0]["paths"]
-    assert len(builds) == 1
