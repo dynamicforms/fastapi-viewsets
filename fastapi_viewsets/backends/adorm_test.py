@@ -16,7 +16,7 @@ pytest.importorskip("adorm")
 
 import adorm  # noqa: E402
 
-from adorm import Concat, F, Value  # noqa: E402
+from adorm import Concat, F, Length, Value  # noqa: E402
 from fastapi import APIRouter, FastAPI, HTTPException  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from httpx2 import ASGITransport, AsyncClient  # noqa: E402
@@ -127,6 +127,32 @@ class MemberListViewSet(AdormViewSet[int, MemberRow], PaginatedListMixin[MemberR
         )
 
 
+class SortedMemberRow(BaseModel):
+    """A member with the name of its club and the length of its name."""
+
+    id: int
+    name: str
+    club_name: str | None
+    name_length: int
+
+
+class SortedMemberViewSet(AdormViewSet[int, SortedMemberRow], PaginatedListMixin[SortedMemberRow]):
+    """Members sortable by a relation's field and by an expression, in SQL."""
+
+    model = Member
+    schema = SortedMemberRow
+    list_shapes = ("paginated", "cursor")
+    default_page_size = 2
+    sort_columns = {"club_name": "club__name", "name_length": Length("name")}
+
+    async def perform_list(self, context: Context) -> ListRecords:
+        return (
+            (await self.get_queryset(context))
+            .annotate(club_name=F("club__name"), name_length=Length("name"))
+            .values("id", "name", "club_name", "name_length")
+        )
+
+
 class SessionProbeViewSet(AdormViewSet[int, Member], BulkViewSetMixin[int, Member]):
     """Creates two members from two tasks, then fails when the second name is `fail`."""
 
@@ -231,6 +257,7 @@ route_viewset(router, base_path="/clubs", pk_field_name="id")(ClubViewSet)
 route_viewset(router, base_path="/scoped-members", pk_field_name="id")(ScopedMemberViewSet)
 route_viewset(router, base_path="/limited-members", pk_field_name="id")(LimitedMemberViewSet)
 route_viewset(router, base_path="/member-list", pk_field_name="id")(MemberListViewSet)
+route_viewset(router, base_path="/sorted-members", pk_field_name="id")(SortedMemberViewSet)
 route_viewset(router, base_path="/probe", pk_field_name="id")(SessionProbeViewSet)
 route_viewset(router, base_path="/unwrapped-probe", pk_field_name="id")(UnwrappedProbeViewSet)
 route_viewset(router, base_path="/raising", pk_field_name="id")(RaisingViewSet)
@@ -486,6 +513,86 @@ async def test_offset_pages_sorted_in_memory_keep_equal_sort_values_in_key_order
         assert "sort" not in query.applied
         ids += [member.id for member in page.results]
     assert ids == [2, 4, 3, 1, 5]
+
+
+SORT_COLUMN_ORDERS = [
+    ("club_name:asc", [4, 1, 2, 3, 5]),
+    ("club_name:desc", [3, 5, 1, 2, 4]),
+    ("name_length:asc", [1, 2, 5, 3, 4]),
+    ("name_length:desc", [3, 4, 1, 2, 5]),
+]
+"""A sort by a column of `sort_columns` and the ids in its order: NULL club first ascending, equal values by id."""
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize(("sort", "expected"), SORT_COLUMN_ORDERS)
+async def test_offset_pages_sorted_by_a_sort_column_return_every_row_once(client, database, sort, expected):
+    await reorder_the_heap(database)
+    assert await offset_walk(client, "/sorted-members", {"sort": sort}) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("adorm_driver", "members")
+async def test_a_sort_by_sort_columns_runs_in_the_database():
+    query = ListQuery(
+        sort=[
+            SortStateColumn(column_name="name_length", direction=SortDirection.desc),
+            SortStateColumn(column_name="club_name", direction=SortDirection.asc),
+        ],
+        limit=10,
+    )
+    page = await SortedMemberViewSet().get_list(None, query)
+    assert {"sort", "pagination"} <= query.applied
+    assert "conversion" not in query.applied
+    assert [member.id for member in page.results] == [4, 3, 1, 2, 5]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize(("sort", "expected"), SORT_COLUMN_ORDERS)
+async def test_a_cursor_walk_by_a_sort_column_visits_every_row_once_both_ways(client, database, sort, expected):
+    await reorder_the_heap(database)
+    headers = {"X-List-Shape": "cursor"}
+
+    async def page_at(cursor: str | None) -> dict:
+        params = {"sort": sort, "limit": 2, **({"cursor": cursor} if cursor else {})}
+        response = await client.get("/sorted-members", params=params, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    forward, page = [], await page_at(None)
+    while True:
+        forward += [member["id"] for member in page["results"]]
+        if page["next"] is None:
+            break
+        page = await page_at(page["next"])
+    assert forward == expected
+
+    backward = [member["id"] for member in page["results"]]
+    while page["previous"] is not None:
+        page = await page_at(page["previous"])
+        backward = [member["id"] for member in page["results"]] + backward
+    assert backward == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("adorm_driver", "members")
+async def test_a_cursor_over_a_sort_column_filters_in_the_database():
+    viewset = SortedMemberViewSet()
+    sort = [SortStateColumn(column_name="name_length", direction=SortDirection.asc)]
+    first = await viewset.get_list(None, ListQuery(sort=list(sort), limit=2, shape="cursor"))
+    query = ListQuery(sort=list(sort), limit=2, shape="cursor", cursor=first.next)
+    page = await viewset.get_list(None, query)
+    assert {"filter", "sort", "pagination"} <= query.applied
+    assert [member.id for member in page.results] == [5, 3]
+
+
+def test_a_sort_column_that_is_neither_a_path_nor_an_expression_is_refused():
+    with pytest.raises(TypeError, match="sort_columns\\['club_name'\\]"):
+
+        class Broken(SortedMemberViewSet):
+            sort_columns = {"club_name": 1}
 
 
 @pytest.mark.asyncio

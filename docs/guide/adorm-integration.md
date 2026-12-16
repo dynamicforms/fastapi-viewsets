@@ -230,15 +230,15 @@ of other viewsets as they are.
 | Stage | SQL |
 | --- | --- |
 | filter | `filter(field__lookup=value)` for each declared filter: `exact`, `iexact`, `contains`, `icontains`, `startswith`, `gt`, `gte`, `lt`, `lte`, `in`, `isnull` |
-| sort | `order_by(F(field).asc(nulls_first=True), ...)`, NULL placed as `nulls` names (descending reverses it) |
+| sort | `order_by(F(field).asc(nulls_first=True), ...)`, NULL placed as `nulls` names (descending reverses it); a column of `sort_columns` by its path or expression |
 | page | the slice `[offset:offset + limit + 1]` of the ordering with the primary key appended, one row past the page answers `has_more` |
 | count | `count()` |
 | cursor | the cursor predicate as a union of per-key conditions, NULL placement and mixed directions spelled out |
 
 A filter set is taken into SQL only as a whole: every filter must name a field of `model` and have a compiler.
-Otherwise the in-memory pass filters, as it sorts when a sort column is not a field of `model`; `overlaps` has no
-adorm lookup and always runs in memory. A filter of your own compiles with `compiles(AdormViewSet, ...)`, as for any
-backend (see [Writing your own](./list-pipeline#writing-your-own)):
+Otherwise the in-memory pass filters, as it sorts when a sort column is neither a field of `model` nor in
+`sort_columns`; `overlaps` has no adorm lookup and always runs in memory. A filter of your own compiles with
+`compiles(AdormViewSet, ...)`, as for any backend (see [Writing your own](./list-pipeline#writing-your-own)):
 
 ```python
 from fastapi_viewsets.filters import compiles
@@ -248,6 +248,41 @@ from fastapi_viewsets.filters import compiles
 def _decade(viewset, fltr, queryset):
     return queryset.filter(year__gte=fltr.value, year__lt=fltr.value + 10)
 ```
+
+### Sorting by a relation or an expression
+
+`sort_columns` maps a column clients sort by to what the database orders it by: a query set path (a relation's
+field, `"club__name"`, or an annotation name of the query set) or an adorm expression. Such a column sorts in SQL,
+and so does the cursor over it; an expression is added to the query set as an alias (`fv_sort_<index>`) for both.
+An entry for a field of `model` replaces the field. A value that is neither a string nor an adorm expression raises
+`TypeError` when the class is defined.
+
+```python
+from adorm import F, Length
+
+
+class SortedMemberRow(BaseModel):
+    id: int
+    name: str
+    club_name: str | None
+    name_length: int
+
+
+class SortedMemberViewSet(AdormViewSet[int, SortedMemberRow], CursorListMixin[SortedMemberRow]):
+    model = Member
+    schema = SortedMemberRow
+    sort_columns = {"club_name": "club__name", "name_length": Length("name")}
+
+    async def perform_list(self, context):
+        return (
+            (await self.get_queryset(context))
+            .annotate(club_name=F("club__name"), name_length=Length("name"))
+            .values("id", "name", "club_name", "name_length")
+        )
+```
+
+`?sort=club_name:desc,name_length:asc` is one `ORDER BY` of the query; NULLs are placed as for a field. The cursor
+reads the position of a sort column off the response record, so a column the cursor sorts by is a field of `schema`.
 
 ### Unique order of the pages
 
@@ -415,6 +450,7 @@ replaces a broken connection for the next request.
 | `clean_on_save` | whether creates and updates run `full_clean()` before saving; default False |
 | `constraint_fields` | constraint name → the field its violations are reported under; default empty |
 | `lookup_title`, `lookup_group` | the fields of a lookup choice's title and group |
+| `sort_columns` | sort columns by client name: a query set path or an adorm expression the database orders by |
 | `async get_session(context)` | the session of a call's operations |
 | `async get_queryset(context)` | the base query set of model instances on that session |
 | `to_record(raw)` | a row as `schema` |

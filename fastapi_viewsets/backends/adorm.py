@@ -97,8 +97,18 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
     a constraint whose columns the database report does not name as one field (an expression, several columns).
     """
 
+    sort_columns: ClassVar[Mapping[str, str | adorm.Expression]] = {}
+    """
+    Sort columns that are not fields of `model`, by the name clients sort by: a query set path (`"club__name"`, an
+    annotation of `get_queryset`) or an adorm expression. The sort and the cursor over such a column run in SQL; an
+    entry for a field of `model` replaces the field.
+    """
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        for name, target in cls.sort_columns.items():
+            if not isinstance(target, (str, adorm.Expression)):
+                raise TypeError(f"sort_columns[{name!r}] is a query set path or an adorm expression, not {target!r}")
         if getattr(cls, "model", None) is not None and getattr(cls, "schema", None) is None:
             cls.schema = cls.model
 
@@ -199,11 +209,17 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         filter_set = filter_set_for(query)
         if not filter_set and filters_from(query.fltr) is None:
             return None  # a hand-written filter model: nothing declarative to translate
-        if not all(self._model_field(name) is not None for fltr in filter_set for name in fltr.fields()):
+        if not all(self._translates(fltr, name) for fltr in filter_set for name in fltr.fields()):
             return None
         if not can_compile_all(type(self), filter_set):
             return None
         return compile_all(type(self), self, filter_set, queryset)
+
+    def _translates(self, fltr: Any, name: str) -> bool:
+        """Whether `name` of `fltr` has an SQL translation: a model field, and for the cursor also a sort column."""
+        if isinstance(fltr, CursorPredicate):
+            return self._sort_target(name) is not None
+        return self._model_field(name) is not None
 
     async def collation_for(self, context: Context | None, column_name: str) -> Collation:  # noqa: ARG002
         """
@@ -212,15 +228,46 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         """
         return _CODE_POINT
 
+    def _sort_target(self, column: str) -> str | adorm.Expression | None:
+        """What the database orders `column` by: its `sort_columns` entry, else its model field; None for neither."""
+        if column in self.sort_columns:
+            return self.sort_columns[column]
+        return self._model_field(column)
+
+    def _sort_paths(self, queryset: adorm.QuerySet, columns: list[str]) -> tuple[adorm.QuerySet, list[str]] | None:
+        """
+        The query set paths of the sort columns `columns`, and `queryset` with each expression among them added as an
+        alias (`fv_sort_<index in sort_columns>`), once. None when a column has no SQL translation.
+        """
+        targets = [self._sort_target(column) for column in columns]
+        if None in targets:
+            return None
+        existing = {name for name, _ in queryset.query.annotations}
+        aliases: dict[str, adorm.Expression] = {}
+        paths = []
+        for column, target in zip(columns, targets, strict=True):
+            if isinstance(target, str):
+                paths.append(target)
+                continue
+            alias = f"fv_sort_{list(self.sort_columns).index(column)}"
+            if alias not in existing:
+                aliases[alias] = target
+            paths.append(alias)
+        return (queryset.alias(**aliases) if aliases else queryset), paths
+
     async def apply_sort(self, context: Context, query: ListQuery, records: ListRecords) -> ListRecords:
-        """Translates the sort into `order_by(...)` with explicit NULL placement, matching the in-memory sort."""
+        """
+        Translates the sort into `order_by(...)` with explicit NULL placement, matching the in-memory sort. A column
+        is ordered by its `sort_columns` entry or its model field; with any other column the in-memory sort orders.
+        """
         queryset = _as_queryset(records)
         if queryset is None or not query.has_sort or not query.needs("sort"):
             return await super().apply_sort(context, query, records)
 
-        names = [self._model_field(column.column_name) for column in query.sort]
-        if None in names:
+        resolved = self._sort_paths(queryset, [column.column_name for column in query.sort])
+        if resolved is None:
             return await super().apply_sort(context, query, records)
+        queryset, names = resolved
 
         # `nulls` is the ascending placement, so a descending key flips it.
         ordering = []
@@ -864,7 +911,9 @@ def _compile_cursor(viewset, fltr, queryset):
     "Everything past this row" as a union of per-key conditions, which spell out NULL placement and mixed
     directions.
     """
-    fields = {name: viewset._model_field(name) for name, _ in fltr.keys}
+    names = [name for name, _ in fltr.keys]
+    queryset, paths = viewset._sort_paths(queryset, names)
+    fields = dict(zip(names, paths, strict=True))
     keys = tuple((fields[name], descending) for name, descending in fltr.keys)
     position = {fields.get(name, name): value for name, value in fltr.position.items()}
     condition = segment_condition(keys, position, fltr.backwards, fltr.inclusive, fltr.nulls_first, Q)
