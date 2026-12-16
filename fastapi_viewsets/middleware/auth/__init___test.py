@@ -57,9 +57,10 @@ async def test_depends_passes_through_when_user_resolves():
 
 
 @pytest.mark.asyncio
-async def test_action_configuration_false_opts_out():
-    context = Context({"user": None}, action_configuration={Session: False})
-    assert await Session().depends(None, object, context) is None
+async def test_action_configuration_false_or_optional_opts_out():
+    for value in (False, Session.OPTIONAL):
+        context = Context({"user": None}, action_configuration={Session: value})
+        assert await Session().depends(None, object, context) is None
 
 
 @pytest.mark.asyncio

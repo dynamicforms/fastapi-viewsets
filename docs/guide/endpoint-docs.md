@@ -185,7 +185,8 @@ entry replaces a field, except:
 The merged `openapi_extra` goes into the route's own (the request body description, `x-viewset-action`), and the
 parameters of the [command middleware](./command-middleware) follow its `parameters`. A list declared in
 `openapi_extra`, other than the top-level `parameters`, replaces the operation's list of the same key: a declared
-`security` replaces the one of `settings.viewsets_security_scheme`, and `security: []` documents a public endpoint.
+`security` replaces the one derived from the [authentication backends](./authentication#openapi-security) or
+`settings.viewsets_security_scheme`, and `security: []` documents a public endpoint.
 
 The action name of the `/schema` endpoint is `schema`; `/schema` carries the same operations as the application's
 OpenAPI document.

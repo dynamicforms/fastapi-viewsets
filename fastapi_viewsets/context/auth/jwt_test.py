@@ -102,7 +102,7 @@ async def test_serialize_recipe_round_trips_and_resolves_after_deserialize(confi
     lazy = configured_backend.try_handle(_make_request({"authorization": f"Bearer {token}"}))
 
     recipe = lazy.serialize_recipe()
-    assert recipe == {"token": token, "backend": 1}
+    assert recipe == {"token": token, "backend": 1, "scheme": "bearerAuth"}
 
     restored = _JWTUserLazy.deserialize_recipe(recipe)
     claims = await restored
@@ -121,6 +121,18 @@ async def test_a_recipe_naming_no_jwt_backend_resolves_to_none(configured_backen
     assert await _JWTUserLazy.deserialize_recipe({"token": token, "backend": 0}) is None
     assert await _JWTUserLazy.deserialize_recipe({"token": token, "backend": 5}) is None
     assert await _JWTUserLazy.deserialize_recipe({"token": token, "backend": None}) is None
+
+
+@pytest.mark.asyncio
+async def test_a_backend_outside_the_settings_resolves_by_its_scheme_name(configured_backend):  # noqa: ARG001
+    action_backend = JWTAuthBackend(secret="an-action-only-secret-of-enough-length", scheme_name="actionBearer")  # noqa: S106
+    token = encode_jwt({"sub": "2"}, secret=action_backend.secret)
+    recipe = action_backend.try_handle(_make_request({"authorization": f"Bearer {token}"})).serialize_recipe()
+    assert recipe == {"token": token, "backend": None, "scheme": "actionBearer"}
+    assert (await _JWTUserLazy.deserialize_recipe(recipe))["sub"] == "2"
+
+    other = JWTAuthBackend(secret="another-secret-of-the-same-scheme-name", scheme_name="actionBearer")  # noqa: F841, S106
+    assert await _JWTUserLazy.deserialize_recipe(recipe) is None
 
 
 def test_encode_jwt_stamps_exp_and_iat():

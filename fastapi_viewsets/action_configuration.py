@@ -25,14 +25,16 @@ def action_configuration(config: dict[Any, Any]):
     Attaches configuration for context processors and command middleware to a viewset class or a
     method (typically perform_*). Keys are a context processor, a globally registered Middleware
     class, or a Middleware instance to inject for this viewset/action; values are interpreted by
-    whoever reads them. See docs/guide/action-configuration.md.
+    whoever reads them. Stacked decorators merge, the outer one winning per key. See
+    docs/guide/action-configuration.md.
 
         @action_configuration({Session: False})
         class LoginViewSet(...): ...
     """
 
     def decorator(target):
-        target.__action_configuration__ = config
+        own = getattr(target, "__dict__", {}).get("__action_configuration__", {})
+        target.__action_configuration__ = {**own, **config}
         return target
 
     return decorator

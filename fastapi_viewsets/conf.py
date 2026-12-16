@@ -42,8 +42,8 @@ class Settings:
         """
         self.viewsets_auth_processors: list[AuthBackend] = []
         """
-        Tried in order by `auth_context_processor` to resolve `context.user`; the first backend that claims
-        the request decides.
+        Tried in order by `auth_context_processor` to resolve `context.user` for an action without an
+        `Authentication` configuration; the first backend that claims the request decides.
         """
         self.viewsets_error_translators: list[ErrorTranslator] = []
         """
@@ -67,8 +67,8 @@ class Settings:
         """
         self.viewsets_security_scheme: SecurityBase | None = None
         """
-        Security scheme added to every route for the OpenAPI "Authorize" flow only. Read at decoration
-        time.
+        Superseded by the backends' `openapi_security_scheme()`: the security scheme added, for the OpenAPI
+        "Authorize" flow only, to every route whose backends declare none. Read at decoration time.
         """
         self.viewsets_event_store: EventStore | None = None
         """

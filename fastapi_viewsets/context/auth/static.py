@@ -8,6 +8,7 @@ from . import AuthBackend
 
 if TYPE_CHECKING:
     from fastapi import Request
+    from fastapi.security.base import SecurityBase
 
 
 class _StaticUserLazy(LazyObject):
@@ -32,12 +33,19 @@ class _StaticUserLazy(LazyObject):
 class StaticUserAuthBackend(AuthBackend):
     """
     Prototyping/test backend: a fixed mapping of token -> user data, the token read from the
-    `header_name` header (`X-Session-Token`). `StaticUserCookieAuthBackend` reads a cookie instead.
+    `header_name` header (`X-Session-Token`), documented as API key scheme `scheme_name`.
+    `StaticUserCookieAuthBackend` reads a cookie instead.
     """
 
-    def __init__(self, users_by_token: dict[str, dict[str, Any]], header_name: str = "x-session-token"):
+    def __init__(
+        self,
+        users_by_token: dict[str, dict[str, Any]],
+        header_name: str = "x-session-token",
+        scheme_name: str = "sessionToken",
+    ):
         self.users_by_token = users_by_token
         self.header_name = header_name
+        self.scheme_name = scheme_name
 
     @classmethod
     def from_json_file(cls, path: str | Path, header_name: str = "x-session-token") -> "StaticUserAuthBackend":
@@ -50,13 +58,24 @@ class StaticUserAuthBackend(AuthBackend):
             return None
         return _StaticUserLazy(self.users_by_token[token])
 
+    def openapi_security_scheme(self) -> "SecurityBase":
+        from fastapi.security import APIKeyHeader
+
+        return APIKeyHeader(name=self.header_name, scheme_name=self.scheme_name, auto_error=False)
+
 
 class StaticUserCookieAuthBackend(AuthBackend):
-    """`StaticUserAuthBackend` reading the token from the `cookie_name` cookie."""
+    """`StaticUserAuthBackend` reading the token from the `cookie_name` cookie, scheme `scheme_name`."""
 
-    def __init__(self, users_by_token: dict[str, dict[str, Any]], cookie_name: str = "sessionid"):
+    def __init__(
+        self,
+        users_by_token: dict[str, dict[str, Any]],
+        cookie_name: str = "sessionid",
+        scheme_name: str = "sessionCookie",
+    ):
         self.users_by_token = users_by_token
         self.cookie_name = cookie_name
+        self.scheme_name = scheme_name
 
     @classmethod
     def from_json_file(cls, path: str | Path, cookie_name: str = "sessionid") -> "StaticUserCookieAuthBackend":
@@ -68,3 +87,8 @@ class StaticUserCookieAuthBackend(AuthBackend):
         if token is None or token not in self.users_by_token:
             return None
         return _StaticUserLazy(self.users_by_token[token])
+
+    def openapi_security_scheme(self) -> "SecurityBase":
+        from fastapi.security import APIKeyCookie
+
+        return APIKeyCookie(name=self.cookie_name, scheme_name=self.scheme_name, auto_error=False)

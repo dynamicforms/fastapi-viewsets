@@ -63,6 +63,7 @@ from .primary_key_model_helper import (
     typecast_to_original_model,
 )
 from .query_model import query_model_dependency
+from .security import declared_schemes, derived_security, security_dependency
 from .sub_viewsets import sub_viewsets_of, SubViewSet
 
 T = TypeVar("T")
@@ -141,7 +142,7 @@ def _make_middleware_depends(cls: type, action_name: str):
     """
     A per-route FastAPI dependency running `Middleware.depends()` before the body is parsed.
     `@action_configuration`, the context processors and the command middleware are resolved per request,
-    `viewsets_security_scheme` when the route is built.
+    the security schemes when the route is built.
     """
 
     async def _run(request: Request) -> None:
@@ -149,7 +150,7 @@ def _make_middleware_depends(cls: type, action_name: str):
         context = await get_shared_context(request, cls, action_configuration, action_name)
         await _run_depends(request, cls, action_configuration, context)
 
-    middleware_depends = _with_security_scheme(_run)
+    middleware_depends = security_dependency(_run, action_name, resolve_action_configuration(cls, action_name))
     setattr(middleware_depends, MIDDLEWARE_DEPENDS_ATTRIBUTE, True)
     return middleware_depends
 
@@ -161,12 +162,15 @@ def _make_sub_viewset_gate(cls: type, mount: SubViewSet):
     Its context is built for this check only.
     """
 
+    def mount_configuration() -> dict:
+        return {**resolve_action_configuration(cls, mount.path), **mount.action_configuration}
+
     async def _run(request: Request) -> None:
-        action_configuration = {**resolve_action_configuration(cls, mount.path), **mount.action_configuration}
+        action_configuration = mount_configuration()
         context = await build_context(request, cls, action_configuration, mount.path)
         await _run_depends(request, cls, action_configuration, context)
 
-    gate = _with_security_scheme(_run)
+    gate = security_dependency(_run, mount.path, mount_configuration())
     setattr(gate, SUB_VIEWSET_GATE_ATTRIBUTE, (cls, mount.path))
     return gate
 
@@ -200,22 +204,6 @@ async def _run_depends(request: Request, cls: type, action_configuration: dict, 
         # Plain-function middleware has no depends().
         if isinstance(middleware, Middleware):
             await middleware.depends(request, cls, context)
-
-
-def _with_security_scheme(run):
-    """A dependency calling `run(request)`, behind `settings.viewsets_security_scheme` when one is set."""
-    scheme = settings.viewsets_security_scheme
-    if scheme is None:
-
-        async def dependency(request: Request) -> None:
-            await run(request)
-
-    else:
-
-        async def dependency(request: Request, _credential=Depends(scheme)) -> None:  # noqa: B008
-            await run(request)
-
-    return dependency
 
 
 PK_DESCRIPTION = "Primary key of the record."
@@ -622,6 +610,12 @@ def _route(
         ]
         # build_schema has applied the package's error responses and @endpoint_docs.
         route_kwargs = route_to_add_api_route_kwargs(route, dependencies=dependencies)
+        action_configuration = resolve_action_configuration(cls, action_name)
+        schemes = declared_schemes(action_name, action_configuration)
+        if schemes and "security" not in (route_kwargs.get("openapi_extra") or {}):
+            # A tuple replaces the `security` FastAPI generates from the schemes' dependencies.
+            security = tuple(derived_security(action_name, action_configuration, schemes))
+            route_kwargs["openapi_extra"] = {**(route_kwargs.get("openapi_extra") or {}), "security": security}
         if not is_schema_route(route):
             middleware_parameters = middleware_openapi_parameters(
                 settings.viewsets_command_middleware,

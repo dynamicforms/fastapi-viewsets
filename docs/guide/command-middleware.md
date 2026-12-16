@@ -102,7 +102,7 @@ class RequireAdmin(Middleware):
 
 This gets: rejection *before* FastAPI parses the body (a `403`/`401`/`429` from `depends()`
 precedes a `422` for a malformed body on the same request), native OpenAPI/Swagger
-discoverability (see `settings.viewsets_security_scheme` below), and replacement through
+discoverability (see [OpenAPI security](./authentication#openapi-security)), and replacement through
 `app.dependency_overrides` in tests, since `depends()` is a FastAPI dependency. `depends()` is
 optional: plain-function middleware and `Middleware` subclasses that don't define it run only in
 the onion chain.
@@ -122,11 +122,11 @@ for `perform_*` to read (only when the config isn't itself the check) stays in `
 
 ### OpenAPI/Swagger discoverability: `viewsets_security_scheme`
 
-`depends()` alone gets you correct timing, but no lock icon in Swagger UI - that requires a real
-[`fastapi.security`](https://fastapi.tiangolo.com/tutorial/security/) scheme somewhere in the
-dependency tree. Set one globally and `route_viewset` attaches it as an extra sub-dependency
-alongside the `depends()` bridge on every route, purely for OpenAPI's benefit (this library never
-reads its resolved value itself):
+Superseded by the security schemes of the authentication backends, which document every operation with the
+backends in effect for it and the `Session` configuration (see
+[OpenAPI security](./authentication#openapi-security)). `settings.viewsets_security_scheme` applies only to the
+routes whose backends declare no scheme: `route_viewset` attaches it as an extra sub-dependency alongside the
+`depends()` bridge, purely for OpenAPI's benefit (this library never reads its resolved value itself):
 
 ```python
 from fastapi.security import APIKeyHeader

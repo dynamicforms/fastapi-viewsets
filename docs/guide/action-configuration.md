@@ -30,6 +30,8 @@ class ItemViewSet(...):
     async def perform_update(self, context, ...): ...
 ```
 
+Stacked decorators on the same target merge their dicts; the outer decorator wins per key.
+
 The dict's **keys are identifiers** - a context processor callable already registered in
 `settings.viewsets_context_processors`, a `Middleware` subclass already registered in
 `settings.viewsets_command_middleware` (see [Configuring an existing middleware](#configuring-an-existing-middleware)
@@ -94,6 +96,10 @@ async def authz_context_processor(request, viewset, config) -> dict:
 
 settings.viewsets_context_processors = [authz_context_processor]
 ```
+
+A processor with a `configuration_key` attribute receives the entry under that key instead of the entry under
+itself: `auth_context_processor` reads `Authentication` (see
+[Authentication](./authentication#per-viewset-and-per-action-backends)).
 
 ## Receiving configuration in a command middleware
 

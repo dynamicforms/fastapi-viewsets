@@ -93,7 +93,9 @@ route_viewset(APIRouter(prefix="/orgs/{org_slug}"), "/tags", pk_field_name="id")
   The same tag goes to the operations of `/schema` and to the muxws registration. An empty tag name gives the routes
   no tag.
 - Gives every route a dependency that runs each configured `Middleware`'s `depends()` before the request body is parsed,
-  plus `settings.viewsets_security_scheme` when one is set. That dependency is the last entry of the route's
+  behind the security schemes of the action's authentication backends, else behind
+  `settings.viewsets_security_scheme` when one is set (see
+  [OpenAPI security](../guide/authentication#openapi-security)). That dependency is the last entry of the route's
   `dependencies` and carries the attribute named by `MIDDLEWARE_DEPENDS_ATTRIBUTE`
   (`"__viewset_middleware_depends__"`, in `fastapi_viewsets.decorators.route_viewset`) set to `True`.
 - Describes the `pk` path parameter with the `Field(description=...)` of the response model's primary key field, else
@@ -219,11 +221,11 @@ A route of a sub-viewset carries, after the application's, `include_router`'s, t
 own dependencies, one dependency per viewset it is mounted under, the outermost first, each with the
 attribute `SUB_VIEWSET_GATE_ATTRIBUTE` (`"__viewset_sub_viewset_gate__"`, in
 `fastapi_viewsets.decorators.route_viewset`) set to `(parent class, path)`, and its own
-`MIDDLEWARE_DEPENDS_ATTRIBUTE` dependency last. A gate dependency runs
-`settings.viewsets_security_scheme` when one is set, the context processors and `depends()` of the
-effective middlewares, with the parent class as the viewset, `path` as the action name and the
-parent's class-level `@action_configuration` with `action_configuration` merged over it as the
-configuration, against a context built for it alone.
+`MIDDLEWARE_DEPENDS_ATTRIBUTE` dependency last. A gate dependency runs the security schemes of the
+backends in effect for `path` (else `settings.viewsets_security_scheme` when one is set), the context
+processors and `depends()` of the effective middlewares, with the parent class as the viewset, `path` as
+the action name and the parent's class-level `@action_configuration` with `action_configuration` merged
+over it as the configuration, against a context built for it alone.
 
 A sub-viewset's routes take the OpenAPI tags of the viewset at the top of its mounts, and its class
 docstring registers no tag. A route without a summary of its own is summarised as the mounted paths,

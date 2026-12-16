@@ -106,7 +106,8 @@ a mount at `schema`, and a mount of a viewset the parent is itself mounted under
 A request to an endpoint of the sub-viewset passes two sets of checks, the parent's first:
 
 1. **The parent's checks**, with the parent class as the viewset and the mount's path as the action
-   name (`members`): `settings.viewsets_security_scheme`, the context processors and
+   name (`members`): the security schemes of its authentication backends (else
+   `settings.viewsets_security_scheme`), the context processors and
    `Middleware.depends()` of every effective middleware. The action's configuration is the parent's
    class-level `@action_configuration` with `sub_viewset(..., action_configuration=...)` merged over
    it, so a middleware reads it with `config_from(context)` as for any action of the parent.
