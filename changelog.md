@@ -27,6 +27,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@dynamicforms/vuetify-inputs` `df-select` that accepts it) when the lookup reports more matches than it answered;
   otherwise, and for ids, to the choices (`FetchLookupChoicesWithTotal`). A lookup function may return a
   `LookupPage`.
+- `followRecords(api, options)` and `followPage(api, options)` (npm, no Vue import): a list or a page kept current by
+  a ViewSet's `watch()`. `followRecords` reads the list once the subscription is answered, applies changes that
+  arrive during a read to its answer, keeps the latest read's answer and reads again on a resync; `fetch` (default
+  `true`, or a `FetchRows` function that applies the list's filter), `onLoading`, handle `records`, `apply()`,
+  `reload()`, `settled()`, `close()`. `followPage` reads the page again after a change or a resync, at most one read
+  after the one in flight; `debounceMs`, `paused`, handle `reload()`, `refresh()`, `pause()`, `resume()`, `paused`,
+  `settled()`, `close()`. Re-reads caused by events run as background calls.
+- `Middleware.openapi_responses` and `Middleware.openapi_responses_for(viewset, action, configuration)`: `responses`
+  entries a middleware answers, merged into every operation it runs on (not `/schema`), over the mixins' entries and
+  under `@endpoint_docs`; `"2XX"` merges into the operation's success response (e.g. a response header). Middleware
+  injected by `@action_configuration` and a parent's checks on a sub-viewset's operations are included.
+  `Session` declares `401` where a session is required, `Authorization` `403` where a check is configured.
+  `fastapi_viewsets.middleware.middleware_openapi_responses(middlewares, viewset, action, action_configuration)`.
+- `AdormViewSet.before_save(context, instance, creating)`: sets the server's values on each row of a create, update,
+  partial update and their bulk variants, after the request's fields and before validation, `full_clean()` and the
+  save, inside the write's transaction. A `ValidationError` it raises becomes a field error of that row.
+- `AdormViewSet.constraint_fields`: database constraint name → field; a violation of a mapped constraint (unique,
+  check, NOT NULL, foreign key, also from `full_clean()` with `clean_on_save`) is reported under that field.
+- `AdormViewSet.sort_columns`: sort column → query set path (`"club__name"`, an annotation) or adorm expression; the
+  sort and the cursor over such a column run in SQL. A value of another type raises `TypeError` at class creation.
+- `fastapi_viewsets.docs_pages.docs_routes(app, ...)`: Swagger UI and ReDoc pages for an app created with
+  `docs_url=None, redoc_url=None`; every ReDoc operation links to its operation in Swagger UI (`try_links`,
+  `try_link_text`), the served schema carries no links. Paths, title, schema URL, asset URLs and favicon are
+  configurable; a path another route already answers raises `ValueError`. Helpers `swagger_ui_anchor()`,
+  `operation_try_links()`, `redoc_html()`.
+- `@dynamicforms/fastapi-viewsets/vue-forms`: `applyErrorBody(root, error)` writes an `ApiErrorBody` (or a failed
+  call's error) to a vue-forms form: removes the earlier `'server'` errors, puts each field error on the element its
+  key names (a `Group` member, a `List` row), the rest on `root`, and returns the errors written to `root`.
+  `@dynamicforms/vue-forms` `^3.0.0-alpha.4` is an optional peer dependency.
+- `settings.viewsets_error_translators` (`ErrorTranslator`: `Exception` → `DfViewSetError | None`): application
+  exceptions are answered as the first translation, in actions, command middleware, context processors, route
+  dependencies, `celery_viewset` workers, bulk destroy, the events scope gate, idempotency records and
+  `install_error_handlers` routes; `error_body()`, `error_status()`, `error_response()` and `error_entry()` translate
+  first. `translate_error(error)` and `translating_errors()` in `fastapi_viewsets.error_responses`.
+
+### Fixed
+
+- `AdormViewSet` paged lists (paginated and cursor) end their ordering with the primary key, so offset pages over
+  equal sort values return every row once. A paged list without a sort or `default_sort` is ordered by the primary
+  key (under adorm's Django driver this replaces the model's `Meta.ordering`); a query set read for in-memory filtering
+  or sorting is read in primary key order.
 
 ## [0.16.9] - 2026-12-16
 
