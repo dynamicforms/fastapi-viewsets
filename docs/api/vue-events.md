@@ -3,15 +3,15 @@
 ```ts
 import {
   attachEvents, createEventClient, DEFAULT_CHECK_INTERVAL_MS, defineEvent, eventsOf, handleEventStream,
-  applyChanges, RECORDS_CHANGED,
+  applyChanges, RECORDS_CHANGED, followPage, followRecords,
   DEFAULT_POLL_SETTINGS, jitterMultiplier, ladderInterval, nextDelay, PollLadder,
 } from '@dynamicforms/fastapi-viewsets';
 ```
 
 The frontend side of the events API: an event client that follows topics over a muxws peer, over
-axios, or both, the polling ladder it schedules its polls with, and the `records_changed` payload
-that [`watch()`](./vue-mixins#watch) delivers. The guide is [Events (Vue)](../guide/vue-events); the
-backend side is [`fastapi_viewsets.events`](./events).
+axios, or both, the polling ladder it schedules its polls with, the `records_changed` payload
+that [`watch()`](./vue-mixins#watch) delivers, and the lists that follow it. The guide is
+[Events (Vue)](../guide/vue-events); the backend side is [`fastapi_viewsets.events`](./events).
 
 ## createEventClient
 
@@ -385,6 +385,106 @@ ViewSet's `topic` option, else its `basePath`). The backend's
 
 Pks compare by their string form, so `7` and `'7'` name one row. Applying one change twice gives
 the same rows as applying it once.
+
+## followRecords and followPage
+
+```ts
+function followRecords<T, K extends KeyType = KeyType>(
+  api: FollowRecordsSource<T, K>,
+  options: FollowRecordsOptions<T, K>,
+): FollowedRecords<T, K>;
+
+function followPage<P, T = unknown, K extends KeyType = KeyType>(
+  api: FollowPageSource<T, K>,
+  options: FollowPageOptions<P>,
+): FollowedPage;
+
+interface FollowRecordsSource<T, K extends KeyType = KeyType> {
+  readonly pkFieldName: string;
+  watch(options: WatchOptions<T, K>): EventSubscription;
+  list?(): Promise<T[]>;
+}
+
+interface FollowPageSource<T, K extends KeyType = KeyType> {
+  watch(options: WatchOptions<T, K>): EventSubscription;
+}
+```
+
+Every ViewSet is a `FollowPageSource`, and one with a list action a `FollowRecordsSource`. Neither function imports
+Vue: the handlers set the application's state. Both subscribe at once through `api.watch()` and start the first read
+once the subscription's `ready` settles, resolved or rejected. Every read is the latest one or is dropped: its answer
+or error is ignored once a later read has started. After `close()` no handler is called. A handler that throws is
+rethrown in a microtask.
+
+### followRecords
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `list` | `() => Promise<readonly T[]>` | `api.list()` | Reads the whole list. Without it and without `api.list`, `followRecords` throws `TypeError`. |
+| `onRecords` | `(records: T[]) => void` | — | Required. Called with a new array after every read that answers and every change applied. |
+| `onError` | `(error: unknown) => void` | — | Required. Called with the error of a failed read, a refused subscription and a failed `fetch`. |
+| `fetch` | `true \| FetchRows<T, K>` | `true` | `watch()`'s [`fetch`](./vue-mixins#watch). A `FetchRows` row missing for a pk removes the record. |
+| `onLoading` | `(loading: boolean) => void` | — | Called with `true` when a read starts and `false` when the latest read settles. |
+
+```ts
+interface FollowedRecords<T, K extends KeyType = KeyType> {
+  readonly records: readonly T[];
+  apply(change: RecordsChanged<T, K>): void;
+  reload(): Promise<void>;
+  settled(): Promise<void>;
+  close(): void;
+}
+```
+
+| Member | Description |
+| --- | --- |
+| `records` | The records last passed to `onRecords`; empty until the first read answers. |
+| `apply(change)` | Applies the caller's own change with `applyChanges` at once; while a read is in flight it is also applied to that read's answer. |
+| `reload()` | Reads the list anew. Resolves once that read has settled; never rejects. |
+| `settled()` | Resolves once the first read has started and the latest read has settled, reads started meanwhile included, or on `close()`. |
+| `close()` | Unsubscribes. |
+
+A change, from an event or `apply()`, is applied at once when a read has answered, and is also applied to the answer
+of the read in flight, in arrival order. Before the first answer a change is only held for the read in flight. A failed
+read leaves `records` as they are. A resync starts a read inside `inBackground`.
+
+### followPage
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `read` | `() => Promise<P>` | — | Required. Reads the page with the application's current parameters. |
+| `onPage` | `(page: P) => void` | — | Required. Called with the answer of every read that is the latest one. |
+| `onError` | `(error: unknown) => void` | — | Required. Called with the error of a failed read and of a refused subscription; no `onPage` follows. |
+| `paused` | `boolean` | `false` | Starts paused. |
+| `debounceMs` | `number` | `0` | Milliseconds a re-read waits after the last change, resync or `refresh()`. `0` reads at once. |
+| `onLoading` | `(loading: boolean) => void` | — | Called with `true` when a read starts and `false` when no read is in flight. |
+
+```ts
+interface FollowedPage {
+  reload(): Promise<void>;
+  refresh(): void;
+  pause(): void;
+  resume(): void;
+  readonly paused: boolean;
+  settled(): Promise<void>;
+  close(): void;
+}
+```
+
+| Member | Description |
+| --- | --- |
+| `reload()` | Reads now and drops a pending debounce. Resolves once that read has settled; never rejects. |
+| `refresh()` | Reads `debounceMs` after its last call, e.g. after a change of the filter. |
+| `pause()` | Holds the re-reads of changes and resyncs. `reload()` and `refresh()` still read. |
+| `resume()` | Re-reads once when a change or resync arrived while paused. |
+| `paused` | Whether the re-reads of changes are held. |
+| `settled()` | Resolves once no read is in flight and no debounce is pending, or on `close()`. |
+| `close()` | Unsubscribes and drops a pending debounce. |
+
+`watch()` is called without `fetch`. A change or resync re-reads the page, whichever records it names, since a change
+of a record off the page can move records onto it. When a read is in flight the re-read starts once that read has
+settled, and that read's answer is still passed to `onPage`; `reload()` and `refresh()` start their read at once. A
+re-read for a change runs inside `inBackground`.
 
 ## Polling ladder
 
