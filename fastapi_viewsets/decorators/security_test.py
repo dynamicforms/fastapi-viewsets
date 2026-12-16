@@ -12,6 +12,7 @@ from fastapi_viewsets.context.auth import auth_context_processor, Authentication
 from fastapi_viewsets.context.auth.jwt import encode_jwt, JWTAuthBackend
 from fastapi_viewsets.context.auth.static import StaticUserAuthBackend, StaticUserCookieAuthBackend
 from fastapi_viewsets.decorators import route_viewset
+from fastapi_viewsets.decorators.sub_viewsets import ViewSetRouter
 from fastapi_viewsets.endpoint_docs import endpoint_docs
 from fastapi_viewsets.middleware.auth import Session
 from fastapi_viewsets.mixins import ListMixin, RetrieveMixin
@@ -115,14 +116,94 @@ def test_an_action_overrides_the_backends_that_authenticate_it():
         }
 
 
-def test_an_empty_backend_list_authenticates_nobody():
+def test_an_empty_backend_list_authenticates_nobody(monkeypatch):
+    monkeypatch.setattr(settings, "viewsets_security_scheme", APIKeyHeader(name="x-legacy", auto_error=False))
+
     @action_configuration({Authentication: [], Session: False})
     class ItemViewSet(Items):
         pass
 
     client, document, _schema = build(ItemViewSet)
     assert client.get("/items", headers={"x-session-token": "tok-jure"}).json() == [{"id": 1, "name": "anonymous"}]
-    assert "security" not in document["paths"]["/items"]["get"]
+    assert document["paths"]["/items"]["get"]["security"] == []
+    assert "securitySchemes" not in document.get("components", {})
+
+    @authentication_classes()
+    class Unreachable(Items):
+        pass
+
+    with pytest.raises(ValueError, match="Unreachable: action '.+' requires a user"):
+        build(Unreachable, "/unreachable")
+
+
+def test_a_sub_viewset_operation_needs_the_credentials_of_its_parent_and_its_own():
+    class Members(Items):
+        pass
+
+    @authentication_classes(BEARER)
+    class Clubs(Items):
+        __router = ViewSetRouter()
+        __router.sub_viewset("members", Members)
+
+    client, document, _schema = build(Clubs, "/clubs")
+    token = encode_jwt({"username": "ana"}, secret=SECRET)
+    bearer = {"authorization": f"Bearer {token}"}
+    schema = client.get("/clubs/members/schema", headers={**bearer, "x-session-token": "tok-jure"}).json()
+    for doc in (document, schema):
+        assert doc["paths"]["/clubs/members"]["get"]["security"] == [
+            {"bearerAuth": [], "sessionCookie": []},
+            {"bearerAuth": [], "sessionToken": []},
+        ]
+    assert client.get("/clubs/members", headers=bearer).status_code == 401
+    assert client.get("/clubs/members", headers={"x-session-token": "tok-jure"}).status_code == 401
+    answer = client.get("/clubs/members", headers={**bearer, "x-session-token": "tok-jure"})
+    assert answer.json() == [{"id": 1, "name": "jure"}]
+
+
+def test_a_public_sub_viewset_under_a_required_parent_needs_the_parents_credential():
+    @action_configuration({Session: False})
+    class Members(Items):
+        pass
+
+    class Clubs(Items):
+        __router = ViewSetRouter()
+        __router.sub_viewset("members", Members)
+
+    client, document, _schema = build(Clubs, "/clubs")
+    operation = document["paths"]["/clubs/members"]["get"]
+    assert operation["security"] == REQUIRED
+    assert "401" in operation["responses"]
+    assert client.get("/clubs/members").status_code == 401
+    assert client.get("/clubs/members", headers={"x-session-token": "tok-jure"}).status_code == 200
+
+
+def test_parent_and_sub_viewset_with_the_same_backends_document_each_alternative_once():
+    @action_configuration({Session: Session.OPTIONAL})
+    class Members(Items):
+        pass
+
+    class Clubs(Items):
+        __router = ViewSetRouter()
+        __router.sub_viewset("members", Members)
+
+    _client, document, _schema = build(Clubs, "/clubs")
+    assert document["paths"]["/clubs/members"]["get"]["security"] == REQUIRED
+
+
+def test_a_subclass_keeps_the_class_level_configuration_it_does_not_override():
+    @action_configuration({Session: False})
+    class Public(Items):
+        pass
+
+    @authentication_classes(BEARER)
+    class BearerPublic(Public):
+        pass
+
+    client, document, _schema = build(BearerPublic)
+    assert document["paths"]["/items"]["get"]["security"] == []
+    assert client.get("/items").json() == [{"id": 1, "name": "anonymous"}]
+    token = encode_jwt({"username": "ana"}, secret=SECRET)
+    assert client.get("/items", headers={"authorization": f"Bearer {token}"}).json() == [{"id": 1, "name": "ana"}]
 
 
 def test_declared_security_wins_over_the_derived_one():

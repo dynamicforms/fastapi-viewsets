@@ -63,7 +63,7 @@ from .primary_key_model_helper import (
     typecast_to_original_model,
 )
 from .query_model import query_model_dependency
-from .security import declared_schemes, derived_security, security_dependency
+from .security import chain_security, gate_requirement, security_dependency
 from .sub_viewsets import sub_viewsets_of, SubViewSet
 
 T = TypeVar("T")
@@ -560,11 +560,13 @@ def _route(
     )
     base = base_path.rstrip("/")
     gates = parent.gates if parent is not None else ()
+    gate_requirements = parent.gate_requirements if parent is not None else ()
     chain = (*parent.chain, cls) if parent is not None else (cls,)
     mounts = sub_viewsets_of(cls)
     _check_mounts(cls, base, mounts, chain)
     # Routed first: otherwise `{base_path}/{pk}` would match `{base_path}/members` and answer 422.
     for mount in mounts.values():
+        mount_configuration = {**resolve_action_configuration(cls, mount.path), **mount.action_configuration}
         _route(
             router,
             f"{base}/{mount.path}",
@@ -578,13 +580,11 @@ def _route(
                 cls=cls,
                 tags=default_tags,
                 gates=(*gates, Depends(_make_sub_viewset_gate(cls, mount))),
+                gate_requirements=(*gate_requirements, gate_requirement(cls, mount.path, mount_configuration)),
                 gate_responses=merge_responses(
                     gate_responses,
                     middleware_openapi_responses(
-                        settings.viewsets_command_middleware,
-                        cls,
-                        mount.path,
-                        {**resolve_action_configuration(cls, mount.path), **mount.action_configuration},
+                        settings.viewsets_command_middleware, cls, mount.path, mount_configuration
                     ),
                 ),
                 summary_prefix=" / ".join(
@@ -610,11 +610,15 @@ def _route(
         ]
         # build_schema has applied the package's error responses and @endpoint_docs.
         route_kwargs = route_to_add_api_route_kwargs(route, dependencies=dependencies)
-        action_configuration = resolve_action_configuration(cls, action_name)
-        schemes = declared_schemes(action_name, action_configuration)
-        if schemes and "security" not in (route_kwargs.get("openapi_extra") or {}):
+        requirements = (
+            *gate_requirements,
+            gate_requirement(cls, action_name, resolve_action_configuration(cls, action_name)),
+        )
+        if any(requirement is not None for requirement in requirements) and "security" not in (
+            route_kwargs.get("openapi_extra") or {}
+        ):
             # A tuple replaces the `security` FastAPI generates from the schemes' dependencies.
-            security = tuple(derived_security(action_name, action_configuration, schemes))
+            security = tuple(chain_security([_documented(requirement) for requirement in requirements]))
             route_kwargs["openapi_extra"] = {**(route_kwargs.get("openapi_extra") or {}), "security": security}
         if not is_schema_route(route):
             middleware_parameters = middleware_openapi_parameters(
@@ -770,12 +774,25 @@ class _Parent:
     """The OpenAPI tags of the sub-viewset's routes: those of the viewset at the top of its mounts."""
     gates: tuple
     """The `Depends` of the checks of every viewset above the sub-viewset, the outermost first."""
+    gate_requirements: tuple
+    """What each of those checks accepts (`gate_requirement`), the outermost first."""
     gate_responses: dict
     """The OpenAPI `responses` the middleware of those checks declare, merged."""
     summary_prefix: str
     """What a default summary of the sub-viewset's routes starts with: `Members`, `Members / Active`."""
     chain: tuple[type, ...]
     """The classes above the sub-viewset, the outermost first."""
+
+
+def _documented(requirement: list | None) -> list:
+    """
+    A `gate_requirement` for `chain_security`: checks whose backends declare no scheme are documented by
+    `settings.viewsets_security_scheme`, as one required scheme, else need no credential in the document.
+    """
+    if requirement is not None:
+        return requirement
+    scheme = settings.viewsets_security_scheme
+    return [(scheme.scheme_name,)] if scheme is not None else [()]
 
 
 def _summary_label(path: str) -> str:

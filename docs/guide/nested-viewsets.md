@@ -117,7 +117,8 @@ A request to an endpoint of the sub-viewset passes two sets of checks, the paren
 
 What either set refuses is refused; a refusal of the parent's checks ends the request before the
 sub-viewset's checks run. A nested sub-viewset passes the checks of every viewset above it, the
-outermost first.
+outermost first. The OpenAPI `security` of its operations requires a credential for each set of checks (see
+[OpenAPI security](./authentication#openapi-security)).
 
 ```python
 @action_configuration({Authorization: lambda request, cls, context: is_admin(context)})
