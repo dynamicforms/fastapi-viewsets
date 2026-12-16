@@ -260,8 +260,48 @@ def custom_openapi():
 app.openapi = custom_openapi
 ```
 
-The demo uses this to add a **Try it in Swagger UI** button to every operation, so that ReDoc — which
-cannot execute requests — links to the page that can. See `demo/backend/openapi_docs.py`.
+## The documentation pages: Swagger UI and ReDoc
+
+ReDoc does not execute requests; Swagger UI does. `docs_routes(app)` serves both and ends every
+operation in ReDoc with a **Try it in Swagger UI** link to the same operation in Swagger UI:
+
+```python
+from fastapi import FastAPI
+from fastapi_viewsets.docs_pages import docs_routes
+
+app = FastAPI(title="Shop", docs_url=None, redoc_url=None)
+docs_routes(app)  # Swagger UI at /docs, ReDoc at /redoc
+```
+
+The app is created with `docs_url=None, redoc_url=None`: a path a route already answers raises
+`ValueError`, FastAPI's own pages included. The pages work for any FastAPI app, with or without viewsets.
+
+- The ReDoc page loads the schema from `openapi_url` and appends the links in the browser; the schema
+  the app serves, and Swagger UI shows, has none.
+- A link opens Swagger UI's deep link `#/<tag>/<operationId>`: the operation's first tag, `default` for an
+  operation without tags, both percent-encoded. Swagger UI cannot deep-link to an operation whose tag or
+  `operationId` contains `/`; its link opens the Swagger UI page. Deep links need Swagger UI's
+  `deepLinking`, on unless `app.swagger_ui_parameters` turns it off.
+- Under a mount or a server root path (`--root-path`) both pages load the schema from, and link to,
+  the prefixed URLs.
+- The Swagger UI page takes `swagger_ui_parameters`, `swagger_ui_init_oauth` and
+  `swagger_ui_oauth2_redirect_url` from the app, as FastAPI's own page does, and serves the OAuth2
+  redirect page when no route answers its path.
+- The script, style and favicon URLs default to FastAPI's; pass your own to serve them from the app.
+
+```python
+docs_routes(
+    app,
+    docs_url="/api/swagger",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
+    title="Shop API",
+    try_link_text="Run in Swagger UI",
+)
+```
+
+The link is a `<div class="fv-try-link">` around an `<a>`, styled as a button by the ReDoc page. All
+parameters are in the [API reference](../api/docs-pages).
 
 ## Which to use
 
@@ -271,6 +311,7 @@ cannot execute requests — links to the page that can. See `demo/backend/openap
 | what a group of endpoints is | the viewset's docstring |
 | what one endpoint does | `@endpoint_docs` |
 | the document as a whole | post-processing `app.openapi` |
+| the pages that show the document | `docs_routes(app)` |
 
 They compose; using all of them is normal.
 
