@@ -6,6 +6,16 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.9] - 2026-12-16
+
+### Fixed
+
+- `/schema` builds its OpenAPI document once per endpoint, off the event loop: concurrent first requests, on any
+  thread or event loop, get the same complete document instead of a 500 or an incomplete document kept for later
+  requests. A failed build is not kept; the next request builds it again. `schema_for()` shares the same behaviour.
+- `defaultSort()` called inside `inBackground` sends its repeated `/schema` request, issued after the first one
+  fails, as a background call too.
+
 ## [0.16.8] - 2026-12-12
 
 ### Added
