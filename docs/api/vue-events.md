@@ -446,7 +446,8 @@ interface FollowedRecords<T, K extends KeyType = KeyType> {
 
 A change, from an event or `apply()`, is applied at once when a read has answered, and is also applied to the answer
 of the read in flight, in arrival order. Before the first answer a change is only held for the read in flight. A failed
-read leaves `records` as they are. A resync starts a read inside `inBackground`.
+read leaves `records` as they are. A resync starts a read inside `inBackground`. A `fetch` function call during which a
+read starts is repeated once it answers, so the rows it passes follow the filter of the latest read.
 
 ### followPage
 

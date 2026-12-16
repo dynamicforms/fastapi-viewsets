@@ -191,8 +191,24 @@ export function followRecords<T, K extends KeyType = KeyType>(
     );
   };
 
+  /**
+   * A `FetchRows` function that reads again when a read started while it was in flight: a row read with the filter of
+   * the list before `reload()` is not applied to the list after it.
+   */
+  const given = options.fetch;
+  const fetch: true | FetchRows<T, K> =
+    typeof given === 'function'
+      ? async (pks) => {
+          for (;;) {
+            const mine = generation;
+            const rows = await inBackground(() => given(pks));
+            if (closed || mine === generation) return rows;
+          }
+        }
+      : true;
+
   const subscription = api.watch({
-    fetch: options.fetch ?? true,
+    fetch,
     onChange: handle,
     onResync: () => void reload(true),
     onError: (error) => {

@@ -286,6 +286,35 @@ describe.each(TIMINGS)('followRecords, the read answered: %s', (timing: Timing) 
     }
   });
 
+  it('reads a change again with the filter of a reload() started while its fetch is in flight', async () => {
+    const shown = { pks: [1, 3] };
+    const fake = fakeApi(() => Promise.resolve([ONE, TWO, THREE].filter((item) => shown.pks.includes(item.id))));
+    let reloaded: Promise<void> | null = null;
+    const fetch = vi.fn((pks: number[]) => {
+      const rows = answer(
+        timing,
+        pks.filter((pk) => shown.pks.includes(pk)).map((pk) => ({ id: pk, name: `new ${pk}` })),
+      );
+      if (!reloaded) {
+        shown.pks = [2];
+        reloaded = followed.reload();
+      }
+      return rows;
+    });
+    const { followed, onError } = follow(fake, { fetch });
+    fake.ready.resolve();
+    await settle();
+    expect(followed.records).toEqual([ONE, THREE]);
+
+    fake.emit({ op: 'updated', changes: [{ pk: 3 }] });
+    await settle();
+    await reloaded;
+    await followed.settled();
+    if (failing) expect(onError).toHaveBeenCalledTimes(1);
+    else expect(fetch).toHaveBeenCalledTimes(2);
+    expect(followed.records).toEqual([TWO]);
+  });
+
   it('ignores every answer and change after close(), and settled() resolves', async () => {
     const fake = fakeApi(() => answer(timing, [ONE]));
     const { followed, onRecords, onError } = follow(fake);
