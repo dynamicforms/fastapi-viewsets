@@ -68,15 +68,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Authentication backends declare their OpenAPI security scheme with `AuthBackend.openapi_security_scheme()`. The
   Django session, static and JWT backends declare `sessionCookie`, `sessionToken` and `bearerAuth` (HTTP bearer,
-  format JWT); `scheme_name=` renames them.
+  format JWT); `scheme_name=` renames them, also on the static backends' `from_json_file()`.
+  `DjangoSessionCookieAuthBackend` reads `SESSION_COOKIE_NAME` for its scheme when the OpenAPI document is generated.
 - The `@action_configuration` key `Authentication` and the decorator `@authentication_classes(*backends)`
   (`fastapi_viewsets.context.auth`) replace `settings.viewsets_auth_processors` for a viewset or a single action. A
-  backend not in the list does not resolve `context.user` for that action. `backends_for(action_configuration,
-  action_name)`; a context processor with a `configuration_key` attribute reads its configuration under that key.
+  backend not in the list does not resolve `context.user` for that action. An empty list authenticates nobody;
+  `route_viewset` raises `ValueError` for an action with an empty list where `Session` requires a user.
+  `backends_for(action_configuration, action_name)`; a context processor with a `configuration_key` attribute reads
+  its configuration under that key.
 - Every viewset operation's OpenAPI `security` follows the backends in effect for its action: the schemes as
   alternatives when `Session` requires a user, preceded by `{}` for `Session.OPTIONAL` or without `Session`, and `[]`
-  for `{Session: False}`. `components.securitySchemes` lists every declared scheme. A `security` declared in
-  `@endpoint_docs` replaces it.
+  for `{Session: False}` or an empty `Authentication` list. A sub-viewset's operation requires a credential of its
+  parents' checks and of its own: each alternative combines one alternative of every set of checks in one requirement
+  object, repeated and redundant alternatives left out. `components.securitySchemes` lists every declared scheme. A
+  `security` declared in `@endpoint_docs` replaces it.
 - `Session.OPTIONAL`: the call needs no user, and the operation is documented with optional authentication.
 - A `celery_viewset` worker verifies a JWT from a backend outside `settings.viewsets_auth_processors` with the
   `JWTAuthBackend` it constructed under the same `scheme_name`.
@@ -87,6 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `settings.viewsets_security_scheme` is superseded: it applies only to routes whose backends declare no scheme.
 - Stacked `@action_configuration` decorators on the same class or method merge, the outer one winning per key; the
   outer one no longer replaces the inner one.
+- Class-level `@action_configuration` merges along the MRO, the nearest class winning per key: a subclass that
+  declares its own keeps its base classes' other keys instead of replacing their configuration.
 
 ### Fixed
 
