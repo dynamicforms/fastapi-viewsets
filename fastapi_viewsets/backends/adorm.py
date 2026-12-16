@@ -307,11 +307,14 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         """
         `queryset` with the primary key appended to its ordering, unless the ordering has it already, so every row
         has one place in it. An unordered query set is ordered by the primary key alone (a model's `Meta.ordering`
-        does not apply then); a sliced one is returned as it is.
+        does not apply then). Returned as it is: a sliced query set and one whose rows are not one per primary key
+        (`distinct()`, `values()` grouped by an aggregate, a set operation).
         """
         query = queryset.query
+        if query.is_sliced or query.is_distinct or query.group_by is not None or query.combinator is not None:
+            return queryset
         pk = self.model._meta.pk
-        if query.is_sliced or any(_is_primary_key(order.expression, pk) for order in query.ordering):
+        if any(_is_primary_key(order.expression, pk) for order in query.ordering):
             return queryset
         return queryset.order_by(*query.ordering, F(pk).asc())
 

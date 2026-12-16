@@ -292,6 +292,10 @@ without `default_sort` is ordered by the primary key; a Django model's `Meta.ord
 in-memory stage reads the query set of a paged list, it reads it in primary key order, so the stable in-memory sort
 keeps equal values in that order. The plain shape, which is not paged, keeps the query set's order as it is.
 
+A query set whose rows are not one per primary key (`distinct()`, `values()` followed by an aggregate annotation, a
+set operation such as `union()`) keeps its ordering as it is: the primary key would split its rows. Its pages are
+stable only when its own ordering (`sort`, `default_sort` or the query set's `order_by()`) is unique.
+
 ## Lookup
 
 With `LookupMixin`, `perform_lookup` returns `get_queryset(context)`. With `lookup_title` (and `lookup_group`) set,

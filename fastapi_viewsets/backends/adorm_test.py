@@ -153,6 +153,37 @@ class SortedMemberViewSet(AdormViewSet[int, SortedMemberRow], PaginatedListMixin
         )
 
 
+class RatingRow(BaseModel):
+    rating: int | None
+
+
+class MemberRatingViewSet(AdormViewSet[int, RatingRow], PaginatedListMixin[RatingRow]):
+    """The distinct ratings of the members: a row per rating, not per member."""
+
+    model = Member
+    schema = RatingRow
+    default_page_size = 2
+
+    async def perform_list(self, context: Context) -> ListRecords:
+        return (await self.get_queryset(context)).values("rating").distinct()
+
+
+class ClubSizeRow(BaseModel):
+    club_id: int | None
+    members: int
+
+
+class ClubSizeViewSet(AdormViewSet[int, ClubSizeRow], PaginatedListMixin[ClubSizeRow]):
+    """The number of members in each club: a row per club, grouped by an aggregate."""
+
+    model = Member
+    schema = ClubSizeRow
+    default_page_size = 2
+
+    async def perform_list(self, context: Context) -> ListRecords:
+        return (await self.get_queryset(context)).values("club_id").annotate(members=adorm.Count("id"))
+
+
 class SessionProbeViewSet(AdormViewSet[int, Member], BulkViewSetMixin[int, Member]):
     """Creates two members from two tasks, then fails when the second name is `fail`."""
 
@@ -258,6 +289,8 @@ route_viewset(router, base_path="/scoped-members", pk_field_name="id")(ScopedMem
 route_viewset(router, base_path="/limited-members", pk_field_name="id")(LimitedMemberViewSet)
 route_viewset(router, base_path="/member-list", pk_field_name="id")(MemberListViewSet)
 route_viewset(router, base_path="/sorted-members", pk_field_name="id")(SortedMemberViewSet)
+route_viewset(router, base_path="/member-ratings", pk_field_name="id")(MemberRatingViewSet)
+route_viewset(router, base_path="/club-sizes", pk_field_name="id")(ClubSizeViewSet)
 route_viewset(router, base_path="/probe", pk_field_name="id")(SessionProbeViewSet)
 route_viewset(router, base_path="/unwrapped-probe", pk_field_name="id")(UnwrappedProbeViewSet)
 route_viewset(router, base_path="/raising", pk_field_name="id")(RaisingViewSet)
@@ -473,27 +506,33 @@ async def reorder_the_heap(database) -> None:
     await database.execute("UPDATE backends_adormmember SET email = email WHERE id IN (1, 2)")
 
 
-async def offset_walk(client, path: str, params: dict) -> list[int]:
-    """The ids of every page of `path`, two rows a page, read by offset until the last page."""
-    ids: list[int] = []
+async def offset_walk(client, path: str, params: dict, key: str = "id") -> list[Any]:
+    """The `key` of every row of every page of `path`, two rows a page, read by offset until the last page."""
+    keys: list[Any] = []
     while True:
-        response = await client.get(path, params={**params, "offset": len(ids), "limit": 2})
+        response = await client.get(path, params={**params, "offset": len(keys), "limit": 2})
         assert response.status_code == 200, response.text
         body = response.json()
-        ids += [record["id"] for record in body["results"]]
+        keys += [record[key] for record in body["results"]]
         if not body["has_more"]:
-            return ids
+            return keys
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("members")
 @pytest.mark.parametrize(
-    ("sort", "expected"),
-    [("", [1, 2, 3, 4, 5]), ("rating:asc", [2, 4, 3, 1, 5]), ("rating:desc", [1, 5, 3, 2, 4])],
+    ("path", "sort", "key", "expected"),
+    [
+        ("/members", "", "id", [1, 2, 3, 4, 5]),
+        ("/members", "rating:asc", "id", [2, 4, 3, 1, 5]),
+        ("/members", "rating:desc", "id", [1, 5, 3, 2, 4]),
+        ("/member-ratings", "rating:asc", "rating", [None, 3, 5]),
+        ("/club-sizes", "club_id:asc", "club_id", [None, 1, 2]),
+    ],
 )
-async def test_offset_pages_over_equal_sort_values_return_every_row_once_in_key_order(client, database, sort, expected):
+async def test_offset_pages_return_every_row_once_in_a_stable_order(client, database, path, sort, key, expected):
     await reorder_the_heap(database)
-    assert await offset_walk(client, "/members", {"sort": sort}) == expected
+    assert await offset_walk(client, path, {"sort": sort}, key) == expected
 
 
 @pytest.mark.asyncio
