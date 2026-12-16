@@ -34,13 +34,22 @@ export type {
   ListDefaultSort,
   ListParams,
   LookupItem,
+  LookupOptions,
+  LookupPage,
   LookupParams,
   PageParams,
   PaginatedList,
 } from './mixins';
 
-export type { FetchLookupChoices, LookupChoice, LookupChoicesParams, LookupChoicesSource } from './lookup-choices';
-export { lookupChoices } from './lookup-choices';
+export type {
+  FetchLookupChoices,
+  FetchLookupChoicesWithTotal,
+  LookupChoice,
+  LookupChoicesPage,
+  LookupChoicesParams,
+  LookupChoicesSource,
+} from './lookup-choices';
+export { lookupChoices, lookupChoicesWithTotal } from './lookup-choices';
 
 export type { SortState, SortStateColumn } from './sort';
 export { formatSort, parseSort } from './sort';
@@ -80,7 +89,13 @@ export type {
   RequestOptions,
   ViewSetMixinDeclaration,
 } from './proxy-base';
-export { ListShapeMismatchError, ViewSetInternals, ViewSetProxyBase, ViewSetRequestError } from './proxy-base';
+export {
+  ListShapeMismatchError,
+  parseTotalCount,
+  ViewSetInternals,
+  ViewSetProxyBase,
+  ViewSetRequestError,
+} from './proxy-base';
 
 export type { PkFieldName, ViewSetClass, ViewSetMixinClass } from './viewset';
 export { muxwsViewSet, restViewSet } from './viewset';

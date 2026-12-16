@@ -229,6 +229,7 @@ export class RestProxyImpl<K extends KeyType, T, PK extends keyof T> extends Vie
           let data: R;
           try {
             data = (blob ? fileDownload(res.data, res.headers) : res.data) as R;
+            options.onResponseHeaders?.(flatHeaders(res.headers));
           } catch (error) {
             fail(error);
             return;

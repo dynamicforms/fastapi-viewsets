@@ -23,6 +23,7 @@ from fastapi_viewsets.mixins import (
     LookupFilter,
     LookupItem,
     LookupMixin,
+    LookupPage,
     make_all_optional,
     parse_sort_param,
     ReadOnlyViewSetMixin,
@@ -1038,3 +1039,123 @@ async def test_sort_nulls_first_desc():
     result = await route.endpoint(fltr=None, sort="name:desc")
     names = [i.name for i in result]
     assert names[0] is None  # largest, so first when descending
+
+
+# ===========================================================================
+# LookupMixin – lookup_limit and X-Total-Count
+# ===========================================================================
+
+_FRUIT = [LookupItem(pk=n, title=title) for n, title in enumerate(["Apple", "Apricot", "Avocado", "Banana", "Cherry"])]
+
+
+def _lookup_client(cls: type) -> TestClient:
+    router = APIRouter()
+    route_viewset(router, base_path="/fruit")(cls)
+    app = FastAPI()
+    app.include_router(router)
+    return TestClient(app)
+
+
+def _fruit_viewset(limit: int | None, count_limit: int | None = 100, lazy: bool = False) -> type:
+    class FruitLookup(CollectionViewSet[int, Item], LookupMixin):
+        lookup_limit = limit
+        lookup_count_limit = count_limit
+
+        def __init__(self):
+            super().__init__(container={}, pk_field="id")
+
+        async def perform_lookup(self, _context: Context):
+            return (item for item in _FRUIT) if lazy else list(_FRUIT)
+
+    return FruitLookup
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+@pytest.mark.parametrize(
+    ("limit", "count_limit", "params", "titles", "total"),
+    [
+        (2, 100, {}, ["Apple", "Apricot"], "5"),
+        (2, 100, {"q": "ap"}, ["Apple", "Apricot"], "2"),
+        (2, 100, {"q": "a"}, ["Apple", "Apricot"], "4"),
+        (2, 3, {}, ["Apple", "Apricot"], "3+"),
+        (2, 3, {"q": "a"}, ["Apple", "Apricot"], "3+"),
+        (2, 4, {"q": "a"}, ["Apple", "Apricot"], "4"),
+        (2, None, {}, ["Apple", "Apricot"], "5"),
+        (10, 100, {"q": "an"}, ["Banana"], "1"),
+        (10, 100, {"q": "zzz"}, [], "0"),
+        (10, 3, {}, ["Apple", "Apricot", "Avocado", "Banana", "Cherry"], "5"),
+    ],
+)
+def test_a_limited_lookup_answers_the_first_items_and_the_number_of_matches(
+    lazy, limit, count_limit, params, titles, total
+):
+    response = _lookup_client(_fruit_viewset(limit, count_limit, lazy)).get("/fruit/lookup", params=params)
+    assert response.status_code == 200
+    assert [item["title"] for item in response.json()] == titles
+    assert response.headers["x-total-count"] == total
+
+
+@pytest.mark.parametrize(("limit", "count_limit"), [(None, 100), (2, 0)])
+def test_a_lookup_without_a_limit_or_counting_sends_no_total(limit, count_limit):
+    response = _lookup_client(_fruit_viewset(limit, count_limit)).get("/fruit/lookup")
+    assert len(response.json()) == (len(_FRUIT) if limit is None else limit)
+    assert "x-total-count" not in response.headers
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+def test_a_lookup_by_ids_is_not_limited(lazy):
+    client = _lookup_client(_fruit_viewset(2, 100, lazy))
+    response = client.get("/fruit/lookup", params={"ids": [0, 1, 2, 3]})
+    assert [item["pk"] for item in response.json()] == [0, 1, 2, 3]
+    assert "x-total-count" not in response.headers
+
+
+@pytest.mark.asyncio
+async def test_the_count_is_not_asked_for_when_the_items_are_all_the_matches():
+    calls = []
+    viewset = _fruit_viewset(10)()
+
+    async def count(cap):
+        calls.append(cap)
+        return 99
+
+    page = await viewset.lookup_page(_FRUIT[:3], False, count)
+    assert (page.total, page.total_capped, calls) == (3, False, [])
+
+    page = await viewset.lookup_page(_FRUIT[:3], True, count)
+    assert (page.total, page.total_capped, calls) == (99, False, [101])
+
+
+@pytest.mark.parametrize(
+    ("page", "header"),
+    [
+        (LookupPage(items=[_FRUIT[0]], total=7), "7"),
+        (LookupPage(items=[_FRUIT[0]], total=50, total_capped=True), "50+"),
+        (LookupPage(items=[_FRUIT[0]]), None),
+    ],
+)
+def test_an_overridden_get_lookup_answers_a_lookup_page_with_its_total(page, header):
+    class PagedLookup(CollectionViewSet[int, Item], LookupMixin):
+        def __init__(self):
+            super().__init__(container={}, pk_field="id")
+
+        async def perform_lookup(self, _context: Context):
+            return []
+
+        async def get_lookup(self, _context, _query):
+            return page
+
+    response = _lookup_client(PagedLookup).get("/fruit/lookup")
+    assert response.json() == [{"group": None, "pk": 0, "title": "Apple", "icon": None}]
+    assert response.headers.get("x-total-count") == header
+
+
+def test_the_lookup_documents_x_total_count():
+    router = APIRouter()
+    route_viewset(router, base_path="/fruit")(_fruit_viewset(2))
+    app = FastAPI()
+    app.include_router(router)
+    ok = app.openapi()["paths"]["/fruit/lookup"]["get"]["responses"]["200"]
+    assert ok["description"] == "The choices."
+    assert "lookup_limit" in ok["headers"]["X-Total-Count"]["description"]
+    assert ok["content"]["application/json"]["schema"]["type"] == "array"

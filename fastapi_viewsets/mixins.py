@@ -1,8 +1,9 @@
 import functools
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
+from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, final, Generic, get_args, get_origin, Union
 
@@ -40,6 +41,7 @@ from fastapi_viewsets.list_query import (
     take_page,
 )
 from fastapi_viewsets.list_shapes import resolve_shapes
+from fastapi_viewsets.middleware import ViewSetResult
 from fastapi_viewsets.response_classes import BULK_NOT_FOUND_RESPONSE, CURSOR_ERROR_RESPONSES, NOT_FOUND_RESPONSE
 
 T = TypeVar("T")
@@ -886,6 +888,44 @@ TLookupFilter = TypeVar("TLookupFilter", default=LookupFilter)
 TLookupItem = TypeVar("TLookupItem", default=LookupItem)
 
 
+TOTAL_COUNT_HEADER = "X-Total-Count"
+"""The lookup response header with the number of matching choices; see `LookupMixin.lookup_limit`."""
+
+_TOTAL_COUNT_RESPONSE = {
+    200: {
+        "headers": {
+            TOTAL_COUNT_HEADER: {
+                "description": (
+                    "Number of choices matching the filter, sent when the viewset limits its lookup answer "
+                    "(`lookup_limit`): a number, or `<cap>+` (e.g. `100+`) when more than `lookup_count_limit` "
+                    "match. Absent when the number is unknown or not counted."
+                ),
+                "schema": {"type": "string", "pattern": "^[0-9]+\\+?$"},
+            }
+        }
+    }
+}
+
+
+@dataclass
+class LookupPage(Generic[TLookupItem]):
+    """
+    A lookup answer with the number of matching choices: `items` are sent as the body, `total` in
+    `X-Total-Count` (no header when None), as `<total>+` when `total_capped`.
+    """
+
+    items: list[TLookupItem]
+    total: int | None = None
+    total_capped: bool = False
+
+    @property
+    def total_header(self) -> str | None:
+        """The `X-Total-Count` value; None for no header."""
+        if self.total is None:
+            return None
+        return f"{self.total}+" if self.total_capped else str(self.total)
+
+
 class LookupMixin(ViewSetBase, Generic[TLookupFilter, TLookupItem], ABC):
     """
     `GET /lookup`: TLookupItem rows for select/autocomplete widgets, filtered by TLookupFilter's fields
@@ -895,6 +935,18 @@ class LookupMixin(ViewSetBase, Generic[TLookupFilter, TLookupItem], ABC):
 
     __router = APIRouter()
 
+    lookup_limit: int | None = None
+    """
+    Most choices a search answers: the first ones after filtering, in source order; None for all. With a
+    limit, the response carries `X-Total-Count`. A request with `ids` is not limited.
+    """
+
+    lookup_count_limit: int | None = 100
+    """
+    With `lookup_limit`, matches counted for `X-Total-Count` at most when more than `lookup_limit` match: more
+    are reported as `<cap>+`. None counts all; 0 counts none and sends no header.
+    """
+
     @abstractmethod
     async def perform_lookup(self, context: Context) -> ListRecords:
         """
@@ -903,11 +955,53 @@ class LookupMixin(ViewSetBase, Generic[TLookupFilter, TLookupItem], ABC):
         """
         raise NotImplementedError("Method 'perform_lookup' must be implemented.")
 
-    async def get_lookup(self, context: Context, query: ListQuery) -> list[TLookupItem]:
-        """The lookup pipeline: source, filter, conversion. Overridable as a whole."""
+    async def get_lookup(self, context: Context, query: ListQuery) -> list[TLookupItem] | LookupPage[TLookupItem]:
+        """
+        The lookup pipeline: source, filter, `limit_lookup` with `lookup_limit` (not for a filter with `ids`),
+        conversion. Overridable as a whole; an override returns the items, or a `LookupPage` to send
+        `X-Total-Count` with them.
+        """
         records = await self.perform_lookup(context)
         records = await self.apply_lookup_filter(context, query, records)
-        return await self.land_lookup(query, records)
+        if self.lookup_limit is None or getattr(query.fltr, "ids", None) is not None:
+            return await self.land_lookup(query, records)
+        return await self.limit_lookup(context, query, records)
+
+    async def limit_lookup(
+        self,
+        context: Context,  # noqa: ARG002 - part of the hook signature, for overrides to use
+        query: ListQuery,
+        records: ListRecords,
+    ) -> LookupPage[TLookupItem]:
+        """
+        The first `lookup_limit` items of the filtered `records` and their number, counted in memory over
+        the whole materialised source. A backend with a lazy source overrides it to read and count in
+        its store.
+        """
+        items = await self.land_lookup(query, records)
+        limit = self.lookup_limit
+        return await self.lookup_page(items[:limit], len(items) > limit, lambda cap: _counted(items, cap))
+
+    async def lookup_page(
+        self,
+        items: list[TLookupItem],
+        has_more: bool,
+        count: Callable[[int | None], Awaitable[int | None]],
+    ) -> LookupPage[TLookupItem]:
+        """
+        `items` with their total: `len(items)` without more, else `await count(cap)`, which counts at most
+        `cap` matches (None: all). `lookup_count_limit` + 1 is passed as `cap`, so a counted result above
+        `lookup_count_limit` is reported as `<lookup_count_limit>+`; 0 counts nothing.
+        """
+        count_limit = self.lookup_count_limit
+        if count_limit == 0:
+            return LookupPage(items=items)
+        if not has_more:
+            return LookupPage(items=items, total=len(items))
+        total = await count(None if count_limit is None else count_limit + 1)
+        if total is not None and count_limit is not None and total > count_limit:
+            return LookupPage(items=items, total=count_limit, total_capped=True)
+        return LookupPage(items=items, total=total)
 
     async def apply_lookup_filter(
         self,
@@ -959,14 +1053,27 @@ class LookupMixin(ViewSetBase, Generic[TLookupFilter, TLookupItem], ABC):
         return materialized
 
     @final
-    @__router.get("lookup", response_description="The choices.")
+    @__router.get("lookup", responses=_TOTAL_COUNT_RESPONSE, response_description="The choices.")
     async def lookup(
         self: "LookupMixin",
         context: Context,
         fltr: Annotated[TLookupFilter, Query()] = None,
-    ) -> list[TLookupItem]:
-        """Choices for a select or autocomplete input, filtered by the query parameters, in the source's order."""
-        return await self.get_lookup(context, build_list_query(fltr, None))
+    ) -> ViewSetResult[list[TLookupItem]]:
+        """
+        Choices for a select or autocomplete input, filtered by the query parameters, in the source's order.
+        A viewset with `lookup_limit` answers at most that many and sends `X-Total-Count`.
+        """
+        answer = await self.get_lookup(context, build_list_query(fltr, None))
+        if not isinstance(answer, LookupPage):
+            # A plain list stays the result, also for a direct call of the endpoint.
+            return answer
+        total = answer.total_header
+        return ViewSetResult(body=answer.items, headers={} if total is None else {TOTAL_COUNT_HEADER: total})
+
+
+async def _counted(items: list, cap: int | None) -> int:
+    """The number of `items`, at most `cap` (None: no cap)."""
+    return len(items) if cap is None else min(len(items), cap)
 
 
 ###################################################################################################

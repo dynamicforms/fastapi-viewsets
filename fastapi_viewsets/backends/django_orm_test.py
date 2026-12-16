@@ -20,7 +20,16 @@ from ..cursor import CursorPredicate, decode_cursor
 from ..decorators.celery_viewset.transport import ActionCodec
 from ..filters import Filter, make_filter_model, register_operator
 from ..list_query import build_list_query, ListQuery
-from ..mixins import BulkDestroyMixin, CursorListMixin, make_all_optional, PaginatedListMixin, SortStateColumn
+from ..mixins import (
+    BulkDestroyMixin,
+    CursorListMixin,
+    LookupFilter,
+    LookupItem,
+    LookupMixin,
+    make_all_optional,
+    PaginatedListMixin,
+    SortStateColumn,
+)
 from .django_orm import _cursor_condition, DjangoORMViewSet
 
 
@@ -220,6 +229,56 @@ async def test_filter_and_sort_compose_in_one_query(viewset):
     page = await viewset.get_list(None, query)
     assert query.applied == {"filter", "sort", "pagination"}
     assert all(track.artist == "Artist 3" for track in page.results)
+
+
+# ---------------------------------------------------------------------------
+# Lookup limit
+# ---------------------------------------------------------------------------
+
+
+class TrackLookupViewSet(TrackViewSet, LookupMixin):
+    lookup_limit = 3
+    lookup_count_limit = 10
+
+    async def perform_lookup(self, context):
+        return (await self.perform_list(context)).order_by("id")
+
+    async def apply_lookup_filter(self, _context, query, records):
+        if query.fltr is not None and query.fltr.q is not None:
+            query.mark_applied("filter")
+            return records.filter(title__icontains=query.fltr.q)
+        return records
+
+    def to_lookup_item(self, raw):
+        return LookupItem(pk=raw.pk, title=raw.title)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("q", "titles", "total", "capped"),
+    [
+        (None, ["Track 001", "Track 002", "Track 003"], 10, True),
+        ("Track 00", ["Track 001", "Track 002", "Track 003"], 9, False),
+        ("Track 02", ["Track 020", "Track 021", "Track 022"], 10, False),
+        ("Track 03", ["Track 030"], 1, False),
+    ],
+)
+async def test_a_limited_lookup_reads_and_counts_in_sql_up_to_the_cap(monkeypatch, q, titles, total, capped):
+    viewset = TrackLookupViewSet()
+    counted = []
+    count_records = viewset.count_records
+
+    async def spy(context, query, records):
+        counted.append(str(records.query).upper())
+        return await count_records(context, query, records)
+
+    monkeypatch.setattr(viewset, "count_records", spy)
+    page = await viewset.get_lookup(None, ListQuery(fltr=LookupFilter(q=q)))
+    assert [item.title for item in page.items] == titles
+    assert (page.total, page.total_capped) == (total, capped)
+    # A count runs only when a row follows the page, over the query set cut at the cap + 1.
+    assert len(counted) == (0 if total < 3 else 1)
+    assert all("LIMIT 11" in sql for sql in counted)
 
 
 # ---------------------------------------------------------------------------

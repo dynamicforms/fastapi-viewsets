@@ -95,6 +95,11 @@ interface RequestOptions {
   body?: unknown;
   /** Headers for this call only; on muxws they override the proxy's own `headers`. */
   headers?: Record<string, string>;
+  /**
+   * Called with the response headers of the answer (names in lower case, values as strings) before the call
+   * resolves; not called for an error answer.
+   */
+  onResponseHeaders?: (headers: Record<string, string>) => void;
   /** The Idempotency-Key of this call; a new UUID when absent. Overrides an Idempotency-Key in `headers`. */
   key?: string;
   /** Overrides the proxy's `repeat` for this call. */
@@ -449,11 +454,32 @@ Interface extends `DestroyMixin<K>` and `BulkOnlyDestroyMixin<K>`; `actions` spr
 ### LookupMixin `<L = LookupItem>`
 
 ```ts
-lookup(params?: LookupParams): ViewSetActionCall<L[]>;
+lookup(params?: LookupParams, options?: LookupOptions): ViewSetActionCall<L[]>;
+lookupPage(params?: LookupParams): ViewSetActionCall<LookupPage<L>>;
+
+interface LookupOptions {
+  /** See `RequestOptions.onResponseHeaders`. */
+  onResponseHeaders?: (headers: Record<string, string>) => void;
+}
+
+interface LookupPage<L = LookupItem> {
+  items: L[];
+  /** `X-Total-Count`; null without the header. */
+  total: number | null;
+  /** `X-Total-Count` was `<total>+`: more than `total` match. */
+  totalCapped: boolean;
+}
+
+function parseTotalCount(value: string | null | undefined): { total: number | null; totalCapped: boolean };
 ```
 
 An array in `params` goes out as a repeated key (`ids=1&ids=2`) on both transports. On
-`ViewSetProxyBase` the method is `lookup<I = LookupItem>(params?: LookupParams): ViewSetActionCall<I[]>`.
+`ViewSetProxyBase` the methods are
+`lookup<I = LookupItem>(params?: LookupParams, options?: LookupOptions): ViewSetActionCall<I[]>` and
+`lookupPage<I = LookupItem>(params?: LookupParams): ViewSetActionCall<LookupPage<I>>`. `lookupPage()` calls
+`this.lookup(params, options)`, so an override of `lookup()` applies to it; an override passes `options` on, or
+`total` is `null`. It reads the `X-Total-Count` response header with `parseTotalCount`: `'42'` → 42, `'100+'` → 100
+with `totalCapped`, anything else → `null`. Its call carries the call's `key`.
 
 ## lookupChoices
 
@@ -467,6 +493,7 @@ type FetchLookupChoices = (queryValue?: string, idValue?: KeyType | KeyType[] | 
 type LookupChoicesParams = Pick<LookupParams, 'q' | 'ids'>;
 interface LookupChoicesSource<L> {
   lookup(params: LookupChoicesParams): PromiseLike<L[]>;
+  lookupPage?(params: LookupChoicesParams): PromiseLike<LookupPage<L>>;
 }
 
 function lookupChoices(viewset: LookupChoicesSource<LookupItem>): FetchLookupChoices;
@@ -486,7 +513,7 @@ The returned function:
 - with `idValue` neither `null` nor `undefined`: sends `{ ids }`, `idValue` as an array; an empty array resolves to
   `[]` without a request;
 - otherwise: sends `{ q: queryValue }`, or `{}` when `queryValue` is `undefined` or `''`;
-- converts each item with `toChoice`.
+- resolves to the items converted with `toChoice`.
 
 | Form | Lookup call | Conversion |
 | --- | --- | --- |
@@ -494,8 +521,42 @@ The returned function:
 | `lookupChoices(viewset, toChoice)` | `viewset.lookup(params)` | `toChoice(item)` |
 | `lookupChoices(lookup, toChoice)` | `lookup(params)` | `toChoice(item)` |
 
-`lookup` is called as a method of `viewset`. The first form is a compile error for a viewset whose lookup item type is
-not a `LookupItem`.
+`lookup` is called as a method of `viewset`. The first form is a compile error for a viewset whose lookup item type
+is not a `LookupItem`.
+
+### lookupChoicesWithTotal
+
+```ts
+interface LookupChoicesPage {
+  choices: LookupChoice[];
+  total: number;
+  totalCapped?: boolean;
+}
+type FetchLookupChoicesWithTotal = (
+  queryValue?: string,
+  idValue?: KeyType | KeyType[] | null,
+) => Promise<LookupChoice[] | LookupChoicesPage>;
+
+function lookupChoicesWithTotal(viewset: LookupChoicesSource<LookupItem>): FetchLookupChoicesWithTotal;
+function lookupChoicesWithTotal<L>(
+  viewset: LookupChoicesSource<L>,
+  toChoice: (item: L) => LookupChoice,
+): FetchLookupChoicesWithTotal;
+function lookupChoicesWithTotal<L>(
+  lookup: (params: LookupChoicesParams) => PromiseLike<L[] | LookupPage<L>>,
+  toChoice: (item: L) => LookupChoice,
+): FetchLookupChoicesWithTotal;
+```
+
+`lookupChoices` whose search also passes on the number of matches. A search through a viewset calls
+`viewset.lookupPage(params)` (`viewset.lookup(params)` when the viewset has no `lookupPage`); a lookup function
+answers the items or a `LookupPage`. The search resolves to a `LookupChoicesPage` when the answer is a `LookupPage`
+with a `total` greater than the number of its items, or with `totalCapped`; otherwise to the choices. Ids always
+resolve to the choices, through `viewset.lookup(params)` or `lookup(params)`.
+
+`LookupChoicesPage` is the page shape a `@dynamicforms/vuetify-inputs` `df-select` accepts from `fetchChoices`, in
+the vuetify-inputs version that accepts it; `FetchLookupChoicesWithTotal` is not assignable to an array-only
+`SelectFetchChoices`.
 
 ## Combined viewset mixins
 

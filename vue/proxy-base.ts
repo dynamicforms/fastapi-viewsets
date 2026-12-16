@@ -24,6 +24,8 @@ import type {
   LookupItem,
   LookupParams,
   LookupMixin,
+  LookupOptions,
+  LookupPage,
   PageParams,
   PaginatedList,
   PaginatedListMixin,
@@ -57,6 +59,11 @@ export interface RequestOptions {
   responseType?: 'json' | 'blob';
   /** Headers for this call only; on muxws they override the proxy's own `headers`. */
   headers?: Record<string, string>;
+  /**
+   * Called with the response headers of the answer (names in lower case, values as strings) before the call
+   * resolves; not called for an error answer.
+   */
+  onResponseHeaders?: (headers: Record<string, string>) => void;
   /**
    * The `Idempotency-Key` of this call; default a new UUID. Pass the first call's `key` to repeat it.
    * Overrides an `Idempotency-Key` in `headers`.
@@ -102,6 +109,19 @@ function listShapeOf(body: unknown): ListShape | 'unknown' {
   if ('offset' in body) return 'paginated';
   if ('next' in body && 'has_more' in body) return 'cursor';
   return 'unknown';
+}
+
+/** The lookup response header with the number of matching choices, in lower case. */
+const TOTAL_COUNT_HEADER = 'x-total-count';
+
+/**
+ * An `X-Total-Count` value as `total` and `totalCapped`: `'42'` → 42, `'100+'` → 100 and capped; a missing or
+ * unreadable value → null.
+ */
+export function parseTotalCount(value: string | null | undefined): Pick<LookupPage<unknown>, 'total' | 'totalCapped'> {
+  const match = /^\s*(\d+)(\+?)\s*$/.exec(value ?? '');
+  if (!match) return { total: null, totalCapped: false };
+  return { total: Number(match[1]), totalCapped: match[2] === '+' };
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +197,7 @@ const ACTION_NAME_COVERAGE: Record<ActionName, true> = {
   bulkPartialUpdate: true,
   bulkDestroy: true,
   lookup: true,
+  lookupPage: true,
 };
 
 /** All standard FE method names, in a stable order for warning output. */
@@ -638,7 +659,24 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   /** `I` is the BE viewset's lookup item type; a factory-built ViewSet takes it from `restViewSet<T, L>()`. */
-  lookup<I = LookupItem>(params?: LookupParams): ViewSetActionCall<I[]> {
-    return this.request<I[]>('GET', '/lookup', { query: params });
+  lookup<I = LookupItem>(params?: LookupParams, options?: LookupOptions): ViewSetActionCall<I[]> {
+    return this.request<I[]>('GET', '/lookup', { query: params, onResponseHeaders: options?.onResponseHeaders });
+  }
+
+  /**
+   * `lookup()` with the number of matching choices the BE sends in `X-Total-Count`; see `LookupPage`. Calls
+   * `this.lookup()`, so an override of it applies.
+   */
+  lookupPage<I = LookupItem>(params?: LookupParams): ViewSetActionCall<LookupPage<I>> {
+    let totalCount: string | undefined;
+    const call = this.lookup<I>(params, {
+      onResponseHeaders: (headers) => {
+        totalCount = headers[TOTAL_COUNT_HEADER];
+      },
+    });
+    return Object.assign(
+      call.then((items) => ({ items, ...parseTotalCount(totalCount) })),
+      { key: call.key },
+    );
   }
 }

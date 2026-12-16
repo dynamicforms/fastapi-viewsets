@@ -22,7 +22,7 @@ themselves live in the proxy underneath.
 | `DestroyMixin<K>` | `destroy(pk)` |
 | `BulkOnlyDestroyMixin<K>` | `bulkDestroy(pks[])` |
 | `BulkDestroyMixin<K>` | `destroy`, `bulkDestroy` |
-| `LookupMixin<L = LookupItem>` | `lookup(params?)` |
+| `LookupMixin<L = LookupItem>` | `lookup(params?)`, `lookupPage(params?)` |
 
 ## Combined viewset mixins
 
@@ -57,6 +57,24 @@ interface LookupItem {
 }
 ```
 
+## Limited lookup: lookupPage
+
+A BE viewset with `lookup_limit` answers a search with at most that many choices and sends the number of matching
+choices in `X-Total-Count` ([Limited lookup](./python-mixins#limited-lookup-and-x-total-count)).
+`lookupPage(params?)` calls `lookup(params, options)` and resolves to the items with that number, on both
+transports. An override of `lookup()` applies to it and passes `options` on, otherwise `total` is `null`:
+
+```ts
+const page = await tagsApi.lookupPage({ q: 'ur' });
+// { items: [...50 tags], total: 100, totalCapped: true }   for X-Total-Count: 100+
+// { items: [...3 tags], total: 3, totalCapped: false }      for X-Total-Count: 3
+// { items: [...], total: null, totalCapped: false }         without the header
+```
+
+A page on another origin reads `X-Total-Count` only when the server lists it in `Access-Control-Expose-Headers`;
+otherwise `total` is `null`. `RequestOptions.onResponseHeaders` gives the response headers of any call, e.g. of a
+custom endpoint.
+
 ## Select choices: lookupChoices
 
 `lookupChoices` turns a lookup into the `fetchChoices` of a `@dynamicforms/vuetify-inputs` `df-select`.
@@ -84,6 +102,17 @@ const fetchActivityTagChoices = lookupChoices(
 
 ```vue
 <df-select :control="form.fields.tags" label="Tags" :fetch-choices="fetchTagChoices" multiple />
+```
+
+`lookupChoicesWithTotal` takes the same three forms and passes on the number of matches of a limited lookup: a
+search through a viewset calls its `lookupPage()`, and when the BE reports more matches than it answered, the
+search resolves to `{ choices, total, totalCapped }`, from which `df-select` shows that more choices match;
+otherwise, and for ids, it resolves to the choices. Its lookup call of the third form returns either the items or a
+`LookupPage`, e.g. `(params) => tagsApi.lookupPage({ ...params, activity: 12 })`. The `df-select` must be of a
+`@dynamicforms/vuetify-inputs` version whose `fetchChoices` accepts that page.
+
+```ts
+const fetchTagChoices = lookupChoicesWithTotal(tagsApi, (tag) => ({ id: tag.id, text: tag.name }));
 ```
 
 The one-argument form takes only a viewset whose lookup answers `LookupItem`; for any other item type

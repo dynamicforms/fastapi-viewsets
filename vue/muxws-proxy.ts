@@ -186,7 +186,7 @@ export class MuxwsProxyImpl<K extends KeyType, T, PK extends keyof T> extends Vi
       const run = (peer: MuxwsPeerLike): Promise<R> =>
         runCall(
           () => {
-            const attempt = this.attempt<R>(peer, options.body, sent ?? headers);
+            const attempt = this.attempt<R>(peer, options.body, sent ?? headers, options.onResponseHeaders);
             sent ??= attempt.headers ? { ...attempt.headers } : undefined;
             return attempt;
           },
@@ -208,12 +208,13 @@ export class MuxwsProxyImpl<K extends KeyType, T, PK extends keyof T> extends Vi
     peer: MuxwsPeerLike,
     body: unknown,
     headers: Record<string, unknown>,
+    onResponseHeaders?: (headers: Record<string, string>) => void,
   ): CallAttempt<R> & { readonly headers?: Record<string, unknown> } {
     // A unary call: the opening frame is the whole request.
     const stream = peer.open(body, { headers, end: true });
     return {
       headers: stream.headers,
-      result: this.answer<R>(stream),
+      result: this.answer<R>(stream, onResponseHeaders),
       abandon: () => {
         try {
           void stream.cancel?.('repeated').catch(() => {});
@@ -224,7 +225,10 @@ export class MuxwsProxyImpl<K extends KeyType, T, PK extends keyof T> extends Vi
     };
   }
 
-  private async answer<R>(stream: MuxwsStreamLike): Promise<R> {
+  private async answer<R>(
+    stream: MuxwsStreamLike,
+    onResponseHeaders?: (headers: Record<string, string>) => void,
+  ): Promise<R> {
     // `result()` starts first so `timeoutMs` also bounds the wait for the reply headers (the status).
     const result = stream.result(this.timeoutMs === undefined ? undefined : { timeoutMs: this.timeoutMs });
     await Promise.race([stream.replyHeadersArrived, result]);
@@ -232,8 +236,14 @@ export class MuxwsProxyImpl<K extends KeyType, T, PK extends keyof T> extends Vi
 
     const body = await result;
     if (status >= 400) throw new ViewSetRequestError(status, body, readHeaders(stream.replyHeaders));
+    onResponseHeaders?.(lowerCaseKeys(readHeaders(stream.replyHeaders)));
     return body as R;
   }
+}
+
+/** `headers` with lower-case names. */
+function lowerCaseKeys(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
 }
 
 /** Throws for a `RequestOptions` member only the REST transport supports. */
