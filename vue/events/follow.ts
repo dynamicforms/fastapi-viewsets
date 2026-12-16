@@ -29,7 +29,7 @@ export interface FollowRecordsOptions<T, K extends KeyType = KeyType> {
    * through the same filter, so a record the filter leaves out is removed instead of added.
    */
   fetch?: true | FetchRows<T, K>;
-  /** Called with `true` when a read starts and `false` when the latest read settles. */
+  /** Called with `true` when a read starts and `false` when the latest read settles or `close()` drops it. */
   onLoading?: (loading: boolean) => void;
 }
 
@@ -45,7 +45,10 @@ export interface FollowedRecords<T, K extends KeyType = KeyType> {
   reload(): Promise<void>;
   /** Resolves once the first read has started and the latest read has settled, reads started meanwhile included. */
   settled(): Promise<void>;
-  /** Unsubscribes; every later answer, change and call is ignored and `settled()` resolves. */
+  /**
+   * Unsubscribes; every later answer, change and call is ignored and `settled()` resolves. A read in flight is
+   * reported with `onLoading(false)`.
+   */
   close(): void;
 }
 
@@ -65,7 +68,7 @@ export interface FollowPageOptions<P> {
   paused?: boolean;
   /** Milliseconds a re-read waits after the last change or `refresh()` before it starts. Default `0`. */
   debounceMs?: number;
-  /** Called with `true` when a read starts and `false` when no read is in flight any more. */
+  /** Called with `true` when a read starts and `false` when no read is in flight any more or `close()` drops it. */
   onLoading?: (loading: boolean) => void;
 }
 
@@ -84,7 +87,10 @@ export interface FollowedPage {
   readonly paused: boolean;
   /** Resolves once no read is in flight or waiting: the first read, re-reads and a pending debounce. */
   settled(): Promise<void>;
-  /** Unsubscribes and drops a pending re-read; every later answer, change and call is ignored. */
+  /**
+   * Unsubscribes and drops a pending re-read; every later answer, change and call is ignored. A read in flight is
+   * reported with `onLoading(false)`.
+   */
   close(): void;
 }
 
@@ -237,6 +243,7 @@ export function followRecords<T, K extends KeyType = KeyType>(
       if (closed) return;
       closed = true;
       subscription.unsubscribe();
+      setLoading(false);
       idle.check();
     },
   };
@@ -383,6 +390,7 @@ export function followPage<P, T = unknown, K extends KeyType = KeyType>(
       closed = true;
       clearTimer();
       subscription.unsubscribe();
+      setLoading(false);
       idle.check();
     },
   };

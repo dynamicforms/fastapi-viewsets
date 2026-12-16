@@ -135,8 +135,9 @@ describe.each(TIMINGS)('followRecords, the read answered: %s', (timing: Timing) 
   function follow(fake: ReturnType<typeof fakeApi>, extra: { fetch?: (pks: number[]) => Promise<Item[]> } = {}) {
     const onRecords = vi.fn();
     const onError = vi.fn();
-    const followed = followRecords(fake.api, { onRecords, onError, ...extra });
-    return { followed, onRecords, onError };
+    const onLoading = vi.fn();
+    const followed = followRecords(fake.api, { onRecords, onError, onLoading, ...extra });
+    return { followed, onRecords, onError, onLoading };
   }
 
   it('reads once the subscription is answered, also after reload(), and passes the records or the error', async () => {
@@ -317,9 +318,9 @@ describe.each(TIMINGS)('followRecords, the read answered: %s', (timing: Timing) 
     expect(followed.records).toEqual([TWO]);
   });
 
-  it('ignores every answer and change after close(), and settled() resolves', async () => {
+  it('ignores every answer and change after close(), ends loading, and settled() resolves', async () => {
     const fake = fakeApi(() => answer(timing, [ONE]));
-    const { followed, onRecords, onError } = follow(fake);
+    const { followed, onRecords, onError, onLoading } = follow(fake);
     fake.ready.resolve();
     await microtasks();
     if (timing === 'immediate' || timing === 'rejection') {
@@ -336,6 +337,7 @@ describe.each(TIMINGS)('followRecords, the read answered: %s', (timing: Timing) 
     await settle();
     expect(onRecords).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
+    expect(onLoading).toHaveBeenLastCalledWith(false);
     expect(fake.unsubscribe).toHaveBeenCalledTimes(1);
   });
 });
@@ -586,10 +588,10 @@ describe.each(TIMINGS)('followPage, the read answered: %s', (timing: Timing) => 
     if (!failing) expect(onPage).toHaveBeenLastCalledWith('page 2');
   });
 
-  it('ignores every answer, change and pending re-read after close(), and settled() resolves', async () => {
+  it('ignores every answer, change and pending re-read after close(), ends loading; settled() resolves', async () => {
     const fake = fakeApi();
     const read = counted();
-    const { followed, onPage, onError } = follow(fake, read, { debounceMs: DEBOUNCE_MS });
+    const { followed, onPage, onError, onLoading } = follow(fake, read, { debounceMs: DEBOUNCE_MS });
     fake.ready.resolve();
     await microtasks();
     if (timing === 'immediate' || timing === 'rejection') {
@@ -606,6 +608,7 @@ describe.each(TIMINGS)('followPage, the read answered: %s', (timing: Timing) => 
     await settle();
     expect(onPage).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
+    expect(onLoading).toHaveBeenLastCalledWith(false);
     expect(read).toHaveBeenCalledTimes(timing === 'immediate' || timing === 'rejection' ? 2 : 1);
     expect(fake.unsubscribe).toHaveBeenCalledTimes(1);
   });
