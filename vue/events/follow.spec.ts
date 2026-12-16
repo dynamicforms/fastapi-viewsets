@@ -509,6 +509,57 @@ describe.each(TIMINGS)('followPage, the read answered: %s', (timing: Timing) => 
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('holds the re-read of a change that arrived during a read pause() came after, until a reload()', async () => {
+    const fake = fakeApi();
+    let n = 0;
+    const read = vi.fn(() => {
+      n += 1;
+      return n === 1
+        ? new Promise<string>((r) => setTimeout(() => r('page 1'), DELAYED_MS * 2))
+        : answer(timing, `page ${n}`);
+    });
+    const { followed, onPage, onLoading } = follow(fake, read);
+    fake.ready.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    fake.emit(created(TWO));
+    await vi.advanceTimersByTimeAsync(0);
+    followed.pause();
+    await settle();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(onPage).toHaveBeenCalledWith('page 1');
+    expect(onLoading).toHaveBeenLastCalledWith(false);
+
+    const reloaded = followed.reload();
+    await settle();
+    await reloaded;
+    followed.resume();
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps onLoading true while a read onPage or onError starts with reload() is in flight', async () => {
+    const fake = fakeApi();
+    let inFlight = 0;
+    const read = vi.fn(() => {
+      inFlight += 1;
+      return answer(timing, 'page').finally(() => {
+        inFlight -= 1;
+      });
+    });
+    const { followed, onPage, onError, onLoading } = follow(fake, read);
+    const again = (): void => void followed.reload();
+    onPage.mockImplementationOnce(again);
+    onError.mockImplementationOnce(again);
+    const loadingWhileReading: boolean[] = [];
+    onLoading.mockImplementation((loading: boolean) => loadingWhileReading.push(!loading && inFlight > 0));
+    fake.ready.resolve();
+    await settle();
+    await followed.settled();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(onLoading.mock.calls).toEqual([[true], [false]]);
+    expect(loadingWhileReading).toEqual([false, false]);
+  });
+
   it('debounces refresh() and changes, and refresh() drops an earlier read', async () => {
     const fake = fakeApi();
     const read = counted();

@@ -476,8 +476,8 @@ interface FollowedPage {
 | --- | --- |
 | `reload()` | Reads now and drops a pending debounce. Resolves once that read has settled; never rejects. |
 | `refresh()` | Reads `debounceMs` after its last call, e.g. after a change of the filter. |
-| `pause()` | Holds the re-reads of changes and resyncs. `reload()` and `refresh()` still read. |
-| `resume()` | Re-reads once when a change or resync arrived while paused. |
+| `pause()` | Holds the re-reads of changes and resyncs, also of one that arrived during the read in flight. `reload()` and `refresh()` still read. |
+| `resume()` | Re-reads once when a change or resync arrived while paused, unless a read started after it. |
 | `paused` | Whether the re-reads of changes are held. |
 | `settled()` | Resolves once no read is in flight and no debounce is pending, or on `close()`. |
 | `close()` | Unsubscribes and drops a pending debounce. |

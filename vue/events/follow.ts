@@ -79,7 +79,7 @@ export interface FollowedPage {
   refresh(): void;
   /** Holds the re-reads changes start until `resume()`; `reload()` and `refresh()` still read. */
   pause(): void;
-  /** Re-reads the page once when a change arrived while paused. */
+  /** Re-reads the page once when a change arrived while paused, unless a read started after it. */
   resume(): void;
   readonly paused: boolean;
   /** Resolves once no read is in flight or waiting: the first read, re-reads and a pending debounce. */
@@ -280,6 +280,7 @@ export function followPage<P, T = unknown, K extends KeyType = KeyType>(
     started = true;
     const mine = ++generation;
     dirty = false;
+    stale = false;
     reading = true;
     setLoading(true);
     const settle = (ok: boolean, value: unknown): void => {
@@ -287,8 +288,14 @@ export function followPage<P, T = unknown, K extends KeyType = KeyType>(
       reading = false;
       if (ok) safely(() => options.onPage(value as P));
       else safely(() => options.onError(value));
-      if (dirty && !closed) void start(true);
-      else setLoading(false);
+      // A handler that called `reload()` or `close()` has set the state already.
+      if (closed || mine !== generation) return;
+      if (dirty && !paused) void start(true);
+      else {
+        if (dirty) stale = true;
+        dirty = false;
+        setLoading(false);
+      }
       idle.check();
     };
     return call(options.read, background).then(
