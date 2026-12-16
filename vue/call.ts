@@ -149,6 +149,11 @@ export function inBackground<R>(fn: () => R): R {
   }
 }
 
+/** Whether a call issued now is reported as background by `inBackground`. */
+export function insideInBackground(): boolean {
+  return backgroundDepth > 0;
+}
+
 function withKey<R>(promise: Promise<R>, key: string): ViewSetCall<R> {
   Object.defineProperty(promise, 'key', { value: key, enumerable: true });
   return promise as ViewSetCall<R>;

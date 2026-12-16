@@ -3,7 +3,7 @@
 import axios, { AxiosError, AxiosHeaders, CanceledError, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type CallEvent, onCallActivity } from './call';
+import { type CallEvent, inBackground, onCallActivity } from './call';
 import { errorBodyOf } from './errors';
 import type { FileDownload } from './file-download';
 import {
@@ -1079,6 +1079,21 @@ describe('defaultSort()', () => {
     const api = makeApi();
     await expect(api.defaultSort()).resolves.toEqual([{ columnName: 'title', direction: 'asc' }]);
     expect(http.get.mock.calls.filter(([url]) => url === '/items/schema')).toHaveLength(2);
+  });
+
+  it('sends the repeated /schema request in the background when called inside inBackground', async () => {
+    http.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ data: schemaWithSort('title:asc') });
+    const events: CallEvent[] = [];
+    const stop = onCallActivity((event) => events.push(event));
+    try {
+      const api = makeApi([]);
+      await expect(inBackground(() => api.defaultSort())).resolves.toEqual([{ columnName: 'title', direction: 'asc' }]);
+      const starts = events.filter((event) => event.type === 'start');
+      expect(starts).toHaveLength(2);
+      expect(starts.map((event) => event.type === 'start' && event.background)).toEqual([true, true]);
+    } finally {
+      stop();
+    }
   });
 
   it('shares one /schema request with the schema check and with later calls', async () => {
