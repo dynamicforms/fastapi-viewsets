@@ -52,10 +52,6 @@ function deferred(): Deferred {
   return { promise, resolve, reject };
 }
 
-/**
- * A ViewSet whose `watch()` is the real one on a fake event client: `emit` delivers a `records_changed` event,
- * `resync` a resync, and `ready` settles the subscription.
- */
 /** An event client whose one subscription is answered at once; `handlers` are the subscription's. */
 function answeredClient() {
   const subscribed: EventHandlers<unknown>[] = [];
@@ -70,6 +66,10 @@ function answeredClient() {
   return { client, subscribed };
 }
 
+/**
+ * A ViewSet whose `watch()` is the real one on a fake event client: `emit` delivers a `records_changed` event,
+ * `resync` a resync, and `ready` settles the subscription.
+ */
 function fakeApi(
   list: (emit: (change: RecordsChanged<Item, number>) => void) => Promise<Item[]> = () => Promise.resolve([]),
 ) {
