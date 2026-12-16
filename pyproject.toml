@@ -27,7 +27,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "fastapi>=0.100",
+    "fastapi>=0.108",
     "pydantic>=2.11",
     "typing_extensions>=4.10",
 ]

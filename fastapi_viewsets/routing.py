@@ -6,6 +6,7 @@ Both transports go through the same application router, middleware and exception
 import asyncio
 import copy
 import dataclasses
+import inspect
 import threading
 
 from collections.abc import Awaitable, Callable
@@ -16,14 +17,20 @@ from typing import Any, get_origin
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, create_model, Field
-from starlette._exception_handler import wrap_app_handling_exceptions
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect, Request
 from starlette.routing import Match
 from starlette.types import Message, Receive, Scope, Send
 
 from .endpoint_docs import merge_openapi_extra, viewset_tags
-from .error_responses import answers_unhandled_itself, error_response, translate_error, uniform_exception_handlers
+from .error_responses import (
+    answers_unhandled_itself,
+    error_response,
+    EXCEPTION_HANDLERS_SCOPE_KEY,
+    translate_error,
+    uniform_exception_handlers,
+)
 
 try:
     from fastapi.routing import _effective_route_context_var
@@ -220,12 +227,24 @@ class TransportRoute(BodyDocsRoute):
 async def _answer_with_handlers(
     error: HTTPException, cause: BaseException, scope: Scope, receive: Receive, send: Send
 ) -> None:
-    """Answers `error`, raised from `cause`, with the exception handlers in effect for the request."""
-
-    async def raising(_scope: Scope, _receive: Receive, _send: Send) -> None:
-        raise error from cause
-
-    await wrap_app_handling_exceptions(raising, Request(scope, receive))(scope, receive, send)
+    """
+    Answers `error`, raised from `cause`, with the request's handler for its status, else for the nearest class in its
+    MRO; without one, `error` is raised.
+    """
+    error.__cause__ = cause
+    exception_handlers, status_handlers = scope.get(EXCEPTION_HANDLERS_SCOPE_KEY) or ({}, {})
+    handler = status_handlers.get(error.status_code) or next(
+        (exception_handlers[cls] for cls in type(error).__mro__ if cls in exception_handlers), None
+    )
+    if handler is None:
+        raise error
+    request = Request(scope, receive)
+    if inspect.iscoroutinefunction(handler) or inspect.iscoroutinefunction(type(handler).__call__):
+        response = await handler(request, error)
+    else:
+        response = await run_in_threadpool(handler, request, error)
+    if response is not None:
+        await response(scope, receive, send)
 
 
 @cache

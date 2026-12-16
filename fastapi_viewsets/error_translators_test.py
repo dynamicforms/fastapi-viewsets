@@ -192,16 +192,20 @@ def test_a_domain_error_without_a_translation_is_still_unhandled():
 
 @pytest.mark.usefixtures("translators")
 @pytest.mark.parametrize("fail", ["action", "dependency"])
-def test_the_handler_the_application_registered_receives_the_translation_raised_from_the_original(fail):
+@pytest.mark.parametrize(("key", "is_async"), [(NotFoundError, True), (NotFoundError, False), (404, True)])
+def test_the_handler_the_application_registered_receives_the_translation_raised_from_the_original(fail, key, is_async):
     app = FastAPI()
     app.include_router(item_router(PriceListMissingError(7)))
     received = []
 
-    @app.exception_handler(NotFoundError)
-    async def not_found(_request, error):
+    def not_found(_request, error):
         received.append(error)
         return JSONResponse({"own": error.code}, status_code=error.status_code)
 
+    async def not_found_async(request, error):
+        return not_found(request, error)
+
+    app.add_exception_handler(key, not_found_async if is_async else not_found)
     response = TestClient(app).get("/items/fail", params={"fail": fail})
     assert (response.status_code, response.json()) == (404, {"own": "fastapi-viewsets.not_found"})
     assert isinstance(received[0].__cause__, PriceListMissingError)
