@@ -139,14 +139,16 @@ describe.each(TIMINGS)('followRecords, the read answered: %s', (timing: Timing) 
     return { followed, onRecords, onError };
   }
 
-  it('reads once the subscription is answered, and passes the records or the error', async () => {
+  it('reads once the subscription is answered, also after reload(), and passes the records or the error', async () => {
     const fake = fakeApi(() => answer(timing, [ONE, TWO]));
     const { followed, onRecords, onError } = follow(fake);
+    const early = followed.reload();
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.api.list).not.toHaveBeenCalled();
 
     fake.ready.resolve();
     await settle();
+    await early;
     await followed.settled();
     expect(fake.api.list).toHaveBeenCalledTimes(1);
     if (failing) {
@@ -418,14 +420,17 @@ describe.each(TIMINGS)('followPage, the read answered: %s', (timing: Timing) => 
     });
   }
 
-  it('reads once the subscription is answered, and passes the page or the error', async () => {
+  it('reads once the subscription is answered, also after reload() and refresh(), and passes the page', async () => {
     const fake = fakeApi();
     const read = counted();
     const { followed, onPage, onError, onLoading } = follow(fake, read);
+    const early = followed.reload();
+    followed.refresh();
     await vi.advanceTimersByTimeAsync(0);
     expect(read).not.toHaveBeenCalled();
     fake.ready.resolve();
     await settle();
+    await early;
     await followed.settled();
     expect(read).toHaveBeenCalledTimes(1);
     if (failing) {

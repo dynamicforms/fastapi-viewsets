@@ -412,7 +412,8 @@ interface FollowPageSource<T, K extends KeyType = KeyType> {
 
 Every ViewSet is a `FollowPageSource`, and one with a list action a `FollowRecordsSource`. Neither function imports
 Vue: the handlers set the application's state. Both subscribe at once through `api.watch()` and start the first read
-once the subscription's `ready` settles, resolved or rejected. Every read is the latest one or is dropped: its answer
+once the subscription's `ready` settles, resolved or rejected; `reload()` and `refresh()` called before that start no
+read of their own, and `reload()` resolves once the first read has settled. Every read is the latest one or is dropped: its answer
 or error is ignored once a later read has started. After `close()` no handler is called. A handler that throws is
 rethrown in a microtask.
 

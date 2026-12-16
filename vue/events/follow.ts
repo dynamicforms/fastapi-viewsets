@@ -145,6 +145,10 @@ export function followRecords<T, K extends KeyType = KeyType>(
   let loading = false;
   /** The changes that arrived during the latest read, applied to its answer. */
   let held: RecordsChanged<T, K>[] = [];
+  /** The subscription's `ready` has settled. */
+  let subscribed = false;
+  /** Settles with the first read; a read asked for before `subscribed` returns it. */
+  let firstRead: Promise<void> = Promise.resolve();
   const idle = new Idle(() => !closed && (!started || reading));
 
   const setLoading = (value: boolean): void => {
@@ -165,6 +169,7 @@ export function followRecords<T, K extends KeyType = KeyType>(
 
   const reload = (background = false): Promise<void> => {
     if (closed) return Promise.resolve();
+    if (!subscribed) return firstRead;
     started = true;
     const mine = ++generation;
     held = [];
@@ -215,10 +220,11 @@ export function followRecords<T, K extends KeyType = KeyType>(
       if (!closed) fail(error);
     },
   });
-  const first = (): void => {
-    if (!closed && !started) void reload();
+  const first = (): Promise<void> => {
+    subscribed = true;
+    return reload();
   };
-  subscription.ready.then(first, first);
+  firstRead = subscription.ready.then(first, first);
 
   return {
     get records() {
@@ -261,6 +267,10 @@ export function followPage<P, T = unknown, K extends KeyType = KeyType>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** What the pending timer does: drop earlier reads, or re-read for a change. */
   let timed: 'reload' | 'change' | null = null;
+  /** The subscription's `ready` has settled. */
+  let subscribed = false;
+  /** Settles with the first read; a read asked for before `subscribed` returns it. */
+  let firstRead: Promise<void> = Promise.resolve();
   const idle = new Idle(() => !closed && (!started || reading || timer !== undefined));
 
   const setLoading = (value: boolean): void => {
@@ -277,6 +287,7 @@ export function followPage<P, T = unknown, K extends KeyType = KeyType>(
 
   const start = (background: boolean): Promise<void> => {
     if (closed) return Promise.resolve();
+    if (!subscribed) return firstRead;
     started = true;
     const mine = ++generation;
     dirty = false;
@@ -341,10 +352,11 @@ export function followPage<P, T = unknown, K extends KeyType = KeyType>(
       if (!closed) safely(() => options.onError(error));
     },
   });
-  const first = (): void => {
-    if (!closed && !started) void start(false);
+  const first = (): Promise<void> => {
+    subscribed = true;
+    return start(false);
   };
-  subscription.ready.then(first, first);
+  firstRead = subscription.ready.then(first, first);
 
   return {
     reload() {
