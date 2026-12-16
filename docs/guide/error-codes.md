@@ -502,49 +502,54 @@ toFieldErrors(body);
 // }
 ```
 
-A name is a path through the members of a vue-forms form: a `Group` member by its name, a `List`
-row by its index. vue-forms' [`elementAt()`](:vue-forms:/api/container.html#elementat-root-path-fieldbase-undefined)
-returns the element at a name, the form itself for `''`, and `undefined` for a name the form does not hold; the errors
-of such a name belong to the form itself. A `SubmitAction` sends the form through a ViewSet and, where the server
-refuses it, writes the server's errors to the form before it throws. The example needs `@dynamicforms/vue-forms`
-3.0.0-alpha.4 or later:
+The codes are:
+
+- the [field error codes](#field-error-codes), with their params;
+- `pydantic.<type>`, with pydantic's `ctx` as params;
+- `django.<code>`, with Django's params (JSON values only);
+- the application's namespaced codes, with the custom error's `ctx` or Django's params.
+
+The `params` of `pydantic.custom_error` are `{type, ctx}`; `type` is the application's custom type. A translation of
+`pydantic.custom_error` can select its text by `params.type`.
+
+### Errors on a form
+
+`applyErrorBody(root, error)` from `@dynamicforms/fastapi-viewsets/vue-forms` writes the errors of a failed call to a
+`@dynamicforms/vue-forms` form (3.0.0-alpha.4 or later; an optional peer dependency, imported only by this entry).
+`error` is what the call threw, read with `errorBodyOf`, or an `ApiErrorBody`. Every error is written as a
+`ValidationError` of origin `'server'` with the entry's `code`, `params` and `detail`:
+
+1. The errors of origin `'server'` are removed from `root` and every element below it. Errors of other origins stay.
+2. Each key of `field_errors` is a path through the form: a `Group` member by its name, a `List` row by its index
+   (`items.1.title`), `root` for `''`. The key's errors go to that element, after the errors it holds.
+3. A key that continues below an element that is neither a `Group` nor a `List` names that element: `tags.0`, an
+   item of the array a field `tags` holds, goes to `tags`.
+4. The errors of a key that continues below a `Group` or a `List` to a member or row it does not hold go to `root`.
+5. A body without field errors goes to `root` as one error, `toErrorDescription(body)`.
+
+All writes are one vue-forms transaction. The function returns the errors it wrote to `root`, in order, for an
+application that shows them outside the form's fields.
+
+The [row keys](#field-names) of a bulk action resolve against a form of the rows: a `List` by index for
+`bulk_create`, a `Group` keyed by primary key for `bulk_update` and `bulk_partial_update`.
+
+A `SubmitAction` sends the form through a ViewSet and, where the server refuses it, writes the server's errors to the
+form before it throws:
 
 ```ts
-import {
-  type ErrorDescription,
-  errorBodyOf,
-  toErrorDescription,
-  toFieldErrors,
-} from '@dynamicforms/fastapi-viewsets';
-import {
-  Action,
-  elementAt,
-  type FieldBase,
-  Group,
-  SubmitAction,
-  ValidationError,
-} from '@dynamicforms/vue-forms';
-
-function addErrors(element: FieldBase, errors: ErrorDescription[]) {
-  element.errors = [
-    ...element.errors,
-    ...errors.map((e) => new ValidationError(e.code, e.params, e.detail, e.origin)),
-  ];
-}
+import { applyErrorBody } from '@dynamicforms/fastapi-viewsets/vue-forms';
+import { Action, Field, Group, SubmitAction } from '@dynamicforms/vue-forms';
 
 const save = new Action({
   value: { label: 'Save', defaultConfirm: true },
   actions: [
     new SubmitAction(
-      (action) => action.parent?.parent,
+      (action) => action.parent,
       async (value, target) => {
         try {
           return await itemsApi.update(value.id, value);
         } catch (error) {
-          const body = errorBodyOf(error);
-          const fields = Object.entries(toFieldErrors(body));
-          for (const [name, errors] of fields) addErrors(elementAt(target, name) ?? target, errors);
-          if (fields.length === 0) addErrors(target, [toErrorDescription(body)]);
+          applyErrorBody(target, error);
           throw error;
         }
       },
@@ -552,7 +557,7 @@ const save = new Action({
   ],
 });
 
-const form = new Group({ /* the item's fields */ actions: new Group({ save }) });
+const form = new Group({ id: new Field({ value: 0 }), name: new Field({ value: '' }), save });
 ```
 
 `execute()` of the action, and `form.confirm()`, resolve with a `SubmitFailedException` whose
@@ -563,17 +568,9 @@ invalid, so the form is not sent again until the user has changed a value the se
 Whether an error of origin `'server'` counts toward `valid` and when it is removed is set by
 vue-forms' [`ErrorPolicy`](:vue-forms:/api/validators.html#errorpolicy). By default it counts, and
 an element drops it when the element, or a member below it, is marked touched while the element
-holds a value other than the one it held when the error was written.
-
-The codes are:
-
-- the [field error codes](#field-error-codes), with their params;
-- `pydantic.<type>`, with pydantic's `ctx` as params;
-- `django.<code>`, with Django's params (JSON values only);
-- the application's namespaced codes, with the custom error's `ctx` or Django's params.
-
-The `params` of `pydantic.custom_error` are `{type, ctx}`; `type` is the application's custom type. A translation of
-`pydantic.custom_error` can select its text by `params.type`.
+holds a value other than the one it held when the error was written. An error `applyErrorBody` writes to `root` for a
+call without a response (`fastapi-viewsets.no_response`) also counts, so a form under the default rule is not sent
+again until a value changes; an `ErrorPolicy` with `validEffect: false` for `'server'` leaves it sendable.
 
 ### Codes
 

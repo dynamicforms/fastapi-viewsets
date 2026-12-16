@@ -15,6 +15,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/fastapi-viewsets.js"
     },
+    "./vue-forms": {
+      "types": "./dist/vue-forms.d.ts",
+      "default": "./dist/vue-forms.js"
+    },
     "./package.json": "./package.json"
   },
   "workspaces": [
@@ -46,11 +50,13 @@
   },
   "issues": "https://github.com/dynamicforms/fastapi-viewsets/issues",
   "peerDependencies": {
+    "@dynamicforms/vue-forms": "^3.0.0-alpha.4",
     "axios": "^1.13.6",
     "muxws": "^0.4.3"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
+    "@dynamicforms/vue-forms": "^3.0.0-alpha.7",
     "@microsoft/api-extractor": "^7.60.2",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6",
@@ -68,6 +74,9 @@
     "vue-tsc": "^3"
   },
   "peerDependenciesMeta": {
+    "@dynamicforms/vue-forms": {
+      "optional": true
+    },
     "muxws": {
       "optional": true
     }

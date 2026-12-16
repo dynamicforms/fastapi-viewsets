@@ -31,6 +31,9 @@ npm install @dynamicforms/fastapi-viewsets
 
 Requirements: Vue 3.4+, axios.
 
+`@dynamicforms/fastapi-viewsets/vue-forms` ([Errors on a form](./error-codes#errors-on-a-form)) needs
+`@dynamicforms/vue-forms` 3.x (`npm install @dynamicforms/vue-forms@next`).
+
 ---
 
 ## Demo

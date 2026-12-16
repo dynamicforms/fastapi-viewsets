@@ -341,6 +341,24 @@ function toFieldErrors(body: ApiErrorBody): Record<string, ErrorDescription[]>;
 The result of each conversion is described in [Error codes → Frontend](../guide/error-codes#frontend). The codes and
 their params are listed in [Field error codes](../guide/error-codes#field-error-codes).
 
+### `@dynamicforms/fastapi-viewsets/vue-forms`
+
+The entry imports `@dynamicforms/vue-forms` (3.0.0-alpha.4 or later), an optional peer dependency; the package's main
+entry does not.
+
+```ts
+import type { FieldBase } from '@dynamicforms/vue-forms';
+
+/**
+ * Removes the errors of origin 'server' from `root` and every element below it, then writes `error`'s field errors
+ * to the elements their keys name and the rest to `root`. Returns the errors written to `root`.
+ */
+function applyErrorBody(root: FieldBase, error: unknown): ErrorDescription[];
+```
+
+`error` is what a failed call threw, or an `ApiErrorBody`. Where each error goes is described in
+[Error codes → Errors on a form](../guide/error-codes#errors-on-a-form).
+
 ## Individual operation mixins
 
 ### CreateMixin `<T, PK extends keyof T>`
