@@ -38,7 +38,8 @@ over [muxws](./muxws) alike:
 | `detail_params` | the values `detail` was built from; `{}` without any |
 | `field_errors` | the failures of a request that failed validation, by field name (see [Field errors](#field-errors)); `{}` for every other error |
 
-The body is built from the exception the request raised:
+The body is built from the exception the request raised, after the [error translators](#error-translators) had their
+turn:
 
 | Exception | Status | `detail_code` | `detail_params` |
 | --- | --- | --- | --- |
@@ -65,6 +66,8 @@ with the body, without any registration by the application:
 
 - the package's handler of `HTTPException` and of `RequestValidationError` replaces FastAPI's default handlers for
   the request, and also handles Django's and adorm's `ValidationError` when they are installed;
+- an exception an [error translator](#error-translators) translates is answered as its translation, by the handler
+  of `HTTPException` or of its class;
 - an exception without a handler is answered with 500 `fastapi-viewsets.unhandled_error` and re-raised.
 
 A handler the application registered itself takes precedence, as Starlette's lookup gives it: a handler for a class
@@ -96,8 +99,10 @@ installed, as `fastapi-viewsets.http_error` with `detail` Starlette's text and t
 | a method the route of the path does not serve | 405 | `{"detail": "Method Not Allowed", "detail_code": "fastapi-viewsets.http_error", "detail_params": {"status": 405}, "field_errors": {}}`, with `Allow` |
 
 A viewset's `NotFoundError` (`fastapi-viewsets.not_found`, an item with no such `pk`) is an error of the viewset's
-route and carries its own code either way. A handler the application registers after `install_error_handlers`
-replaces the installed one for its class.
+route and carries its own code either way. On these routes an exception an [error translator](#error-translators)
+translates is answered with its translation by the handler of `Exception`, which Starlette's `ServerErrorMiddleware`
+runs: the original exception is re-raised after the response, so the server logs it. A handler the application
+registers after `install_error_handlers` replaces the installed one for its class.
 
 ### Namespaces
 
@@ -205,7 +210,7 @@ The errors that end a call to a `celery_viewset` action without its result, by `
 | `fastapi-viewsets.action_interrupted` | `time_limit` | exceeded its soft or hard time limit (504) |
 | | `terminated` | was terminated (503) |
 | | `lost` | lost the worker process executing it (503) |
-| `fastapi-viewsets.action_failed` | `error` | raised an error that is not an `HTTPException`, a `RequestValidationError` or Django's or adorm's `ValidationError`; `detail` names the task only, the error is logged in the worker |
+| `fastapi-viewsets.action_failed` | `error` | raised an error that is not an `HTTPException`, a `RequestValidationError` or Django's or adorm's `ValidationError` and that no [error translator](#error-translators) translates; `detail` names the task only, the error is logged in the worker |
 | | `result` | returned a result that cannot be serialized (e.g. a `StreamingResponse`), or that the caller cannot deserialize |
 | | `executor` | did not complete because the worker failed around it, or `Middleware.executor_started()` raised |
 
@@ -259,7 +264,64 @@ when it was raised:
 | a `DfViewSetError` | `status_code`, `detail`, `headers`, `class`, `code`, `params` | the class `class` names where `fastapi_viewsets.exceptions` defines it, else `DfViewSetError` |
 | another `HTTPException` | `status_code`, `detail`, `headers` | `HTTPException` |
 | `RequestValidationError`, or Django's or adorm's `ValidationError` converted to a `RequestValidationError` of its field errors | `status_code` 422, pydantic's errors as `detail`, `headers` null, `class` `"RequestValidationError"` | `RequestValidationError` |
+| an exception an [error translator](#error-translators) translates | the fields of its translation | as for its translation |
 | any other exception (an idempotency record; a `celery_viewset` worker answers it as `ActionFailedError`) | the fields of `UnhandledError` | `UnhandledError` |
+
+### Error translators
+
+An application whose code raises exceptions of its own domain, which are not `DfViewSetError`s, maps them to
+`DfViewSetError`s in one place with `settings.viewsets_error_translators`, instead of a `try`/`except` in every action:
+
+```python
+from fastapi_viewsets.conf import settings
+from fastapi_viewsets.exceptions import DfViewSetError, NotFoundError
+
+
+class PriceListInUseError(DfViewSetError):
+    def __init__(self, pk: int):
+        super().__init__(409, f"Price list {pk} is in use", "app.price_list_in_use", {"pk": pk})
+
+
+def translate_domain_errors(error: Exception) -> DfViewSetError | None:
+    if isinstance(error, domain.PriceListNotFound):
+        return NotFoundError(error.pk)
+    if isinstance(error, domain.PriceListInUse):
+        return PriceListInUseError(error.pk)
+    return None
+
+
+settings.viewsets_error_translators = [translate_domain_errors]
+```
+
+A translator is `Callable[[Exception], DfViewSetError | None]` (`fastapi_viewsets.conf.ErrorTranslator`). The
+translators are asked in list order; the first that returns a `DfViewSetError` decides, `None` passes the exception
+on to the next one. A translator that raises, or returns anything else, is logged by the logger
+`fastapi_viewsets.error_responses` and the next one is asked. Without an answer the exception is answered as before
+(500 `fastapi-viewsets.unhandled_error`).
+
+Only an `Exception` the package does not answer itself is translated: not an `HTTPException` (a `DfViewSetError`
+included), a `RequestValidationError` or Django's or adorm's `ValidationError`. The translation carries the original
+exception as its `__cause__` (unless the translator set one), so a log of the translation shows both.
+
+`translate_error(error)` (`fastapi_viewsets.error_responses`) returns the translation, or `error` itself. Every place
+the package turns an exception into an `ApiErrorBody` uses it:
+
+- an exception out of an action, its command middleware (`depends()`, `__call__`, `execute()`), the context
+  processors or the route's dependencies is answered as its translation, raised from the original exception: a
+  handler the application registered for `HTTPException` or for the `DfViewSetError` subclass receives the
+  translation, a handler registered for the original exception's class receives nothing;
+- `error_body()`, `error_status()` and `error_response()` translate their argument, and `error_entry()` builds its
+  examples with `error_body()`: `error_entry(409, "...", domain.PriceListInUse(42))` documents the translated body;
+- the routes `install_error_handlers` covers answer with the translation;
+- an [idempotency](./idempotency) record stores the translation;
+- `ImplMixin.perform_bulk_destroy` answers the translation as the `ApiErrorBody` of its key;
+- a scoped topic's gate refuses with the translation (a 4xx refusal drops the subscription; see
+  [Events](./events));
+- a `celery_viewset` worker answers the translation as the action's error, as the `DfViewSetError` it is (see
+  [Custom errors](#custom-errors)), instead of `fastapi-viewsets.action_failed`.
+
+The worker translates with its own `settings.viewsets_error_translators`: a worker process sets the same translators
+as the FastAPI process. The list is read on every use.
 
 ## Frontend
 

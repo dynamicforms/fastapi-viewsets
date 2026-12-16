@@ -8,6 +8,7 @@ from typing import Any, Literal, TYPE_CHECKING, TypeVar
 from ..action_configuration import extra_middlewares_for, resolve_action_configuration
 from ..conf import settings
 from ..context import Context, get_shared_context
+from ..error_responses import translating_errors
 from ..middleware import (
     ActionExecution,
     apply_cookies,
@@ -85,7 +86,8 @@ async def lifecycle_runner(
 
     Without `response` (an executor's process) the command chain is skipped and the plain result returned.
     `context` is used when given (from a task payload), else built by the context processors; `needs_context`
-    and `forwards_request` inject `context` / `request` into the method. `current_call()` exposes the call.
+    and `forwards_request` inject `context` / `request` into the method. `current_call()` exposes the call. An
+    exception out of the call is raised as its `translate_error()`.
     """
 
     if forwards_request:
@@ -158,13 +160,16 @@ async def lifecycle_runner(
                 await req_instance.save_state()
 
     if lifecycle == "singleton":
-        return await run_with_state(singleton_instance)
+        with translating_errors():
+            return await run_with_state(singleton_instance)
     elif lifecycle == "per-request":
-        req_instance = cls()
-        await inject_context(req_instance)
-        return await execute(req_instance)
+        with translating_errors():
+            req_instance = cls()
+            await inject_context(req_instance)
+            return await execute(req_instance)
     elif lifecycle == "instance-key":
-        req_instance = cls()
-        return await run_with_state(req_instance)
+        with translating_errors():
+            req_instance = cls()
+            return await run_with_state(req_instance)
 
     raise ValueError(f"unknown lifecycle {lifecycle!r}; one of: singleton, per-request, instance-key")

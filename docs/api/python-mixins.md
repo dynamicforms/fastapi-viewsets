@@ -221,8 +221,9 @@ Combines `UpdateMixin` + `BulkOnlyUpdateMixin`.
 - `DELETE /bulk` → calls `perform_bulk_destroy(context, pk: list[K]) -> dict[K, ApiErrorBody | None]`; answers 200
   keyed by pk: `null` for a deleted record, the failure's `ApiErrorBody` otherwise
 - `ImplMixin.perform_bulk_destroy` (default): calls `perform_destroy` for each distinct key; an `HTTPException`, a
-  `RequestValidationError` or Django's `ValidationError` becomes that key's `ApiErrorBody`, any other exception
-  propagates
+  `RequestValidationError`, Django's `ValidationError` or an exception an
+  [error translator](../guide/error-codes#error-translators) translates becomes that key's `ApiErrorBody`, any other
+  exception propagates
 
 ### BulkDestroyMixin `[K, T]`
 

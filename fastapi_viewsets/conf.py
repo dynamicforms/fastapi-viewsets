@@ -11,9 +11,11 @@ if TYPE_CHECKING:
     from .events.authorizers import EventAuthorizer
     from .events.delivery import DeliveryFilter, EventListener
     from .events.store import EventStore
+    from .exceptions import DfViewSetError
     from .middleware import CommandMiddleware
 
 ContextProcessor = Callable[["Request", Any], Awaitable[dict[str, Any]]]
+ErrorTranslator = Callable[[Exception], "DfViewSetError | None"]
 
 
 class Settings:
@@ -42,6 +44,11 @@ class Settings:
         """
         Tried in order by `auth_context_processor` to resolve `context.user`; the first backend that claims
         the request decides.
+        """
+        self.viewsets_error_translators: list[ErrorTranslator] = []
+        """
+        Asked in order for the `DfViewSetError` an exception is answered with, wherever the package turns an exception
+        into an `ApiErrorBody` (`error_responses.translate_error`); the first that returns one decides.
         """
         self.default_action_configuration: dict[Any, Any] = {}
         """The configuration every action starts from."""

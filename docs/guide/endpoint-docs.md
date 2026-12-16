@@ -370,7 +370,8 @@ endpoint, and the endpoints' own `NOT_FOUND_RESPONSE`, `BULK_NOT_FOUND_RESPONSE`
 ### An application's own error responses
 
 `error_entry(status, description, *errors, as_ref=False, **named_errors)` builds one entry, `{str(status): entry}`,
-whose examples are the bodies its exceptions are answered with (`error_body()`):
+whose examples are the bodies its exceptions are answered with (`error_body()`; an exception of the application's
+domain is documented by its [translation](./error-codes#error-translators)):
 
 - a positional exception gives an example named after the last segment of its code, summarised by its `detail`;
 - a keyword exception gives an example named and summarised by its keyword, for errors the code does not tell apart

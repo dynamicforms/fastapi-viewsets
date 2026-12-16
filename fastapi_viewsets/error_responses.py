@@ -5,9 +5,11 @@ Viewset routes answer with it without registration (`routing.TransportRoute`);
 `install_error_handlers(app)` extends it to the application's other routes and unmatched requests.
 """
 
+import contextlib
 import datetime
+import logging
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cache
@@ -27,8 +29,11 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from .conf import settings
 from .error_namespace import _namespaced, ERROR_NAMESPACE_DJANGO, ERROR_NAMESPACE_PYDANTIC
 from .exceptions import DfViewSetError, UnhandledError
+
+logger = logging.getLogger(__name__)
 
 _FIELD_CODE_DESCRIPTION = (
     "The failure's full code. This package's own codes, with their params: "
@@ -493,11 +498,54 @@ def _body(detail: str, code: str, params: dict[str, Any], fields: dict | None = 
     return {"detail": detail, "detail_code": code, "detail_params": params, "field_errors": fields or {}}
 
 
+def translate_error(error: BaseException) -> BaseException:
+    """
+    The `DfViewSetError` the first of `settings.viewsets_error_translators` returns for `error`, with `error` as its
+    `__cause__` (unless it has one); `error` itself when none returns one. Only an `Exception` that is not an
+    `HTTPException`, a `RequestValidationError` or Django's or adorm's `ValidationError` is translated. A translator
+    that raises, or returns anything but None or a `DfViewSetError`, is logged and the next one is asked.
+    """
+    if (
+        not isinstance(error, Exception)
+        or isinstance(error, (HTTPException, RequestValidationError))
+        or _is_validation_error(error)
+    ):
+        return error
+    for translator in settings.viewsets_error_translators:
+        try:
+            translated = translator(error)
+        except Exception:
+            logger.exception("error translator %r raised for %r", translator, error)
+            continue
+        if translated is None:
+            continue
+        if not isinstance(translated, DfViewSetError):
+            logger.error("error translator %r returned %r for %r, not a DfViewSetError", translator, translated, error)
+            continue
+        if translated.__cause__ is None and translated is not error:
+            translated.__cause__ = error
+        return translated
+    return error
+
+
+@contextlib.contextmanager
+def translating_errors() -> Iterator[None]:
+    """Raises the `translate_error()` of an exception out of the block in its place, `from` the original."""
+    try:
+        yield
+    except Exception as error:
+        translated = translate_error(error)
+        if translated is error:
+            raise
+        raise translated from error
+
+
 def error_status(error: BaseException) -> int:
     """
-    An `HTTPException`'s own status, 422 for a `RequestValidationError` or Django's or adorm's `ValidationError`,
-    otherwise 500.
+    `error` after `translate_error()`: an `HTTPException`'s own status, 422 for a `RequestValidationError` or
+    Django's or adorm's `ValidationError`, otherwise 500.
     """
+    error = translate_error(error)
     if isinstance(error, HTTPException):
         return error.status_code
     if isinstance(error, RequestValidationError) or _is_validation_error(error):
@@ -507,10 +555,11 @@ def error_status(error: BaseException) -> int:
 
 def error_body(error: BaseException, names: FieldNames | None = None) -> dict[str, Any]:
     """
-    `error` as a JSON `ApiErrorBody`: `DfViewSetError` as is, `RequestValidationError` and Django's
-    or adorm's `ValidationError` as `validation_failed` (field names through `names`), other `HTTPException` as
-    `http_error` (`{status}`, a non-string detail in `detail_params.detail`), anything else as `UnhandledError`.
+    `error` after `translate_error()` as a JSON `ApiErrorBody`: `DfViewSetError` as is, `RequestValidationError` and
+    Django's or adorm's `ValidationError` as `validation_failed` (field names through `names`), other `HTTPException`
+    as `http_error` (`{status}`, a non-string detail in `detail_params.detail`), anything else as `UnhandledError`.
     """
+    error = translate_error(error)
     if isinstance(error, RequestValidationError) or _is_validation_error(error):
         errors = error.errors() if isinstance(error, RequestValidationError) else _validation_errors(error)
         return _body(VALIDATION_FAILED_DETAIL, _namespaced("validation_failed"), {}, field_errors(errors, names))
@@ -530,7 +579,11 @@ def error_body(error: BaseException, names: FieldNames | None = None) -> dict[st
 
 
 def error_response(error: BaseException, names: FieldNames | None = None) -> Response:
-    """The JSON error response for `error`, with an `HTTPException`'s headers; no body for 204/304."""
+    """
+    The JSON error response for `error` after `translate_error()`, with an `HTTPException`'s headers; no body for
+    204/304.
+    """
+    error = translate_error(error)
     status = error_status(error)
     headers = getattr(error, "headers", None) if isinstance(error, HTTPException) else None
     if not is_body_allowed_for_status_code(status):
