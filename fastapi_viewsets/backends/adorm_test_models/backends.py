@@ -6,7 +6,7 @@ import datetime
 from adorm import ForeignKey, Model, ModelMeta, ReverseForeignKey
 from pydantic import Field
 
-__all__ = ["AdormClub", "AdormMember"]
+__all__ = ["AdormClub", "AdormMember", "AdormTag"]
 
 
 class AdormClub(Model):
@@ -15,6 +15,7 @@ class AdormClub(Model):
     name: str = Field(max_length=100)
     touched: datetime.datetime | None = None
     members = ReverseForeignKey("backends.AdormMember", column="club_id")
+    tags = ReverseForeignKey("backends.AdormTag", column="club_id")
 
 
 class AdormMember(Model):
@@ -25,4 +26,15 @@ class AdormMember(Model):
     rating: int | None = None
     club_id: int | None = None
     copy_: str = Field(default="", alias="copy", max_length=20)
+    club = ForeignKey("backends.AdormClub")
+
+
+class AdormTag(Model):
+    """A club's tag: its name is unique in the club ignoring case, its slug unique in the club."""
+
+    _meta = ModelMeta("backends.AdormTag", schema_hash="07c3133a2c804ac4")
+    id: int | None = None
+    club_id: int
+    name: str = Field(max_length=100)
+    slug: str = Field(max_length=100, pattern="^[-a-zA-Z0-9_]+$")
     club = ForeignKey("backends.AdormClub")

@@ -24,7 +24,7 @@ from ..collation import Collation
 from ..context import Context
 from ..cursor import CursorPredicate, segment_condition
 from ..error_namespace import _namespaced
-from ..error_responses import _validation_errors
+from ..error_responses import _is_validation_error, _validation_errors
 from ..exceptions import NotFoundError
 from ..filters import (
     can_compile_all,
@@ -91,6 +91,12 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
     lookup_group: ClassVar[str | None] = None
     """The model field a lookup choice's `group` is read from; None for ungrouped choices."""
 
+    constraint_fields: ClassVar[Mapping[str, str]] = {}
+    """
+    Database constraint name -> the field (as clients name it) a violation of that constraint is reported under, for
+    a constraint whose columns the database report does not name as one field (an expression, several columns).
+    """
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         if getattr(cls, "model", None) is not None and getattr(cls, "schema", None) is None:
@@ -120,6 +126,14 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         if self.using is None:
             return adorm.current_session()
         return adorm.create_session(self.using, self.session_name)
+
+    async def before_save(self, context: Context, instance: adorm.Model, creating: bool) -> None:
+        """
+        Sets what the server decides on a row before it is saved (a tenant's key, a slug): called with the row's
+        `instance`, the request's fields already set on it, in the write's transaction and on its session, before the
+        row is validated as `model` (a create) or `schema` (an update) and before `full_clean()` and the save. A
+        Django or adorm `ValidationError` it raises is reported under the row. Does nothing by default.
+        """
 
     async def get_queryset(self, context: Context) -> adorm.QuerySet:
         """
@@ -336,8 +350,14 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
                 async with session.atomic():
                     for index, record in enumerate(data):
                         prefix = ("body", index) if bulk else ("body",)
+                        # Built unvalidated, so `before_save` can set the fields the request leaves out.
+                        instance = self.model.model_construct(**self._writable_fields(record, creating=True))
+                        if not await self._before_save(context, instance, True, prefix, errors):
+                            continue
                         try:
-                            instance = self.model.model_validate(self._writable_fields(record, creating=True))
+                            instance = self.model.model_validate(
+                                {name: getattr(instance, name) for name in instance.model_fields_set}
+                            )
                         except ValidationError as error:
                             errors.extend(_prefixed(entry, prefix) for entry in error.errors(include_url=False))
                             continue
@@ -397,12 +417,14 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
                             raise NotFoundError(pk) from None
                         for name, value in self._writable_fields(records[pk], exclude_unset=partial).items():
                             setattr(instance, name, value)
+                        prefix = ("body", pk) if bulk else ("body",)
+                        rows[pk] = instance
+                        if not await self._before_save(context, instance, False, prefix, errors):
+                            continue
                         try:
                             self._validate_merged(instance)
                         except ValidationError as error:
-                            prefix = ("body", pk) if bulk else ("body",)
                             errors.extend(_prefixed(entry, prefix) for entry in error.errors(include_url=False))
-                        rows[pk] = instance
                     await self._check_visible(context, keys)
                     if errors:
                         raise RequestValidationError(errors)
@@ -425,6 +447,19 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
             if pk not in visible:
                 raise NotFoundError(pk)
 
+    async def _before_save(
+        self, context: Context, instance: adorm.Model, creating: bool, prefix: tuple, errors: list
+    ) -> bool:
+        """`before_save`; a `ValidationError` it raises adds its errors under `prefix` to `errors` and returns False."""
+        try:
+            await self.before_save(context, instance, creating)
+        except Exception as error:
+            if not _is_validation_error(error):
+                raise
+            errors.extend(self._renamed(_validation_errors(error, prefix), len(prefix)))
+            return False
+        return True
+
     async def _save(
         self, session: adorm.Session, instance: adorm.Model, prefix: tuple, errors: list, **options
     ) -> bool:
@@ -438,12 +473,31 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
                     await instance.full_clean()
                 await instance.save(**options)
         except adorm.ValidationError as error:
-            errors.extend(self._renamed(_validation_errors(error, prefix), len(prefix)))
+            errors.extend(
+                self._constraint_located(self._renamed(_validation_errors(error, prefix), len(prefix)), prefix)
+            )
             return False
         except adorm.IntegrityError as error:
             errors.extend(self._integrity_errors(error, prefix))
             return False
         return True
+
+    def _constraint_located(self, entries: list[dict], prefix: tuple) -> list[dict]:
+        """
+        `entries` of `full_clean()` with the error of a constraint in `constraint_fields` moved under its field.
+        Django's error does not name its constraint, so the error is recognised by the message Django reports for
+        that constraint; of mapped constraints with the same message, the first one's field applies.
+        """
+        if not self.constraint_fields or not entries:
+            return entries
+        fields = _constraint_messages(self.model._meta.label, self.constraint_fields)
+        located = []
+        for entry in entries:
+            field = fields.get(entry["msg"])
+            if field is not None:
+                entry = {**entry, "loc": (*prefix, field)}
+            located.append(entry)
+        return located
 
     def _validate_merged(self, instance: adorm.Model) -> None:
         """Validates the fields of `instance` as `schema`; raises pydantic's `ValidationError`."""
@@ -526,7 +580,7 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         each row in `rows` (prefix -> instance) whose value matches the reported key. Without a match a bulk action
         gets the error on the form.
         """
-        detail, _ = _violation_report(error)
+        detail, _, _ = _violation_report(error)
         match = _KEY_VALUES.search(detail or "")
         field = self._field_of_column(match[1].strip('"')) if match and "," not in match[1] else None
         matching = [
@@ -542,21 +596,27 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         A violated constraint as pydantic-style errors under `prefix`: a unique violation as `unique` with the fields
         in `fields`, under the field when it is one; a NOT NULL violation as `required` and a missing related row as
         `invalid`, under the field; a reference forbidding a delete as `protected` or `restricted`; anything else as
-        `invalid` of no field. The fields come from the database's report (PostgreSQL's `Key (...)` detail and
-        column name), read from the driver's exception, and are named as clients know them (`_api_name`).
+        `invalid` of no field. A constraint in `constraint_fields` is reported under its field. Otherwise the fields
+        come from the database's report (PostgreSQL's `Key (...)` detail and column name), read from the driver's
+        exception, and are named as clients know them (`_api_name`).
         """
         if isinstance(error, (adorm.ProtectedError, adorm.RestrictedError)):
             code = _namespaced("protected") if isinstance(error, adorm.ProtectedError) else _namespaced("restricted")
             return [_error(code, prefix, "Other records refer to this record.")]
 
-        detail, column = _violation_report(error)
-        columns = list(_KEY_COLUMNS.findall(detail or "")[:1])
-        columns = [part.strip().strip('"') for part in columns[0].split(",")] if columns else []
-        if column and not columns:
-            columns = [column]
-        fields = [self._field_of_column(name) for name in columns]
-        names = [self._api_name(field) if field else name for field, name in zip(fields, columns, strict=True)]
-        field_loc = (*prefix, names[0]) if len(fields) == 1 and fields[0] is not None else prefix
+        detail, column, constraint = _violation_report(error)
+        mapped = self.constraint_fields.get(constraint) if constraint else None
+        if mapped is not None:
+            names = [mapped]
+            field_loc = (*prefix, mapped)
+        else:
+            columns = list(_KEY_COLUMNS.findall(detail or "")[:1])
+            columns = [part.strip().strip('"') for part in columns[0].split(",")] if columns else []
+            if column and not columns:
+                columns = [column]
+            fields = [self._field_of_column(name) for name in columns]
+            names = [self._api_name(field) if field else name for field, name in zip(fields, columns, strict=True)]
+            field_loc = (*prefix, names[0]) if len(fields) == 1 and fields[0] is not None else prefix
 
         if error.sqlstate == _UNIQUE_VIOLATION:
             many = len(names) > 1
@@ -566,7 +626,8 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
             return [_error(_namespaced("required"), field_loc, "This field cannot be null.")]
         if error.sqlstate == _FOREIGN_KEY_VIOLATION:
             return [_error(_namespaced("invalid"), field_loc, "The related record does not exist.")]
-        return [_error(_namespaced("invalid"), prefix, "The record violates a database constraint.")]
+        loc = field_loc if mapped is not None else prefix
+        return [_error(_namespaced("invalid"), loc, "The record violates a database constraint.")]
 
 
 def _error(code: str, loc: tuple, message: str, **params: Any) -> dict:
@@ -594,19 +655,59 @@ def _causes(error: BaseException | None) -> Iterator[BaseException]:
         error = error.__cause__ or error.__context__
 
 
-def _violation_report(error: adorm.IntegrityError) -> tuple[str | None, str | None]:
+def _violation_report(error: adorm.IntegrityError) -> tuple[str | None, str | None, str | None]:
     """
-    The detail and column name PostgreSQL reported for the violation: psycopg's `diag` (the Django driver) or
-    asyncpg's attributes (the native driver). (None, None) when the driver's exception has neither.
+    The detail, column name and constraint name PostgreSQL reported for the violation: psycopg's `diag` (the Django
+    driver) or asyncpg's attributes (the native driver); the constraint name also from adorm's `constraint_name`.
+    None for what is not reported.
     """
+    named = getattr(error, "constraint_name", None)
     for cause in _causes(getattr(error, "original", None)):
         diag = getattr(cause, "diag", None)
         source = diag if diag is not None else cause
         detail = getattr(source, "message_detail", None) if diag is not None else getattr(source, "detail", None)
         column = getattr(source, "column_name", None)
-        if detail or column:
-            return detail, column
-    return None, None
+        constraint = getattr(source, "constraint_name", None)
+        if detail or column or constraint:
+            return detail, column, named or constraint
+    return None, None, named
+
+
+def _constraint_messages(label: str, constraint_fields: Mapping[str, str]) -> dict[str, str]:
+    """
+    The message Django's `full_clean()` reports for a violation of each constraint of `constraint_fields` on the
+    Django model `label`, to the constraint's field.
+    """
+    from django.apps import apps
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from django.db.models import UniqueConstraint
+
+    try:
+        model = apps.get_model(label)
+    except LookupError:
+        return {}
+    constraints = {
+        constraint.name: constraint
+        for owner in (model, *model._meta.get_parent_list())
+        for constraint in owner._meta.constraints
+    }
+    messages: dict[str, str] = {}
+    for name, field in constraint_fields.items():
+        constraint = constraints.get(name)
+        if constraint is None:
+            continue
+        default = getattr(constraint, "default_violation_error_message", None)
+        if (
+            isinstance(constraint, UniqueConstraint)
+            and constraint.fields
+            and not constraint.condition
+            and constraint.violation_error_message == default
+        ):
+            error = model().unique_error_message(model, constraint.fields)
+        else:
+            error = DjangoValidationError(constraint.get_violation_error_message())
+        messages.setdefault(" ".join(error.messages), field)
+    return messages
 
 
 def _prefixed(entry: dict, prefix: tuple) -> dict:

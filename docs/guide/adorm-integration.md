@@ -297,6 +297,33 @@ class MemberViewSet(AdormViewSet[int, Member], BulkViewSetMixin[int, Member]):
     clean_on_save = True
 ```
 
+### Values the server sets: `before_save`
+
+`before_save(context, instance, creating)` sets on a row what the request does not carry: the club of the user, a slug
+of the name. It runs for every row of a create, update, partial update and their bulk variants, with the request's
+fields already set on `instance` and `creating` True for a create, before the row is validated as `model` (a create)
+or `schema` (an update), before `full_clean()` and before the save, in the write's transaction and on its session.
+A create's `instance` is not validated yet, so a field the model requires may be missing until `before_save` sets
+it; the fields it sets are validated with the request's and reported under their names. A Django or adorm
+`ValidationError` it raises is a field error of the row (`1.name` in a bulk create), and no row of the action is
+written.
+
+```python
+class TagRecord(BaseModel):
+    id: int | None = None
+    name: str
+
+
+class TagViewSet(AdormViewSet[int, TagRecord], BulkViewSetMixin[int, TagRecord]):
+    model = Tag                 # club_id: int, name: str, slug: str
+    schema = TagRecord
+
+    async def before_save(self, context, instance, creating):
+        if creating:
+            instance.club_id = await context.club_id
+        instance.slug = slugify(instance.name)
+```
+
 ## Errors
 
 | Raised | Answer |
@@ -328,6 +355,29 @@ it by (`copy` for the generated `copy_`):
 }
 ```
 
+A constraint the database reports without naming one column, such as a unique constraint of an expression
+(`UniqueConstraint(F("club"), Lower("name"))`) or of several columns, is a form error. `constraint_fields` names
+the field such a constraint's errors go under, by the constraint's name, which the database reports with the
+violation:
+
+```python
+class TagViewSet(AdormViewSet[int, TagRecord], BulkViewSetMixin[int, TagRecord]):
+    model = Tag
+    schema = TagRecord
+    constraint_fields = {"tag_name_in_club": "name", "tag_slug_in_club": "name"}
+```
+
+```json
+{"name": [{"code": "fastapi-viewsets.unique", "params": {"fields": ["name"]},
+           "detail": "A record with this value already exists."}]}
+```
+
+The field is the name clients see, used as given: a name the schema does not have is still the error's key. Any
+violation of the constraint goes under it (`unique`, `invalid` for a check constraint). With `clean_on_save`,
+`full_clean()` reports a mapped constraint first; its error goes under the same field, with Django's code and
+message. Django's error does not name its constraint, so it is recognised by the message Django reports for that
+constraint; two mapped constraints with the same message go under the field of the first one.
+
 In a bulk action the key carries the row: the index for a create (`1.email`), the primary key for an update
 (`7.email`). `full_clean()` reports a foreign key under its relation (`club`); with the column in the schema, the
 error goes under the column (`club_id`). PostgreSQL checks the foreign keys Django creates at the commit; such an
@@ -355,10 +405,12 @@ replaces a broken connection for the next request.
 | `schema` | the pydantic model of the records; `model` when not set |
 | `using`, `session_name` | the session of the viewset's operations; `using = None` (default) is the current session |
 | `clean_on_save` | whether creates and updates run `full_clean()` before saving; default False |
+| `constraint_fields` | constraint name → the field its violations are reported under; default empty |
 | `lookup_title`, `lookup_group` | the fields of a lookup choice's title and group |
 | `async get_session(context)` | the session of a call's operations |
 | `async get_queryset(context)` | the base query set of model instances on that session |
 | `to_record(raw)` | a row as `schema` |
+| `async before_save(context, instance, creating)` | sets the server's values on a row before it is validated and saved; does nothing by default |
 | `AdormSession(atomic=False)` | the command middleware that makes the viewset's session current for each action, in one `atomic()` block with `atomic` |
 
 ## Demo

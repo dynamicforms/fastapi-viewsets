@@ -63,7 +63,9 @@ async def database(adorm_database):
     import asyncpg
 
     connection = await asyncpg.connect(**adorm_database)
-    await connection.execute("TRUNCATE backends_adormmember, backends_adormclub RESTART IDENTITY CASCADE")
+    await connection.execute(
+        "TRUNCATE backends_adormtag, backends_adormmember, backends_adormclub RESTART IDENTITY CASCADE"
+    )
     try:
         yield connection
     finally:

@@ -42,7 +42,7 @@ from ..mixins import (  # noqa: E402
     SortStateColumn,
 )
 from .adorm import AdormSession, AdormViewSet  # noqa: E402
-from .adorm_test_models.backends import AdormClub as Club, AdormMember as Member  # noqa: E402
+from .adorm_test_models.backends import AdormClub as Club, AdormMember as Member, AdormTag as Tag  # noqa: E402
 
 MemberFilter = make_filter_model(
     Member,
@@ -190,6 +190,32 @@ class ClubMemberListViewSet(MemberListViewSet):
         return await super().perform_list(context)
 
 
+class TagRecord(BaseModel):
+    """A tag as clients see it: the server sets its club and slug."""
+
+    id: int | None = None
+    name: str
+
+
+class TagViewSet(AdormViewSet[int, TagRecord], BulkViewSetMixin[int, TagRecord]):
+    """Tags of club 1, each with a slug of its name; violations of its two constraints go under `name` and `slug`."""
+
+    model = Tag
+    schema = TagRecord
+    constraint_fields = {"adorm_tag_name_in_club": "name", "adorm_tag_slug_in_club": "slug"}
+
+    async def before_save(self, context: Context, instance: adorm.Model, creating: bool) -> None:  # noqa: ARG002
+        if instance.name == "reserved":
+            raise adorm.ValidationError({"name": adorm.ValidationError("Reserved.", code="app.reserved")})
+        if creating:
+            instance.club_id = 1
+        instance.slug = "-".join(instance.name.split())
+
+
+class CleanedTagViewSet(TagViewSet):
+    clean_on_save = True
+
+
 class AccountViewSet(AdormViewSet[int, Club], BulkViewSetMixin[int, Club]):
     """Clubs, with the members list mounted under them, as a members list is mounted under its accounts."""
 
@@ -209,6 +235,8 @@ route_viewset(router, base_path="/probe", pk_field_name="id")(SessionProbeViewSe
 route_viewset(router, base_path="/unwrapped-probe", pk_field_name="id")(UnwrappedProbeViewSet)
 route_viewset(router, base_path="/raising", pk_field_name="id")(RaisingViewSet)
 route_viewset(router, base_path="/accounts", pk_field_name="id")(AccountViewSet)
+route_viewset(router, base_path="/tags", pk_field_name="id")(TagViewSet)
+route_viewset(router, base_path="/cleaned-tags", pk_field_name="id")(CleanedTagViewSet)
 app = FastAPI()
 app.include_router(router)
 
@@ -549,9 +577,10 @@ async def test_a_violated_constraint_is_a_field_error(client, database, body, ex
 
 
 class _Diagnostics:
-    def __init__(self, message_detail=None, column_name=None):
+    def __init__(self, message_detail=None, column_name=None, constraint_name=None):
         self.message_detail = message_detail
         self.column_name = column_name
+        self.constraint_name = constraint_name
 
 
 class _PsycopgError(Exception):
@@ -565,10 +594,11 @@ class _PsycopgError(Exception):
 class _AsyncpgError(Exception):
     """asyncpg's error: the report in attributes of its own."""
 
-    def __init__(self, detail=None, column_name=None):
+    def __init__(self, detail=None, column_name=None, constraint_name=None):
         super().__init__("asyncpg")
         self.detail = detail
         self.column_name = column_name
+        self.constraint_name = constraint_name
 
 
 def _wrapped(original: Exception) -> Exception:
@@ -613,6 +643,47 @@ def test_a_violation_is_reported_under_the_fields_the_database_names(sqlstate, r
         original = _AsyncpgError(**report)
     error = adorm.IntegrityError("violation", original=original, sqlstate=sqlstate)
     entries = MemberViewSet()._integrity_errors(error, ("body",))
+    assert {
+        key: [(one["code"], one["params"]) for one in errors] for key, errors in to_field_errors(entries).items()
+    } == expected
+
+
+@pytest.mark.parametrize(
+    ("sqlstate", "constraint", "detail", "expected"),
+    [
+        pytest.param(
+            "23505",
+            "adorm_tag_name_in_club",
+            "Key (club_id, lower(name::text))=(1, juniors) already exists.",
+            {"name": [("fastapi-viewsets.unique", {"fields": ["name"]})]},
+            id="mapped unique",
+        ),
+        pytest.param(
+            "23514", "adorm_tag_name_in_club", None, {"name": [("fastapi-viewsets.invalid", {})]}, id="mapped check"
+        ),
+        pytest.param(
+            "23505",
+            "another_constraint",
+            "Key (club_id, slug)=(1, juniors) already exists.",
+            {"": [("fastapi-viewsets.unique", {"fields": ["club_id", "slug"]})]},
+            id="not mapped",
+        ),
+    ],
+)
+@pytest.mark.parametrize("driver", ["psycopg", "asyncpg", "adorm"])
+def test_a_violation_of_a_mapped_constraint_is_reported_under_its_field(sqlstate, constraint, detail, expected, driver):
+    from ..error_responses import field_errors as to_field_errors
+
+    named = {}
+    if driver == "psycopg":
+        original = _wrapped(_PsycopgError(message_detail=detail, constraint_name=constraint))
+    elif driver == "asyncpg":
+        original = _AsyncpgError(detail=detail, constraint_name=constraint)
+    else:  # adorm names the constraint; the driver's report under it names none
+        original = _wrapped(_PsycopgError(message_detail=detail))
+        named = {"constraint_name": constraint}
+    error = adorm.IntegrityError("violation", original=original, sqlstate=sqlstate, **named)
+    entries = TagViewSet()._integrity_errors(error, ("body",))
     assert {
         key: [(one["code"], one["params"]) for one in errors] for key, errors in to_field_errors(entries).items()
     } == expected
@@ -731,6 +802,64 @@ async def test_clean_on_save_answers_full_clean_errors_under_the_schema_fields(c
     response = await client.post("/cleaned-members", json={"name": "Ana II", "email": "ana@example.com", "club_id": 99})
     assert set(field_errors(response)) == {"email", "club_id"}
     assert await database.fetchval("SELECT count(*) FROM backends_adormmember") == 5
+
+
+@pytest_asyncio.fixture
+async def tags(members, database):  # noqa: ARG001 - needs the clubs
+    """Two tags of club 1."""
+    await database.execute(
+        "INSERT INTO backends_adormtag (club_id, name, slug) "
+        "VALUES (1, 'Juniors', 'juniors'), (1, 'Old Boys', 'old-boys')"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize("path", ["/tags", "/tags/bulk"])
+async def test_a_create_stores_the_fields_before_save_sets(client, database, path):
+    body = {"name": "First Team"}
+    response = await client.post(path, json=[body] if path.endswith("bulk") else body)
+    assert response.status_code == 200, response.text
+    stored = await database.fetchrow("SELECT club_id, name, slug FROM backends_adormtag")
+    assert dict(stored) == {"club_id": 1, "name": "First Team", "slug": "First-Team"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("tags")
+async def test_an_update_stores_the_fields_before_save_sets(client, database):
+    response = await client.patch("/tags/1", json={"name": "Young Ones"})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"id": 1, "name": "Young Ones"}
+    stored = await database.fetchrow("SELECT club_id, slug FROM backends_adormtag WHERE id = 1")
+    assert dict(stored) == {"club_id": 1, "slug": "Young-Ones"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("tags")
+@pytest.mark.parametrize("base", ["/tags", "/cleaned-tags"])
+@pytest.mark.parametrize(
+    ("method", "path", "body", "key"),
+    [
+        pytest.param("post", "", {"name": "JUNIORS"}, "name", id="create, expression"),
+        pytest.param("post", "", {"name": "old-boys"}, "slug", id="create, columns"),
+        pytest.param("post", "/bulk", [{"name": "Seniors"}, {"name": "JUNIORS"}], "1.name", id="bulk create"),
+        pytest.param("patch", "/2", {"name": "Juniors"}, "name", id="update"),
+        pytest.param("patch", "/bulk", {"2": {"name": "JUNIORS"}}, "2.name", id="bulk update"),
+    ],
+)
+async def test_a_mapped_constraint_is_reported_under_its_field(client, database, base, method, path, body, key):
+    response = await getattr(client, method)(f"{base}{path}", json=body)
+    assert list(field_errors(response)) == [key]
+    stored = await database.fetch("SELECT name FROM backends_adormtag ORDER BY id")
+    assert [tag["name"] for tag in stored] == ["Juniors", "Old Boys"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("tags")
+async def test_a_validation_error_of_before_save_is_reported_under_the_row(client, database):
+    response = await client.post("/tags/bulk", json=[{"name": "Seniors"}, {"name": "reserved"}])
+    assert field_errors(response) == {"1.name": [("app.reserved", {})]}
+    assert await database.fetchval("SELECT count(*) FROM backends_adormtag") == 2
 
 
 # ---------------------------------------------------------------------------

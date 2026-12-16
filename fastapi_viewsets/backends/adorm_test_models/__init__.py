@@ -5,5 +5,5 @@ from adorm import Model
 
 from . import backends
 
-MODELS: tuple[type[Model], ...] = (backends.AdormClub, backends.AdormMember)
+MODELS: tuple[type[Model], ...] = (backends.AdormClub, backends.AdormMember, backends.AdormTag)
 """Every generated model class."""
