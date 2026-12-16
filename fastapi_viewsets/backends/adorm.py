@@ -296,7 +296,7 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
     async def land(self, query: ListQuery, records: ListRecords) -> list:
         """
         Reads a query set the in-memory stages need in `_in_row_order` when the list is paged, so the stable
-        in-memory sort keeps rows with equal sort values in primary key order on every page.
+        in-memory sort keeps rows with equal sort values in one order on every page.
         """
         queryset = _as_queryset(records)
         if queryset is not None and query.is_paginated:
@@ -306,17 +306,49 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
     def _in_row_order(self, queryset: adorm.QuerySet) -> adorm.QuerySet:
         """
         `queryset` with the primary key appended to its ordering, unless the ordering has it already, so every row
-        has one place in it. An unordered query set is ordered by the primary key alone (a model's `Meta.ordering`
-        does not apply then). Returned as it is: a sliced query set and one whose rows are not one per primary key
-        (`distinct()`, `values()` grouped by an aggregate, a set operation).
+        has one place in it. An unordered query set is ordered by the Django model's `Meta.ordering` with the primary
+        key appended. Returned as it is: a sliced query set, one whose rows are not one per primary key (`distinct()`,
+        `values()` grouped by an aggregate, a set operation) and an unordered one whose `Meta.ordering` adorm cannot
+        repeat (`_meta_ordering`).
         """
         query = queryset.query
         if query.is_sliced or query.is_distinct or query.group_by is not None or query.combinator is not None:
             return queryset
+        ordering = query.ordering or self._meta_ordering()
         pk = self.model._meta.pk
-        if any(_is_primary_key(order.expression, pk) for order in query.ordering):
+        if ordering is None or any(_is_primary_key(order.expression, pk) for order in ordering):
             return queryset
-        return queryset.order_by(*query.ordering, F(pk).asc())
+        return queryset.order_by(*ordering, F(pk).asc())
+
+    def _meta_ordering(self) -> tuple | None:
+        """
+        The Django model's `Meta.ordering` as adorm orderings; empty without a Django model or its `Meta.ordering`.
+        None for an entry other than a field of the model itself: a relation (Django orders it by the related model's
+        `Meta.ordering`), a related model's field, an expression or `"?"`.
+        """
+        try:
+            from django.apps import apps
+            from django.core.exceptions import FieldDoesNotExist
+
+            meta = apps.get_model(self.model._meta.label)._meta
+        except (ImportError, LookupError):
+            return ()
+        names = {orm: name for name, orm in (self.model._meta.orm_names or {}).items()}
+        ordering = []
+        for entry in meta.ordering:
+            if not isinstance(entry, str) or entry == "?" or "__" in entry:
+                return None
+            name = entry.removeprefix("-")
+            if name != "pk":
+                try:
+                    field = meta.get_field(name)
+                except FieldDoesNotExist:
+                    return None
+                if field.is_relation and name != getattr(field, "attname", None):
+                    return None
+            field = F(names.get(name, name))
+            ordering.append(field.desc() if entry.startswith("-") else field.asc())
+        return tuple(ordering)
 
     async def count_records(self, context: Context, query: ListQuery, records: ListRecords) -> int | None:
         """One `SELECT COUNT(*)`."""

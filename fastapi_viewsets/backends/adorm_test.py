@@ -42,6 +42,7 @@ from ..mixins import (  # noqa: E402
     SortStateColumn,
 )
 from .adorm import AdormSession, AdormViewSet  # noqa: E402
+from .adorm_models_test import AdormMember as DjangoMember  # noqa: E402
 from .adorm_test_models.backends import AdormClub as Club, AdormMember as Member, AdormTag as Tag  # noqa: E402
 
 MemberFilter = make_filter_model(
@@ -521,16 +522,20 @@ async def offset_walk(client, path: str, params: dict, key: str = "id") -> list[
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("members")
 @pytest.mark.parametrize(
-    ("path", "sort", "key", "expected"),
+    ("path", "sort", "ordering", "key", "expected"),
     [
-        ("/members", "", "id", [1, 2, 3, 4, 5]),
-        ("/members", "rating:asc", "id", [2, 4, 3, 1, 5]),
-        ("/members", "rating:desc", "id", [1, 5, 3, 2, 4]),
-        ("/member-ratings", "rating:asc", "rating", [None, 3, 5]),
-        ("/club-sizes", "club_id:asc", "club_id", [None, 1, 2]),
+        ("/members", "", [], "id", [1, 2, 3, 4, 5]),
+        ("/members", "", ["rating"], "id", [3, 1, 5, 2, 4]),
+        ("/members", "rating:asc", [], "id", [2, 4, 3, 1, 5]),
+        ("/members", "rating:desc", ["-name"], "id", [1, 5, 3, 2, 4]),
+        ("/member-ratings", "rating:asc", [], "rating", [None, 3, 5]),
+        ("/club-sizes", "club_id:asc", [], "club_id", [None, 1, 2]),
     ],
 )
-async def test_offset_pages_return_every_row_once_in_a_stable_order(client, database, path, sort, key, expected):
+async def test_offset_pages_return_every_row_once_in_a_stable_order(
+    client, database, monkeypatch, path, sort, ordering, key, expected
+):
+    monkeypatch.setattr(DjangoMember._meta, "ordering", ordering)
     await reorder_the_heap(database)
     assert await offset_walk(client, path, {"sort": sort}, key) == expected
 

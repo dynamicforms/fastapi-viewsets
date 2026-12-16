@@ -287,10 +287,13 @@ reads the position of a sort column off the response record, so a column the cur
 ### Unique order of the pages
 
 A page ends the ordering with the model's primary key unless the ordering has it, so rows with equal sort values
-keep their places from page to page and a walk through the pages returns every row once. A list without `sort` and
-without `default_sort` is ordered by the primary key; a Django model's `Meta.ordering` does not apply to it. When an
-in-memory stage reads the query set of a paged list, it reads it in primary key order, so the stable in-memory sort
-keeps equal values in that order. The plain shape, which is not paged, keeps the query set's order as it is.
+keep their places from page to page and a walk through the pages returns every row once. A list without `sort`, without
+`default_sort` and without an `order_by()` of its query set is ordered by the Django model's `Meta.ordering`, followed
+by the primary key; without `Meta.ordering`, by the primary key. A `Meta.ordering` entry other than a field of the
+model itself (a relation, a related model's field, an expression, `"?"`) leaves the list in Django's `Meta.ordering`
+without the primary key, so its pages are stable only when that ordering is unique. When an in-memory stage reads
+the query set of a paged list, it reads it in that order, so the stable in-memory sort keeps equal values in it. The
+plain shape, which is not paged, keeps the query set's order as it is.
 
 A query set whose rows are not one per primary key (`distinct()`, `values()` followed by an aggregate annotation, a
 set operation such as `union()`) keeps its ordering as it is: the primary key would split its rows. Its pages are
