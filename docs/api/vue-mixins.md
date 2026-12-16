@@ -395,7 +395,8 @@ type DefaultSortOf<A> = [Extract<A, ListAction>] extends [never] ? unknown : Lis
 `sort` parameter's default of `GET {base}` in the viewset's `/schema`, fetched over the ViewSet's
 transport once per instance and shared with the schema check. When the shared request fails,
 `defaultSort()` issues one of its own, repeated as any other call is; when that fails too, it rejects,
-and the next call fetches again. `ViewSetProxyBase` implements it, so a hand-written proxy
+and the next call fetches again. Called inside `inBackground`, both its requests are background calls.
+`ViewSetProxyBase` implements it, so a hand-written proxy
 has it too; `RestProxy<M>` and `MuxwsProxy<M>` carry it when `M` has `list`, `listPage` or
 `listCursor` (`DefaultSortOf<keyof M>`).
 

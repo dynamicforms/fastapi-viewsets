@@ -234,7 +234,8 @@ first call, and compares the
 declaration against it, `console.warn`-ing any disagreement: an action declared that the BE does not serve,
 an endpoint served that the ViewSet declares no action for, and a custom BE endpoint the ViewSet has no method for — the
 BE method's name (`x-viewset-action`) in camelCase, or the name itself. When `defaultSort()` is the first call, the check
-uses the `/schema` request `defaultSort()` sends, which is a foreground call repeated as any other call is. The check is
+uses the `/schema` request `defaultSort()` sends, which is repeated as any other call is and is a background call only
+when `defaultSort()` is called inside `inBackground`. The check is
 advisory — failures to fetch or parse are ignored. It does not delay or fail the call that started it. It runs once per
 instance; when its `/schema` request fails with no response, or with status 401, 403, 502, 503 or 504, the next call
 starts it again. Constructing a ViewSet sends no request, so a ViewSet can be a module-level constant.

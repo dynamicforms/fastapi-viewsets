@@ -46,6 +46,7 @@ from fastapi_viewsets.routing import (
     BodyDocsRoute,
     MUXWS,
     openapi_endpoint,
+    OpenAPIBuild,
     REST,
     transport_route_class,
 )
@@ -620,11 +621,11 @@ def _route(
             # One /schema route per transport, each listing that transport's endpoints, itself included
             # (the TS client derives the base path from it).
             if on_rest:
-                rest_schema_kwargs = {**route_kwargs, "endpoint": openapi_endpoint(rest_routes)}
+                rest_schema_kwargs = {**route_kwargs, "endpoint": openapi_endpoint(OpenAPIBuild(rest_routes))}
                 rest_routes.append(rest_schema_kwargs)
                 add_route(rest_schema_kwargs, {REST}, action_name)
             if on_muxws_any:
-                muxws_schema_kwargs = {**route_kwargs, "endpoint": openapi_endpoint(muxws_routes)}
+                muxws_schema_kwargs = {**route_kwargs, "endpoint": openapi_endpoint(OpenAPIBuild(muxws_routes))}
                 muxws_routes.append(muxws_schema_kwargs)
                 add_route(muxws_schema_kwargs, {MUXWS}, action_name)
             continue

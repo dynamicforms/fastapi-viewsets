@@ -7,7 +7,7 @@
  * answer; see call.ts.
  */
 
-import { bindCallKeys, type RepeatOptions, type ViewSetActionCall, type ViewSetCall } from './call';
+import { bindCallKeys, insideInBackground, type RepeatOptions, type ViewSetActionCall, type ViewSetCall } from './call';
 import { type ViewSetWatch, watchRecords, type WatchOptions } from './events/changes';
 import type { EventClient, EventSubscription } from './events/client';
 import type { FileDownload } from './file-download';
@@ -498,7 +498,9 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
   /** See `ListDefaultSort.defaultSort`. */
   async defaultSort(): Promise<SortState> {
-    const document = await this.schemaDocument({}).catch(() => this.schemaDocument({}));
+    // Read before the first await: the repeat after a failed request is issued outside `inBackground`.
+    const options = { background: insideInBackground() };
+    const document = await this.schemaDocument(options).catch(() => this.schemaDocument(options));
     const paths = document?.paths ?? {};
     const base = schemaBase(paths, this.basePath);
     // A viewset routed at base_path "" lists its collection as '/', next to '/schema'.

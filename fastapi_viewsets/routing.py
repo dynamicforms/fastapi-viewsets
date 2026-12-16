@@ -3,10 +3,13 @@ Request transports (REST, muxws) and routes that match only on the transports th
 Both transports go through the same application router, middleware and exception handlers.
 """
 
+import asyncio
 import copy
 import dataclasses
+import threading
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from concurrent.futures import Future
 from functools import cache
 from typing import Any, get_origin
 
@@ -240,19 +243,63 @@ SCHEMA_ENDPOINT_DOCS: dict[str, Any] = {
 """`add_api_route` keyword arguments of every viewset's `/schema` endpoint; `@endpoint_docs` key `schema`."""
 
 
-def openapi_endpoint(route_kwargs: list[dict[str, Any]]) -> Callable[[], dict[str, Any]]:
+class OpenAPIBuild:
     """
-    A `/schema` endpoint with the OpenAPI document of `route_kwargs` (`add_api_route` form), built on
-    first call so the list may be filled later.
+    The OpenAPI document of `route_kwargs` (`add_api_route` form), built on first request so the list may be
+    filled later. One build runs at a time: every caller during it, on any thread or event loop, gets that
+    build's document. A failed build is not kept; the next call builds again.
     """
-    app: FastAPI | None = None
 
-    def schema() -> dict[str, Any]:
-        nonlocal app
-        if app is None:
-            app = FastAPI(openapi_tags=viewset_tags())
-            for kwargs in route_kwargs:
-                app.router.add_api_route(**kwargs, route_class_override=BodyDocsRoute)
+    def __init__(self, route_kwargs: list[dict[str, Any]]):
+        self.route_kwargs = route_kwargs
+        self._lock = threading.Lock()
+        self._pending: Future[dict[str, Any]] | None = None
+
+    def _build(self) -> dict[str, Any]:
+        app = FastAPI(openapi_tags=viewset_tags())
+        for kwargs in self.route_kwargs:
+            app.router.add_api_route(**kwargs, route_class_override=BodyDocsRoute)
         return app.openapi()
+
+    def _run(self, pending: Future[dict[str, Any]]) -> None:
+        try:
+            pending.set_result(self._build())
+        except BaseException as error:
+            pending.set_exception(error)
+
+    def _claim(self) -> tuple[Future[dict[str, Any]], bool]:
+        """The current build and whether the caller has to run it."""
+        with self._lock:
+            pending = self._pending
+            if pending is not None and not (pending.done() and pending.exception() is not None):
+                return pending, False
+            pending = self._pending = Future()
+            # RUNNING: a cancelled waiter cannot cancel the shared build
+            pending.set_running_or_notify_cancel()
+            return pending, True
+
+    def get(self) -> dict[str, Any]:
+        """The document; blocks the calling thread while it is built."""
+        pending, owner = self._claim()
+        if owner:
+            self._run(pending)
+        return pending.result()
+
+    async def aget(self) -> dict[str, Any]:
+        """The document; the build runs in the event loop's default executor."""
+        pending, owner = self._claim()
+        if owner:
+            try:
+                asyncio.get_running_loop().run_in_executor(None, self._run, pending)
+            except BaseException as error:
+                pending.set_exception(error)
+        return await asyncio.wrap_future(pending)
+
+
+def openapi_endpoint(build: OpenAPIBuild) -> Callable[[], Awaitable[dict[str, Any]]]:
+    """A `/schema` endpoint answering `build`'s document."""
+
+    async def schema() -> dict[str, Any]:
+        return await build.aget()
 
     return schema
