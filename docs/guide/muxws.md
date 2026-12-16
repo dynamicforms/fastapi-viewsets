@@ -273,7 +273,7 @@ unsubstituted.
 
 | Name | Description |
 | --- | --- |
-| `schema_for(base_path)` | The OpenAPI document of the viewset registered at `base_path` as reachable over muxws, or `None` |
+| `schema_for(base_path)` | The OpenAPI document of the viewset registered at `base_path` as reachable over muxws, or `None`; synchronous, built on first call and kept like `GET {base_path}/schema` |
 | `registered_viewsets()` | The registered viewset classes mapped to their base paths |
 | `is_registered(cls)` | Whether `cls` is registered on muxws |
 | `register_viewset(cls, base_path, route_kwargs, tags=None)` | Records a viewset's muxws-reachable endpoints; `route_viewset` calls it. Re-registering a class replaces its registration |

@@ -8,7 +8,7 @@ import warnings
 from typing import Any
 
 from ..conf import settings
-from ..routing import openapi_endpoint
+from ..routing import OpenAPIBuild
 
 
 class _Registration:
@@ -19,7 +19,7 @@ class _Registration:
         self.base_path = base_path
         self.route_kwargs = route_kwargs
         self.tags = tags
-        self.schema = openapi_endpoint(route_kwargs)
+        self.schema = OpenAPIBuild(route_kwargs)
 
 
 _registrations: dict[str, _Registration] = {}
@@ -85,7 +85,7 @@ def registered_viewsets() -> dict[type, str]:
 def schema_for(base_path: str) -> dict[str, Any] | None:
     for registration in _registrations.values():
         if registration.base_path == base_path:
-            return registration.schema()
+            return registration.schema.get()
     return None
 
 
