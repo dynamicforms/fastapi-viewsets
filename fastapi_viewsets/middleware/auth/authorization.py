@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, TYPE_CHECKING
 
 from ...exceptions import NotAuthorizedError
+from ...response_classes import error_entry
 from .. import Middleware, ViewSetResult
 
 if TYPE_CHECKING:
@@ -23,7 +24,18 @@ class Authorization(Middleware):
 
         @action_configuration({Authorization: lambda request, cls, context: is_admin(context)})
         class AdminOnlyViewSet(...): ...
+
+    Declares the 403 in the OpenAPI responses of the operations with a callable config.
     """
+
+    openapi_responses = error_entry(
+        403,
+        "The action's authorization check refuses the call: `fastapi-viewsets.not_authorized`.",
+        NotAuthorizedError(),
+    )
+
+    def openapi_responses_for(self, _viewset: type, _action: str, configuration: Any) -> dict[str, dict[str, Any]]:
+        return self.openapi_responses if callable(configuration) else {}
 
     async def depends(self, request: "Request | None", cls: type, context: "Context") -> None:
         config = self.config_from(context)

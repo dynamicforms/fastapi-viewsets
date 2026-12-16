@@ -17,6 +17,7 @@ from fastapi import Request
 from ..action_configuration import extra_middlewares_for, resolve_action_configuration
 from ..conf import settings
 from ..context import build_context, Context
+from ..error_responses import translating_errors
 from ..exceptions import EventScopeMissingError, EventTopicRefusedError
 from ..middleware import Middleware, run_command_chain, ViewSetResult
 from ..routing import GATE_RUN_SCOPE_KEY
@@ -169,7 +170,8 @@ async def resolve_topic(request: Request, topic: str) -> ResolvedTopic:
     """
     The store topic of client topic `topic` for the caller of `request`; unscoped topics map to themselves.
     For a scoped class the gate run answers the key; it raises `EventTopicRefusedError` or
-    `EventScopeMissingError` (both 403), or what a check raised. Results are cached in `request.scope`.
+    `EventScopeMissingError` (both 403), or the `translate_error()` of what a check raised. Results are cached in
+    `request.scope`.
     """
     from .authorizers import match_viewset
 
@@ -189,7 +191,8 @@ async def resolve_topic(request: Request, topic: str) -> ResolvedTopic:
         store_topic, key = cached
         return ResolvedTopic(topic, store_topic, key)
     try:
-        key = await _gate_run(request, topic, found, scope)
+        with translating_errors():
+            key = await _gate_run(request, topic, found, scope)
     except Exception as error:
         cache[cache_key] = error
         raise

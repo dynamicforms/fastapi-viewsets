@@ -13,6 +13,7 @@ from ..collection_viewset import CollectionViewSet
 from ..conf import settings
 from ..context import Context
 from ..decorators import route_viewset
+from ..exceptions import EventTopicRefusedError
 from ..middleware import Middleware, ViewSetResult
 from ..middleware.idempotency import Idempotency
 from ..middleware.rate_limiter import RateLimiter
@@ -440,6 +441,29 @@ async def test_poll_answers_the_status_of_a_resolver_s_refusal():
         "events": None,
         "error": envelope("the membership service is unavailable", "http_error", status=503),
         "status": 503,
+    }
+
+
+class _MembershipRevokedError(Exception):
+    pass
+
+
+@pytest.mark.asyncio
+async def test_poll_answers_the_translation_of_a_resolver_s_domain_error(monkeypatch):
+    def revoked(_request, _context):
+        raise _MembershipRevokedError()
+
+    def translate(error: Exception) -> HTTPException | None:
+        return EventTopicRefusedError("/orgs/7/tags") if isinstance(error, _MembershipRevokedError) else None
+
+    monkeypatch.setattr(settings, "viewsets_error_translators", [translate])
+    app = Scoped(resolver=revoked)
+    topics = await app.poll({"cursors": {"/orgs/7/tags": None}}, **user("ana"))
+    assert topics["/orgs/7/tags"] == {
+        "rev": None,
+        "events": None,
+        "error": envelope("Topic /orgs/7/tags is not admitted", "event_topic_refused", topic="/orgs/7/tags"),
+        "status": 403,
     }
 
 

@@ -27,6 +27,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@dynamicforms/vuetify-inputs` `df-select` that accepts it) when the lookup reports more matches than it answered;
   otherwise, and for ids, to the choices (`FetchLookupChoicesWithTotal`). A lookup function may return a
   `LookupPage`.
+- `followRecords(api, options)` and `followPage(api, options)` (npm, no Vue import): a list or a page kept current by
+  a ViewSet's `watch()`. `followRecords` reads the list once the subscription is answered, applies changes that
+  arrive during a read to its answer, keeps the latest read's answer and reads again on a resync; `fetch` (default
+  `true`, or a `FetchRows` function that applies the list's filter), `onLoading`, handle `records`, `apply()`,
+  `reload()`, `settled()`, `close()`. `followPage` reads the page again after a change or a resync, at most one read
+  after the one in flight; `debounceMs`, `paused`, handle `reload()`, `refresh()`, `pause()`, `resume()`, `paused`,
+  `settled()`, `close()`. Re-reads caused by events run as background calls. Both read only after the
+  subscription's `ready` settles (`reload()` before then resolves with the first read); `close()` reports
+  `onLoading(false)` when it drops a read in flight. A `fetch` function during which a read starts is called again
+  with the latest read's filter. `pause()` also holds the re-read of a change that arrived during the read in flight;
+  a read started while paused clears it.
+- `Middleware.openapi_responses` and `Middleware.openapi_responses_for(viewset, action, configuration)`: `responses`
+  entries a middleware answers, merged into every operation it runs on (not `/schema`), over the mixins' entries and
+  under `@endpoint_docs`; `"2XX"` merges into the operation's success response (e.g. a response header). Middleware
+  injected by `@action_configuration` and a parent's checks on a sub-viewset's operations are included.
+  `Session` declares `401` where a session is required, `Authorization` `403` where a check is configured.
+  `fastapi_viewsets.middleware.middleware_openapi_responses(middlewares, viewset, action, action_configuration)`.
+- `AdormViewSet.before_save(context, instance, creating)`: sets the server's values on each row of a create, update,
+  partial update and their bulk variants, after the request's fields and before validation, `full_clean()` and the
+  save, inside the write's transaction. A `ValidationError` it raises becomes a field error of that row.
+- `AdormViewSet.constraint_fields`: database constraint name → field; a violation of a mapped constraint (unique,
+  check, NOT NULL, foreign key, also from `full_clean()` with `clean_on_save`) is reported under that field.
+- `AdormViewSet.sort_columns`: sort column → query set path (`"club__name"`, an annotation) or adorm expression; the
+  sort and the cursor over such a column run in SQL. A value of another type raises `TypeError` at class creation.
+- `fastapi_viewsets.docs_pages.docs_routes(app, ...)`: Swagger UI and ReDoc pages for an app created with
+  `docs_url=None, redoc_url=None`; every ReDoc operation links to its operation in Swagger UI (`try_links`,
+  `try_link_text`), the served schema carries no links. Paths, title, schema URL, asset URLs and favicon are
+  configurable; a path another route already answers raises `ValueError`. Helpers `swagger_ui_anchor()`,
+  `operation_try_links()`, `redoc_html()`.
+- `@dynamicforms/fastapi-viewsets/vue-forms`: `applyErrorBody(root, error)` writes an `ApiErrorBody` (or a failed
+  call's error) to a vue-forms form: removes the earlier `'server'` errors, puts each field error on the element its
+  key names (a `Group` member, a `List` row), the rest on `root`, and returns the errors written to `root`.
+  `@dynamicforms/vue-forms` `^3.0.0-alpha.4` is an optional peer dependency.
+- `settings.viewsets_error_translators` (`ErrorTranslator`: `Exception` → `DfViewSetError | None`): application
+  exceptions are answered as the first translation, in actions, command middleware, context processors, route
+  dependencies, `celery_viewset` workers, bulk destroy, the events scope gate, idempotency records and
+  `install_error_handlers` routes; `error_body()`, `error_status()`, `error_response()` and `error_entry()` translate
+  first. `translate_error(error)` and `translating_errors()` in `fastapi_viewsets.error_responses`.
+
+- Authentication backends declare their OpenAPI security scheme with `AuthBackend.openapi_security_scheme()`. The
+  Django session, static and JWT backends declare `sessionCookie`, `sessionToken` and `bearerAuth` (HTTP bearer,
+  format JWT); `scheme_name=` renames them, also on the static backends' `from_json_file()`.
+  `DjangoSessionCookieAuthBackend` reads `SESSION_COOKIE_NAME` for its scheme when the OpenAPI document is generated.
+- The `@action_configuration` key `Authentication` and the decorator `@authentication_classes(*backends)`
+  (`fastapi_viewsets.context.auth`) replace `settings.viewsets_auth_processors` for a viewset or a single action. A
+  backend not in the list does not resolve `context.user` for that action. An empty list authenticates nobody;
+  `route_viewset` raises `ValueError` for an action with an empty list where `Session` requires a user.
+  `backends_for(action_configuration, action_name)`; a context processor with a `configuration_key` attribute reads
+  its configuration under that key.
+- Every viewset operation's OpenAPI `security` follows the backends in effect for its action: the schemes as
+  alternatives when `Session` requires a user, preceded by `{}` for `Session.OPTIONAL` or without `Session`, and `[]`
+  for `{Session: False}` or an empty `Authentication` list. A sub-viewset's operation requires a credential of its
+  parents' checks and of its own: each alternative combines one alternative of every set of checks in one requirement
+  object, repeated and redundant alternatives left out. `components.securitySchemes` lists every declared scheme. A
+  `security` declared in `@endpoint_docs` replaces it.
+- `Session.OPTIONAL`: the call needs no user, and the operation is documented with optional authentication.
+- A `celery_viewset` worker verifies a JWT from a backend outside `settings.viewsets_auth_processors` with the
+  `JWTAuthBackend` it constructed under the same `scheme_name`.
+
+### Changed
+
+- FastAPI 0.108 or later is required (`fastapi>=0.108`); the package does not import on earlier versions.
+- `settings.viewsets_security_scheme` is superseded: it applies only to routes whose backends declare no scheme.
+- Stacked `@action_configuration` decorators on the same class or method merge, the outer one winning per key; the
+  outer one no longer replaces the inner one.
+- Class-level `@action_configuration` merges along the MRO, the nearest class winning per key: a subclass that
+  declares its own keeps its base classes' other keys instead of replacing their configuration.
+
+### Fixed
+
+- `AdormViewSet` paged lists (paginated and cursor) end their ordering with the primary key, so offset pages over
+  equal sort values return every row once. A paged list without a sort, `default_sort` or `order_by()` is ordered by
+  the Django model's `Meta.ordering` followed by the primary key (by the primary key alone without `Meta.ordering`); a
+  query set read for in-memory filtering or sorting is read in that order. A query set whose rows are not one per
+  primary key (`distinct()`, `values()` with an aggregate annotation, a set operation) keeps its own ordering.
 
 ## [0.16.9] - 2026-12-16
 

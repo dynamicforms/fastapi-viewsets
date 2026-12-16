@@ -208,6 +208,32 @@ def test_cookie_backend_defaults_to_djangos_session_cookie_name():
     assert backend.try_handle(_make_cookie_request("some-key", "other_cookie")) is None
 
 
+def test_cookie_backend_documents_the_cookie_name_django_settings_give_when_the_document_is_generated():
+    from django.test import override_settings
+    from fastapi import APIRouter, FastAPI
+    from pydantic import BaseModel
+
+    from fastapi_viewsets.context.auth import authentication_classes
+    from fastapi_viewsets.decorators import route_viewset
+    from fastapi_viewsets.mixins import ListMixin
+
+    class Item(BaseModel):
+        id: int
+
+    @authentication_classes(DjangoSessionCookieAuthBackend())
+    class ItemViewSet(ListMixin[Item]):
+        async def perform_list(self, _context) -> list[Item]:
+            return []
+
+    router = APIRouter()
+    route_viewset(router, base_path="/items")(ItemViewSet)
+    app = FastAPI()
+    app.include_router(router)
+    with override_settings(SESSION_COOKIE_NAME="club_session"):
+        scheme = app.openapi()["components"]["securitySchemes"]["sessionCookie"]
+    assert scheme == {"type": "apiKey", "in": "cookie", "name": "club_session"}
+
+
 def test_cookie_backend_custom_cookie_name():
     backend = DjangoSessionCookieAuthBackend(cookie_name="my_session")
     assert backend.try_handle(_make_cookie_request("some-key", "sessionid")) is None

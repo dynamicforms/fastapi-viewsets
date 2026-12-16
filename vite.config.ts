@@ -1,6 +1,6 @@
 /// <reference types="vitest" />
 import vue from '@vitejs/plugin-vue';
-import { readdirSync, readFileSync } from 'fs';
+import { readdirSync, readFileSync, renameSync } from 'fs';
 import { resolve } from 'path';
 import { defineConfig } from 'vite';
 import dts from 'vite-plugin-dts';
@@ -13,10 +13,12 @@ export default defineConfig({
     dts({
       tsconfigPath: './tsconfig.build.json',
       bundleTypes: true,
-      // fails the build when the generated declarations import a type by a node_modules path,
+      // the bundled declarations are named after each entry; the main entry's are moved to the `types` path.
+      // Fails the build when the generated declarations import a type by a node_modules path,
       // which does not resolve in a consumer's installation
       afterBuild: () => {
         const dist = resolve(import.meta.dirname, 'dist');
+        renameSync(resolve(dist, 'fastapi-viewsets.d.ts'), resolve(dist, 'index.d.ts'));
         const paths = readdirSync(dist, { recursive: true, encoding: 'utf-8' })
           .filter((file) => file.endsWith('.d.ts'))
           .flatMap((file) => readFileSync(resolve(dist, file), 'utf-8')
@@ -46,12 +48,15 @@ export default defineConfig({
     target: 'es2015',
     sourcemap: true,
     lib: {
-      entry: resolve(import.meta.dirname, 'vue/index.ts'),
+      entry: {
+        'fastapi-viewsets': resolve(import.meta.dirname, 'vue/index.ts'),
+        'vue-forms': resolve(import.meta.dirname, 'vue/vue-forms.ts'),
+      },
       formats: ['es'],
-      fileName: 'fastapi-viewsets',
     },
     rollupOptions: {
-      external: ['axios'],
+      external: ['axios', '@dynamicforms/vue-forms'],
+      output: { chunkFileNames: 'chunks/[name]-[hash].js' },
     }
   },
   test: {

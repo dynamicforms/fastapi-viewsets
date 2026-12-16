@@ -32,6 +32,7 @@ from fastapi_viewsets.middleware import (
     any_modifies_response_shape,
     Middleware,
     middleware_openapi_parameters,
+    middleware_openapi_responses,
     unwrap_viewset_result_type,
 )
 from fastapi_viewsets.mixins import (
@@ -41,6 +42,7 @@ from fastapi_viewsets.mixins import (
     ViewSetBase,
 )
 from fastapi_viewsets.mux_ws import register_viewset, resolve_register_muxws, resolve_register_rest
+from fastapi_viewsets.response_classes import merge_responses
 from fastapi_viewsets.routing import (
     BODY_DOCS_ATTRIBUTE,
     BodyDocsRoute,
@@ -61,6 +63,7 @@ from .primary_key_model_helper import (
     typecast_to_original_model,
 )
 from .query_model import query_model_dependency
+from .security import chain_security, gate_requirement, security_dependency
 from .sub_viewsets import sub_viewsets_of, SubViewSet
 
 T = TypeVar("T")
@@ -139,7 +142,7 @@ def _make_middleware_depends(cls: type, action_name: str):
     """
     A per-route FastAPI dependency running `Middleware.depends()` before the body is parsed.
     `@action_configuration`, the context processors and the command middleware are resolved per request,
-    `viewsets_security_scheme` when the route is built.
+    the security schemes when the route is built.
     """
 
     async def _run(request: Request) -> None:
@@ -147,7 +150,7 @@ def _make_middleware_depends(cls: type, action_name: str):
         context = await get_shared_context(request, cls, action_configuration, action_name)
         await _run_depends(request, cls, action_configuration, context)
 
-    middleware_depends = _with_security_scheme(_run)
+    middleware_depends = security_dependency(_run, action_name, resolve_action_configuration(cls, action_name))
     setattr(middleware_depends, MIDDLEWARE_DEPENDS_ATTRIBUTE, True)
     return middleware_depends
 
@@ -159,12 +162,15 @@ def _make_sub_viewset_gate(cls: type, mount: SubViewSet):
     Its context is built for this check only.
     """
 
+    def mount_configuration() -> dict:
+        return {**resolve_action_configuration(cls, mount.path), **mount.action_configuration}
+
     async def _run(request: Request) -> None:
-        action_configuration = {**resolve_action_configuration(cls, mount.path), **mount.action_configuration}
+        action_configuration = mount_configuration()
         context = await build_context(request, cls, action_configuration, mount.path)
         await _run_depends(request, cls, action_configuration, context)
 
-    gate = _with_security_scheme(_run)
+    gate = security_dependency(_run, mount.path, mount_configuration())
     setattr(gate, SUB_VIEWSET_GATE_ATTRIBUTE, (cls, mount.path))
     return gate
 
@@ -198,22 +204,6 @@ async def _run_depends(request: Request, cls: type, action_configuration: dict, 
         # Plain-function middleware has no depends().
         if isinstance(middleware, Middleware):
             await middleware.depends(request, cls, context)
-
-
-def _with_security_scheme(run):
-    """A dependency calling `run(request)`, behind `settings.viewsets_security_scheme` when one is set."""
-    scheme = settings.viewsets_security_scheme
-    if scheme is None:
-
-        async def dependency(request: Request) -> None:
-            await run(request)
-
-    else:
-
-        async def dependency(request: Request, _credential=Depends(scheme)) -> None:  # noqa: B008
-            await run(request)
-
-    return dependency
 
 
 PK_DESCRIPTION = "Primary key of the record."
@@ -529,6 +519,16 @@ def _route(
         wrapper.__shape_openapi_extra__ = shape_openapi_extra
         return wrapper, new_return_annotation
 
+    gate_responses = parent.gate_responses if parent is not None else {}
+
+    def middleware_responses(action_name: str) -> dict:
+        return merge_responses(
+            gate_responses,
+            middleware_openapi_responses(
+                settings.viewsets_command_middleware, cls, action_name, resolve_action_configuration(cls, action_name)
+            ),
+        )
+
     # A middleware with modifies_response_shape=True makes the declared return type unusable as response_model.
     build_schema(
         cls,
@@ -536,6 +536,7 @@ def _route(
         default_tags,
         get_wrapper,
         disable_response_model=any_modifies_response_shape(settings.viewsets_command_middleware),
+        middleware_responses=middleware_responses,
     )
 
     def is_schema_route(route) -> bool:
@@ -559,11 +560,13 @@ def _route(
     )
     base = base_path.rstrip("/")
     gates = parent.gates if parent is not None else ()
+    gate_requirements = parent.gate_requirements if parent is not None else ()
     chain = (*parent.chain, cls) if parent is not None else (cls,)
     mounts = sub_viewsets_of(cls)
     _check_mounts(cls, base, mounts, chain)
     # Routed first: otherwise `{base_path}/{pk}` would match `{base_path}/members` and answer 422.
     for mount in mounts.values():
+        mount_configuration = {**resolve_action_configuration(cls, mount.path), **mount.action_configuration}
         _route(
             router,
             f"{base}/{mount.path}",
@@ -577,6 +580,13 @@ def _route(
                 cls=cls,
                 tags=default_tags,
                 gates=(*gates, Depends(_make_sub_viewset_gate(cls, mount))),
+                gate_requirements=(*gate_requirements, gate_requirement(cls, mount.path, mount_configuration)),
+                gate_responses=merge_responses(
+                    gate_responses,
+                    middleware_openapi_responses(
+                        settings.viewsets_command_middleware, cls, mount.path, mount_configuration
+                    ),
+                ),
                 summary_prefix=" / ".join(
                     part for part in (parent.summary_prefix if parent else "", _summary_label(mount.path)) if part
                 ),
@@ -600,6 +610,16 @@ def _route(
         ]
         # build_schema has applied the package's error responses and @endpoint_docs.
         route_kwargs = route_to_add_api_route_kwargs(route, dependencies=dependencies)
+        requirements = (
+            *gate_requirements,
+            gate_requirement(cls, action_name, resolve_action_configuration(cls, action_name)),
+        )
+        if any(requirement is not None for requirement in requirements) and "security" not in (
+            route_kwargs.get("openapi_extra") or {}
+        ):
+            # A tuple replaces the `security` FastAPI generates from the schemes' dependencies.
+            security = tuple(chain_security([_documented(requirement) for requirement in requirements]))
+            route_kwargs["openapi_extra"] = {**(route_kwargs.get("openapi_extra") or {}), "security": security}
         if not is_schema_route(route):
             middleware_parameters = middleware_openapi_parameters(
                 settings.viewsets_command_middleware,
@@ -754,10 +774,25 @@ class _Parent:
     """The OpenAPI tags of the sub-viewset's routes: those of the viewset at the top of its mounts."""
     gates: tuple
     """The `Depends` of the checks of every viewset above the sub-viewset, the outermost first."""
+    gate_requirements: tuple
+    """What each of those checks accepts (`gate_requirement`), the outermost first."""
+    gate_responses: dict
+    """The OpenAPI `responses` the middleware of those checks declare, merged."""
     summary_prefix: str
     """What a default summary of the sub-viewset's routes starts with: `Members`, `Members / Active`."""
     chain: tuple[type, ...]
     """The classes above the sub-viewset, the outermost first."""
+
+
+def _documented(requirement: list | None) -> list:
+    """
+    A `gate_requirement` for `chain_security`: checks whose backends declare no scheme are documented by
+    `settings.viewsets_security_scheme`, as one required scheme, else need no credential in the document.
+    """
+    if requirement is not None:
+        return requirement
+    scheme = settings.viewsets_security_scheme
+    return [(scheme.scheme_name,)] if scheme is not None else [()]
 
 
 def _summary_label(path: str) -> str:

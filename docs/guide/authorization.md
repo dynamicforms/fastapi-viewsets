@@ -97,6 +97,13 @@ Raising `HTTPException` directly (rather than a `ViewSetResult` short-circuit) w
 in the pipeline, including inside `perform_*` itself - see
 [Action Configuration](./action-configuration#rejecting-a-request-just-raise).
 
+## OpenAPI
+
+`Authorization` declares the `403` `fastapi-viewsets.not_authorized` in the
+[OpenAPI responses](./command-middleware#openapi-responses-openapi-responses) of the operations with a callable check.
+A `403` that `perform_*` raises from `context.authorization` is the endpoint's own: document it with
+[`@endpoint_docs`](./endpoint-docs#error-responses).
+
 ## Why `403`, not `401`
 
 **`403 Forbidden`** - the caller *is* known (whatever "known" means for the anchor a check uses -

@@ -35,6 +35,10 @@ class AuthBackend(ABC):
         credentials in this request (the caller tries the next backend). Otherwise return a
         LazyObject that resolves (sync or async) to the authenticated user, or None if the
         credential turns out invalid/expired once actually resolved."""
+
+    def openapi_security_scheme(self) -> SecurityBase | None:
+        """The fastapi.security scheme documenting the credential in OpenAPI; None by default."""
+        return None
 ```
 
 `try_handle` returning non-`None` **claims** the request - no other backend is tried after that,
@@ -59,6 +63,36 @@ resolves to `None`. This processor only ever *gathers* that fact - see
 [`Session`](#rejecting-unauthenticated-requests-session) below for the piece that actually rejects
 the request because of it.
 
+## Per-viewset and per-action backends
+
+`settings.viewsets_auth_processors` is the default list. A viewset or a single action replaces it with the
+`@action_configuration` key `Authentication`, or with the shorthand `@authentication_classes(*backends)`, on the
+class or on a method:
+
+```python
+from fastapi_viewsets.action_configuration import action_configuration
+from fastapi_viewsets.context.auth import Authentication, authentication_classes
+from fastapi_viewsets.context.auth.jwt import JWTAuthBackend
+
+api_token = JWTAuthBackend(secret="...")
+
+@authentication_classes(api_token)              # every action of the viewset: bearer tokens only
+class ReportViewSet(...): ...
+
+class ItemViewSet(...):
+    @action_configuration({Authentication: [api_token]})   # this action only
+    async def perform_list(self, context): ...
+```
+
+The list replaces the default list for that action: a backend not in it does not resolve `context.user`, so a
+request carrying only its credential has no user (and `Session` answers `401`). An empty list authenticates
+nobody: `route_viewset` raises `ValueError` for an action with an empty list where `Session` requires a user, so the
+action is configured with `Session: False` or `Session.OPTIONAL` as well. The value follows the usual
+[merge order](./action-configuration) and may be a `ByAction`; for a [sub-viewset](./nested-viewsets#checks) the
+parent's checks read the parent's configuration for the mount's path, the child's own actions the child's
+configuration.
+`auth_context_processor` must be registered: it is the processor that reads the key.
+
 ## Backends
 
 ### `StaticUserAuthBackend`/`StaticUserCookieAuthBackend` - ad-hoc, fixed users
@@ -81,7 +115,9 @@ settings.viewsets_auth_processors = [
 ```
 
 `header_name=`/`cookie_name=` override the default names on either. Resolution is synchronous and
-needs no I/O - `context.user` is available the moment anything awaits it.
+needs no I/O - `context.user` is available the moment anything awaits it. In OpenAPI the header backend is the
+API key scheme `sessionToken` and the cookie backend `sessionCookie` (`scheme_name=` overrides either, also on
+`from_json_file(path, header_name=, scheme_name=)` / `from_json_file(path, cookie_name=, scheme_name=)`).
 
 ### `DjangoSessionAuthBackend`/`DjangoSessionCookieAuthBackend` - real Django sessions
 
@@ -106,6 +142,11 @@ from fastapi_viewsets.context.auth.django import DjangoSessionAuthBackend, Djang
 
 settings.viewsets_auth_processors = [DjangoSessionCookieAuthBackend(), DjangoSessionAuthBackend()]
 ```
+
+In OpenAPI the header backend is the API key scheme `sessionToken` and the cookie backend `sessionCookie`, named
+after `SESSION_COOKIE_NAME` when no `cookie_name` is given (`scheme_name=` overrides either). The cookie backend reads
+`SESSION_COOKIE_NAME` per request and when the OpenAPI document is generated, so Django's settings need not be
+configured when a viewset is decorated.
 
 Uses whichever backend `django.conf.settings.SESSION_ENGINE` names (DB, cache, Redis, ...), same as
 Django itself. Requires the `django` extra (`pip install "dynamicforms-fastapi-viewsets[django]"`)
@@ -134,10 +175,17 @@ from fastapi_viewsets.context.auth.jwt import JWTAuthBackend
 settings.viewsets_auth_processors = [JWTAuthBackend(secret="...", algorithm="HS256")]
 ```
 
-Across the Celery boundary (`celery_viewset`) the user travels as the token and the position of its
-backend in `settings.viewsets_auth_processors`, not the secret: the worker verifies the token with
-its own configured backend, so it needs the same `viewsets_auth_processors`. A position that holds
-no `JWTAuthBackend` there resolves the user to `None`.
+In OpenAPI it is the HTTP bearer scheme `bearerAuth` (bearer format `JWT`), or an API key scheme for a
+`header_name` other than `Authorization` (`scheme_name=` overrides the name).
+
+Across the Celery boundary (`celery_viewset`) the user travels as the token, the position of its
+backend in `settings.viewsets_auth_processors` and its `scheme_name`, not the secret: the worker verifies the
+token with the `JWTAuthBackend` at that position of its own settings, else with the `JWTAuthBackend` it constructed
+under that `scheme_name` (a backend of an `Authentication` configuration, constructed when the viewset module is
+imported). The worker therefore needs the same `viewsets_auth_processors` and the same viewset modules. Without a
+matching backend, or with several of one `scheme_name` but different secrets or algorithms, the user resolves to
+`None`; claims the process of the call already resolved (e.g. for `Session`) travel with the token and are not
+verified again.
 
 **Not a session replacement.** A bare, stateless JWT can't be revoked - there's no server-side
 record to delete, unlike `DjangoSessionAuthBackend`. If "logout"/password-change/force-logout
@@ -159,16 +207,24 @@ the JWT is just a fast, stateless-to-verify derivative of it.
 ### Writing your own backend
 
 Any class implementing `try_handle(request) -> LazyObject | None` works - it doesn't have to
-subclass `AuthBackend`'s concrete behavior beyond the contract itself:
+subclass `AuthBackend`'s concrete behavior beyond the contract itself. `openapi_security_scheme()` documents
+its credential (see [OpenAPI security](#openapi-security)):
 
 ```python
+from fastapi.security import APIKeyHeader
+
 class ApiKeyAuthBackend(AuthBackend):
     def try_handle(self, request: Request) -> LazyObject | None:
         api_key = request.headers.get("x-api-key")
         if api_key is None:
             return None  # not my kind of credential - let the next backend try
         return _ApiKeyUserLazy(api_key)
+
+    def openapi_security_scheme(self) -> APIKeyHeader:
+        return APIKeyHeader(name="X-Api-Key", scheme_name="apiKey", description="A key issued by the admin.")
 ```
+
+A subclass of a built-in backend overrides `openapi_security_scheme()` the same way, e.g. to add a description.
 
 Multiple backends run in order - list the more specific/faster ones first:
 
@@ -211,7 +267,8 @@ so a missing/expired session is rejected before FastAPI even parses the request 
 (the onion command-middleware chain) is a trivial passthrough, since `depends()` already made the
 only decision that matters. With this wired in alongside `auth_context_processor`, a request with
 no recognized/valid session gets a `401` before `perform_*` ever runs; a request with a valid one
-passes through untouched.
+passes through untouched. `Session` declares the `401` in the
+[OpenAPI responses](./command-middleware#openapi-responses-openapi-responses) of every operation it checks.
 
 ### Opting a viewset out: `@action_configuration({Session: False})`
 
@@ -240,6 +297,10 @@ class ItemViewSet(...):
     async def perform_list(self, context): ...   # public - other actions on this viewset still require a session
 ```
 
+`Session.OPTIONAL` lets a call without a user through as `False` does, for an action that uses the user when the
+call has one (e.g. login, which answers the current session). The two differ only in the
+[OpenAPI security](#openapi-security) of the operation. Neither declares the `401`.
+
 ### Why `401`, not `403`
 
 **`401 Unauthorized`** - the credential itself no longer establishes who's calling: missing,
@@ -247,6 +308,40 @@ garbage, or expired. That's exactly the case here. This is *not* the same questi
 [Authorization](./authorization) asks (`403 Forbidden` - the caller *is* known, but isn't allowed
 to do this specific thing) - a rejected session has no verified identity yet to even check
 permissions against.
+
+## OpenAPI security
+
+`route_viewset` documents every operation with the security schemes that the backends in effect for its action
+declare (`openapi_security_scheme()`), one alternative per scheme, in backend order:
+
+| `Session` for the action | `security` of the operation |
+| --- | --- |
+| required (the default, `True`) | `[{"sessionCookie": []}, {"sessionToken": []}]` |
+| `Session.OPTIONAL`, or no `Session` in `viewsets_command_middleware` nor in the configuration | `[{}, {"sessionCookie": []}, {"sessionToken": []}]` |
+| `False` | `[]` |
+| an empty `Authentication` list with `False` or `Session.OPTIONAL` | `[]` |
+
+An operation of a [sub-viewset](./nested-viewsets#checks) passes the checks of every viewset above it and its own,
+so its `security` requires a credential of each: every alternative takes one alternative of each set of checks, the
+scheme names merged into one requirement object. With the parent authenticated by `bearerAuth` and the sub-viewset by
+the default backends, both required, it is `[{"bearerAuth": [], "sessionCookie": []}, {"bearerAuth": [],
+"sessionToken": []}]`; a sub-viewset with `{Session: False}` under that parent documents `[{"bearerAuth": []}]`.
+Repeated alternatives appear once, and an alternative that includes another one's schemes is left out: a parent and a
+sub-viewset with the same backends document those backends' alternatives once. The `401` of a parent's `Session`
+is declared on the sub-viewset's operations as well.
+
+Each scheme is a dependency of the route, so `components.securitySchemes` lists every declared scheme, in the
+application's document and in `/schema`. The dependency runs a copy of the scheme with `auto_error=False` and its
+value is not read: a missing credential is `Session`'s to reject. Two backends with the same `scheme_name` give one
+scheme, the first backend's; give distinct credentials distinct names. A `security` declared with
+[`@endpoint_docs`](./endpoint-docs) `openapi_extra` replaces the derived one. Like the rest of the OpenAPI
+document, the schemes and the `Session` instances are read when a viewset is decorated (the cookie name of
+`DjangoSessionCookieAuthBackend` when the document is generated).
+
+`settings.viewsets_security_scheme` is superseded by the schemes of the backends. It still applies to every
+route whose backends in effect declare no scheme (custom backends without `openapi_security_scheme()`), as one
+required scheme, with its own `auto_error`; not to an action with an empty `Authentication` list. Where the
+backends declare a scheme, the derived security is used and `viewsets_security_scheme` is not attached.
 
 ## Putting it together
 

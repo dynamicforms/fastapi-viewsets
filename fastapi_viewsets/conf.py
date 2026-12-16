@@ -11,9 +11,11 @@ if TYPE_CHECKING:
     from .events.authorizers import EventAuthorizer
     from .events.delivery import DeliveryFilter, EventListener
     from .events.store import EventStore
+    from .exceptions import DfViewSetError
     from .middleware import CommandMiddleware
 
 ContextProcessor = Callable[["Request", Any], Awaitable[dict[str, Any]]]
+ErrorTranslator = Callable[[Exception], "DfViewSetError | None"]
 
 
 class Settings:
@@ -28,8 +30,8 @@ class Settings:
         """Decodes context values on the Celery worker; None is the standard decoder."""
         self.viewsets_command_middleware: list[CommandMiddleware] = []
         """
-        Wraps every request-facing execution. The list is read on every call; the `modifies_response_shape`
-        and `openapi_parameters` of its entries when a viewset is decorated.
+        Wraps every request-facing execution. The list is read on every call; the `modifies_response_shape`,
+        `openapi_parameters` and `openapi_responses` of its entries when a viewset is decorated.
         """
         self.viewsets_idempotency_ttl: float = 86400
         """Seconds an `Idempotency` outcome is kept; a later repeat runs the action again."""
@@ -40,8 +42,13 @@ class Settings:
         """
         self.viewsets_auth_processors: list[AuthBackend] = []
         """
-        Tried in order by `auth_context_processor` to resolve `context.user`; the first backend that claims
-        the request decides.
+        Tried in order by `auth_context_processor` to resolve `context.user` for an action without an
+        `Authentication` configuration; the first backend that claims the request decides.
+        """
+        self.viewsets_error_translators: list[ErrorTranslator] = []
+        """
+        Asked in order for the `DfViewSetError` an exception is answered with, wherever the package turns an exception
+        into an `ApiErrorBody` (`error_responses.translate_error`); the first that returns one decides.
         """
         self.default_action_configuration: dict[Any, Any] = {}
         """The configuration every action starts from."""
@@ -60,8 +67,8 @@ class Settings:
         """
         self.viewsets_security_scheme: SecurityBase | None = None
         """
-        Security scheme added to every route for the OpenAPI "Authorize" flow only. Read at decoration
-        time.
+        Superseded by the backends' `openapi_security_scheme()`: the security scheme added, for the OpenAPI
+        "Authorize" flow only, to every route whose backends declare none. Read at decoration time.
         """
         self.viewsets_event_store: EventStore | None = None
         """

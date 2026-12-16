@@ -7,16 +7,12 @@ from urllib.parse import urlsplit
 
 from asgiref.sync import sync_to_async
 from fastapi import APIRouter, FastAPI, WebSocket
-from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
-from fastapi.openapi.utils import get_openapi
-from fastapi.responses import HTMLResponse
 from muxws import accept, Stream
 from pydantic import BaseModel, Field
 
 from demo.backend import postgres_demo
 from demo.backend.benchmark.api import router as benchmark_router
 from demo.backend.django_setup import ensure_database, MusicTrackRow
-from demo.backend.openapi_docs import add_try_links, REDOC_HEAD, SWAGGER_HEAD
 from demo.backend.viewsets import (
     DB_TASK_PREFIX,
     MEMORY_TASK_PREFIX,
@@ -26,6 +22,7 @@ from demo.backend.viewsets import (
     USE_CELERY,
 )
 from fastapi_viewsets.decorators.route_viewset import route_viewset
+from fastapi_viewsets.docs_pages import docs_routes
 from fastapi_viewsets.endpoint_docs import apply_viewset_tags
 from fastapi_viewsets.error_responses import install_error_handlers
 from fastapi_viewsets.events import check_events, register_events, start_events, stop_events
@@ -83,40 +80,11 @@ async def _result_readers():
     await stop_result_reader()
 
 
-# Both doc pages are served by hand: FastAPI's built-ins have no hook for the extra <head> the
-# "Try it in Swagger UI" link needs (see demo/backend/openapi_docs.py).
 app = FastAPI(title="Demo ViewSet App", lifespan=lifespan, docs_url=None, redoc_url=None)
 # the errors of the routes outside the viewsets, and of a path no route matches, in the viewsets' body
 install_error_handlers(app)
-
-
-def custom_openapi():
-    if not app.openapi_schema:
-        # Replacing app.openapi bypasses app.openapi_tags; without tags= the group descriptions vanish.
-        app.openapi_schema = add_try_links(
-            get_openapi(
-                title=app.title,
-                version=app.version,
-                routes=app.routes,
-                tags=app.openapi_tags,
-            )
-        )
-    return app.openapi_schema
-
-
-app.openapi = custom_openapi
-
-
-@app.get("/docs", include_in_schema=False)
-async def swagger_ui_page() -> HTMLResponse:
-    html = get_swagger_ui_html(openapi_url="/openapi.json", title=f"{app.title} - Swagger UI")
-    return HTMLResponse(html.body.decode().replace("</head>", SWAGGER_HEAD + "</head>"))
-
-
-@app.get("/redoc", include_in_schema=False)
-async def redoc_page() -> HTMLResponse:
-    html = get_redoc_html(openapi_url="/openapi.json", title=f"{app.title} - ReDoc")
-    return HTMLResponse(html.body.decode().replace("</head>", REDOC_HEAD + "</head>"))
+# Swagger UI at /docs, ReDoc at /redoc with a "Try it in Swagger UI" link on every operation
+docs_routes(app)
 
 
 router = APIRouter()

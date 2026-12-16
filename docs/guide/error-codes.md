@@ -38,7 +38,8 @@ over [muxws](./muxws) alike:
 | `detail_params` | the values `detail` was built from; `{}` without any |
 | `field_errors` | the failures of a request that failed validation, by field name (see [Field errors](#field-errors)); `{}` for every other error |
 
-The body is built from the exception the request raised:
+The body is built from the exception the request raised, after the [error translators](#error-translators) had their
+turn:
 
 | Exception | Status | `detail_code` | `detail_params` |
 | --- | --- | --- | --- |
@@ -65,6 +66,8 @@ with the body, without any registration by the application:
 
 - the package's handler of `HTTPException` and of `RequestValidationError` replaces FastAPI's default handlers for
   the request, and also handles Django's and adorm's `ValidationError` when they are installed;
+- an exception an [error translator](#error-translators) translates is answered as its translation, by the handler
+  of `HTTPException` or of its class;
 - an exception without a handler is answered with 500 `fastapi-viewsets.unhandled_error` and re-raised.
 
 A handler the application registered itself takes precedence, as Starlette's lookup gives it: a handler for a class
@@ -96,8 +99,10 @@ installed, as `fastapi-viewsets.http_error` with `detail` Starlette's text and t
 | a method the route of the path does not serve | 405 | `{"detail": "Method Not Allowed", "detail_code": "fastapi-viewsets.http_error", "detail_params": {"status": 405}, "field_errors": {}}`, with `Allow` |
 
 A viewset's `NotFoundError` (`fastapi-viewsets.not_found`, an item with no such `pk`) is an error of the viewset's
-route and carries its own code either way. A handler the application registers after `install_error_handlers`
-replaces the installed one for its class.
+route and carries its own code either way. On these routes an exception an [error translator](#error-translators)
+translates is answered with its translation by the handler of `Exception`, which Starlette's `ServerErrorMiddleware`
+runs: the original exception is re-raised after the response, so the server logs it. A handler the application
+registers after `install_error_handlers` replaces the installed one for its class.
 
 ### Namespaces
 
@@ -205,7 +210,7 @@ The errors that end a call to a `celery_viewset` action without its result, by `
 | `fastapi-viewsets.action_interrupted` | `time_limit` | exceeded its soft or hard time limit (504) |
 | | `terminated` | was terminated (503) |
 | | `lost` | lost the worker process executing it (503) |
-| `fastapi-viewsets.action_failed` | `error` | raised an error that is not an `HTTPException`, a `RequestValidationError` or Django's or adorm's `ValidationError`; `detail` names the task only, the error is logged in the worker |
+| `fastapi-viewsets.action_failed` | `error` | raised an error that is not an `HTTPException`, a `RequestValidationError` or Django's or adorm's `ValidationError` and that no [error translator](#error-translators) translates; `detail` names the task only, the error is logged in the worker |
 | | `result` | returned a result that cannot be serialized (e.g. a `StreamingResponse`), or that the caller cannot deserialize |
 | | `executor` | did not complete because the worker failed around it, or `Middleware.executor_started()` raised |
 
@@ -259,7 +264,64 @@ when it was raised:
 | a `DfViewSetError` | `status_code`, `detail`, `headers`, `class`, `code`, `params` | the class `class` names where `fastapi_viewsets.exceptions` defines it, else `DfViewSetError` |
 | another `HTTPException` | `status_code`, `detail`, `headers` | `HTTPException` |
 | `RequestValidationError`, or Django's or adorm's `ValidationError` converted to a `RequestValidationError` of its field errors | `status_code` 422, pydantic's errors as `detail`, `headers` null, `class` `"RequestValidationError"` | `RequestValidationError` |
+| an exception an [error translator](#error-translators) translates | the fields of its translation | as for its translation |
 | any other exception (an idempotency record; a `celery_viewset` worker answers it as `ActionFailedError`) | the fields of `UnhandledError` | `UnhandledError` |
+
+### Error translators
+
+An application whose code raises exceptions of its own domain, which are not `DfViewSetError`s, maps them to
+`DfViewSetError`s in one place with `settings.viewsets_error_translators`, instead of a `try`/`except` in every action:
+
+```python
+from fastapi_viewsets.conf import settings
+from fastapi_viewsets.exceptions import DfViewSetError, NotFoundError
+
+
+class PriceListInUseError(DfViewSetError):
+    def __init__(self, pk: int):
+        super().__init__(409, f"Price list {pk} is in use", "app.price_list_in_use", {"pk": pk})
+
+
+def translate_domain_errors(error: Exception) -> DfViewSetError | None:
+    if isinstance(error, domain.PriceListNotFound):
+        return NotFoundError(error.pk)
+    if isinstance(error, domain.PriceListInUse):
+        return PriceListInUseError(error.pk)
+    return None
+
+
+settings.viewsets_error_translators = [translate_domain_errors]
+```
+
+A translator is `Callable[[Exception], DfViewSetError | None]` (`fastapi_viewsets.conf.ErrorTranslator`). The
+translators are asked in list order; the first that returns a `DfViewSetError` decides, `None` passes the exception
+on to the next one. A translator that raises, or returns anything else, is logged by the logger
+`fastapi_viewsets.error_responses` and the next one is asked. Without an answer the exception is answered as before
+(500 `fastapi-viewsets.unhandled_error`).
+
+Only an `Exception` the package does not answer itself is translated: not an `HTTPException` (a `DfViewSetError`
+included), a `RequestValidationError` or Django's or adorm's `ValidationError`. The translation carries the original
+exception as its `__cause__` (unless the translator set one), so a log of the translation shows both.
+
+`translate_error(error)` (`fastapi_viewsets.error_responses`) returns the translation, or `error` itself. Every place
+the package turns an exception into an `ApiErrorBody` uses it:
+
+- an exception out of an action, its command middleware (`depends()`, `__call__`, `execute()`), the context
+  processors or the route's dependencies is answered as its translation, raised from the original exception: a
+  handler the application registered for `HTTPException` or for the `DfViewSetError` subclass receives the
+  translation, a handler registered for the original exception's class receives nothing;
+- `error_body()`, `error_status()` and `error_response()` translate their argument, and `error_entry()` builds its
+  examples with `error_body()`: `error_entry(409, "...", domain.PriceListInUse(42))` documents the translated body;
+- the routes `install_error_handlers` covers answer with the translation;
+- an [idempotency](./idempotency) record stores the translation;
+- `ImplMixin.perform_bulk_destroy` answers the translation as the `ApiErrorBody` of its key;
+- a scoped topic's gate refuses with the translation (a 4xx refusal drops the subscription; see
+  [Events](./events));
+- a `celery_viewset` worker answers the translation as the action's error, as the `DfViewSetError` it is (see
+  [Custom errors](#custom-errors)), instead of `fastapi-viewsets.action_failed`.
+
+The worker translates with its own `settings.viewsets_error_translators`: a worker process sets the same translators
+as the FastAPI process. The list is read on every use.
 
 ## Frontend
 
@@ -502,49 +564,54 @@ toFieldErrors(body);
 // }
 ```
 
-A name is a path through the members of a vue-forms form: a `Group` member by its name, a `List`
-row by its index. vue-forms' [`elementAt()`](:vue-forms:/api/container.html#elementat-root-path-fieldbase-undefined)
-returns the element at a name, the form itself for `''`, and `undefined` for a name the form does not hold; the errors
-of such a name belong to the form itself. A `SubmitAction` sends the form through a ViewSet and, where the server
-refuses it, writes the server's errors to the form before it throws. The example needs `@dynamicforms/vue-forms`
-3.0.0-alpha.4 or later:
+The codes are:
+
+- the [field error codes](#field-error-codes), with their params;
+- `pydantic.<type>`, with pydantic's `ctx` as params;
+- `django.<code>`, with Django's params (JSON values only);
+- the application's namespaced codes, with the custom error's `ctx` or Django's params.
+
+The `params` of `pydantic.custom_error` are `{type, ctx}`; `type` is the application's custom type. A translation of
+`pydantic.custom_error` can select its text by `params.type`.
+
+### Errors on a form
+
+`applyErrorBody(root, error)` from `@dynamicforms/fastapi-viewsets/vue-forms` writes the errors of a failed call to a
+`@dynamicforms/vue-forms` form (3.0.0-alpha.4 or later; an optional peer dependency, imported only by this entry).
+`error` is what the call threw, read with `errorBodyOf`, or an `ApiErrorBody`. Every error is written as a
+`ValidationError` of origin `'server'` with the entry's `code`, `params` and `detail`:
+
+1. The errors of origin `'server'` are removed from `root` and every element below it. Errors of other origins stay.
+2. Each key of `field_errors` is a path through the form: a `Group` member by its name, a `List` row by its index
+   (`items.1.title`), `root` for `''`. The key's errors go to that element, after the errors it holds.
+3. A key that continues below an element that is neither a `Group` nor a `List` names that element: `tags.0`, an
+   item of the array a field `tags` holds, goes to `tags`.
+4. The errors of a key that continues below a `Group` or a `List` to a member or row it does not hold go to `root`.
+5. A body without field errors goes to `root` as one error, `toErrorDescription(body)`.
+
+All writes are one vue-forms transaction. The function returns the errors it wrote to `root`, in order, for an
+application that shows them outside the form's fields.
+
+The [row keys](#field-names) of a bulk action resolve against a form of the rows: a `List` by index for
+`bulk_create`, a `Group` keyed by primary key for `bulk_update` and `bulk_partial_update`.
+
+A `SubmitAction` sends the form through a ViewSet and, where the server refuses it, writes the server's errors to the
+form before it throws:
 
 ```ts
-import {
-  type ErrorDescription,
-  errorBodyOf,
-  toErrorDescription,
-  toFieldErrors,
-} from '@dynamicforms/fastapi-viewsets';
-import {
-  Action,
-  elementAt,
-  type FieldBase,
-  Group,
-  SubmitAction,
-  ValidationError,
-} from '@dynamicforms/vue-forms';
-
-function addErrors(element: FieldBase, errors: ErrorDescription[]) {
-  element.errors = [
-    ...element.errors,
-    ...errors.map((e) => new ValidationError(e.code, e.params, e.detail, e.origin)),
-  ];
-}
+import { applyErrorBody } from '@dynamicforms/fastapi-viewsets/vue-forms';
+import { Action, Field, Group, SubmitAction } from '@dynamicforms/vue-forms';
 
 const save = new Action({
   value: { label: 'Save', defaultConfirm: true },
   actions: [
     new SubmitAction(
-      (action) => action.parent?.parent,
+      (action) => action.parent,
       async (value, target) => {
         try {
           return await itemsApi.update(value.id, value);
         } catch (error) {
-          const body = errorBodyOf(error);
-          const fields = Object.entries(toFieldErrors(body));
-          for (const [name, errors] of fields) addErrors(elementAt(target, name) ?? target, errors);
-          if (fields.length === 0) addErrors(target, [toErrorDescription(body)]);
+          applyErrorBody(target, error);
           throw error;
         }
       },
@@ -552,7 +619,7 @@ const save = new Action({
   ],
 });
 
-const form = new Group({ /* the item's fields */ actions: new Group({ save }) });
+const form = new Group({ id: new Field({ value: 0 }), name: new Field({ value: '' }), save });
 ```
 
 `execute()` of the action, and `form.confirm()`, resolve with a `SubmitFailedException` whose
@@ -563,17 +630,9 @@ invalid, so the form is not sent again until the user has changed a value the se
 Whether an error of origin `'server'` counts toward `valid` and when it is removed is set by
 vue-forms' [`ErrorPolicy`](:vue-forms:/api/validators.html#errorpolicy). By default it counts, and
 an element drops it when the element, or a member below it, is marked touched while the element
-holds a value other than the one it held when the error was written.
-
-The codes are:
-
-- the [field error codes](#field-error-codes), with their params;
-- `pydantic.<type>`, with pydantic's `ctx` as params;
-- `django.<code>`, with Django's params (JSON values only);
-- the application's namespaced codes, with the custom error's `ctx` or Django's params.
-
-The `params` of `pydantic.custom_error` are `{type, ctx}`; `type` is the application's custom type. A translation of
-`pydantic.custom_error` can select its text by `params.type`.
+holds a value other than the one it held when the error was written. An error `applyErrorBody` writes to `root` for a
+call without a response (`fastapi-viewsets.no_response`) also counts, so a form under the default rule is not sent
+again until a value changes; an `ErrorPolicy` with `validEffect: false` for `'server'` leaves it sendable.
 
 ### Codes
 

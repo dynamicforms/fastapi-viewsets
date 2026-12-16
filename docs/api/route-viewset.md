@@ -93,7 +93,9 @@ route_viewset(APIRouter(prefix="/orgs/{org_slug}"), "/tags", pk_field_name="id")
   The same tag goes to the operations of `/schema` and to the muxws registration. An empty tag name gives the routes
   no tag.
 - Gives every route a dependency that runs each configured `Middleware`'s `depends()` before the request body is parsed,
-  plus `settings.viewsets_security_scheme` when one is set. That dependency is the last entry of the route's
+  behind the security schemes of the action's authentication backends, else behind
+  `settings.viewsets_security_scheme` when one is set (see
+  [OpenAPI security](../guide/authentication#openapi-security)). That dependency is the last entry of the route's
   `dependencies` and carries the attribute named by `MIDDLEWARE_DEPENDS_ATTRIBUTE`
   (`"__viewset_middleware_depends__"`, in `fastapi_viewsets.decorators.route_viewset`) set to `True`.
 - Describes the `pk` path parameter with the `Field(description=...)` of the response model's primary key field, else
@@ -106,9 +108,9 @@ route_viewset(APIRouter(prefix="/orgs/{org_slug}"), "/tags", pk_field_name="id")
   parameter of another type), and for `name` that a body with another schema or another schema of the viewset's
   document already has; a `body` of the `'*'` entry is skipped on an endpoint without a request body.
 - Documents every operation with the package's error responses (`VIEWSET_ERROR_RESPONSES` under the endpoint's own
-  entries) and then with `@endpoint_docs`: its `responses` merged with `merge_responses()` into the entries of the same
-  status, its `openapi_extra` merged into the route's, and the middleware parameters appended after it. The
-  application's OpenAPI document and `/schema` carry the same operation.
+  entries), then with the middleware responses (below), then with `@endpoint_docs`: its `responses` merged with
+  `merge_responses()` into the entries of the same status, its `openapi_extra` merged into the route's, and the
+  middleware parameters appended after it. The application's OpenAPI document and `/schema` carry the same operation.
 - Leaves out a filter parameter whose type resolves to `None` (a `ListMixin` without `TFilter`).
 - Reads the filter model of an endpoint parameter annotated `Annotated[Model, Query()]` (a list's `TFilter`, a
   lookup's `TLookupFilter`) from the query string: every field of the model is a query parameter, documented with its
@@ -124,6 +126,12 @@ route_viewset(APIRouter(prefix="/orgs/{org_slug}"), "/tags", pk_field_name="id")
 - Adds the OpenAPI parameters of the entries of `settings.viewsets_command_middleware` to every operation but
   `/schema`, a parameter of the same name and location once: `openapi_parameters_for(viewset, action, configuration)`
   of a `Middleware`, the `openapi_parameters` attribute of a function middleware.
+- Merges the OpenAPI responses of the entries of `settings.viewsets_command_middleware` and of the `Middleware`
+  instances `@action_configuration` injects into every operation but `/schema`, with `merge_responses()`:
+  `openapi_responses_for(viewset, action, configuration)` of a `Middleware`, the `openapi_responses` attribute of a
+  function middleware. The entry of status `"2XX"` is merged into the route's success status and into each other
+  `2xx` entry. A sub-viewset's operations also get what the middleware declares for each viewset above it, for the
+  action named by the mount path with the mount's `action_configuration` over the viewset's own.
 - Leaves the cursor codes (`CURSOR_ERROR_RESPONSES`) out of the list endpoint's responses when the viewset does not serve
   the cursor shape.
 - Raises `ValueError` when `lifecycle` is none of `"singleton"`, `"per-request"`, `"instance-key"`, when
@@ -213,11 +221,11 @@ A route of a sub-viewset carries, after the application's, `include_router`'s, t
 own dependencies, one dependency per viewset it is mounted under, the outermost first, each with the
 attribute `SUB_VIEWSET_GATE_ATTRIBUTE` (`"__viewset_sub_viewset_gate__"`, in
 `fastapi_viewsets.decorators.route_viewset`) set to `(parent class, path)`, and its own
-`MIDDLEWARE_DEPENDS_ATTRIBUTE` dependency last. A gate dependency runs
-`settings.viewsets_security_scheme` when one is set, the context processors and `depends()` of the
-effective middlewares, with the parent class as the viewset, `path` as the action name and the
-parent's class-level `@action_configuration` with `action_configuration` merged over it as the
-configuration, against a context built for it alone.
+`MIDDLEWARE_DEPENDS_ATTRIBUTE` dependency last. A gate dependency runs the security schemes of the
+backends in effect for `path` (else `settings.viewsets_security_scheme` when one is set), the context
+processors and `depends()` of the effective middlewares, with the parent class as the viewset, `path` as
+the action name and the parent's class-level `@action_configuration` with `action_configuration` merged
+over it as the configuration, against a context built for it alone.
 
 A sub-viewset's routes take the OpenAPI tags of the viewset at the top of its mounts, and its class
 docstring registers no tag. A route without a summary of its own is summarised as the mounted paths,

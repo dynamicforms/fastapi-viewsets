@@ -248,11 +248,12 @@ class CommandInvalidError(DfViewSetError):
 def _error_to_jsonable(error: BaseException) -> dict[str, Any]:
     """
     `error` as JSON fields (`status_code`, `detail`, `headers`, plus `class`, `code`, `params` for a
-    `DfViewSetError`), for `_error_from_jsonable` in another process or later. A Django or adorm
-    `ValidationError` becomes a `RequestValidationError`, any other non-HTTP error an `UnhandledError`.
+    `DfViewSetError`), for `_error_from_jsonable` in another process or later; `error` after `translate_error()`. A
+    Django or adorm `ValidationError` becomes a `RequestValidationError`, any other non-HTTP error an `UnhandledError`.
     """
-    from .error_responses import _is_validation_error, _validation_errors
+    from .error_responses import _is_validation_error, _validation_errors, translate_error
 
+    error = translate_error(error)
     if _is_validation_error(error):
         error = RequestValidationError(_validation_errors(error))
     if isinstance(error, RequestValidationError):

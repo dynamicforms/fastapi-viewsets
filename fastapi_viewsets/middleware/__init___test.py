@@ -2,14 +2,17 @@ import asyncio
 
 import pytest
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from starlette.responses import Response
 
+from fastapi_viewsets.action_configuration import action_configuration
+from fastapi_viewsets.collection_viewset import CollectionViewSet
 from fastapi_viewsets.conf import settings
-from fastapi_viewsets.context import Context, SerializableObject
-from fastapi_viewsets.decorators import route_viewset
+from fastapi_viewsets.context import ByAction, Context, SerializableObject
+from fastapi_viewsets.decorators import route_viewset, ViewSetRouter
+from fastapi_viewsets.endpoint_docs import endpoint_docs
 from fastapi_viewsets.middleware import (
     ActionTransition,
     any_modifies_response_shape,
@@ -21,6 +24,8 @@ from fastapi_viewsets.middleware import (
     ViewSetResult,
 )
 from fastapi_viewsets.middleware.cookies_test import comparable_set_cookies
+from fastapi_viewsets.mixins import CreateMixin, ListMixin, RetrieveMixin
+from fastapi_viewsets.response_classes import error_entry
 
 
 @pytest.fixture(autouse=True)
@@ -589,3 +594,175 @@ def test_a_middleware_sets_and_deletes_cookies_with_options():
         ]
     )
     assert _login_response_schema(app) == {"$ref": "#/components/schemas/LoginResult"}
+
+
+# ---------------------------------------------------------------------------
+# OpenAPI responses: openapi_responses_for / openapi_responses
+# ---------------------------------------------------------------------------
+
+
+class Note(BaseModel):
+    id: int
+    title: str
+
+
+class Tenant(Middleware):
+    """Answers 400 for an unknown tenant and names the tenant it chose in `X-Tenant-Fallback`."""
+
+    openapi_responses = {
+        **error_entry(400, "No such tenant.", HTTPException(400, "No such tenant")),
+        "2XX": {"headers": {"X-Tenant-Fallback": {"schema": {"type": "string"}, "description": "The tenant."}}},
+    }
+
+    def __init__(self):
+        self.calls = []
+
+    async def __call__(self, _request, _viewset, _context, call_next):
+        return await call_next()
+
+    def openapi_responses_for(self, viewset, action, configuration):
+        self.calls.append((viewset.__name__, action, configuration))
+        return {} if configuration is False else self.openapi_responses
+
+
+def notes_openapi(*decorators) -> dict:
+    """The OpenAPI paths of a notes viewset (list, create, retrieve and a custom `archive` answering 201)."""
+    router = APIRouter()
+
+    class NotesViewSet(
+        CollectionViewSet[int, Note], ListMixin[int, Note], CreateMixin[int, Note], RetrieveMixin[int, Note]
+    ):
+        __router = APIRouter()
+
+        def __init__(self):
+            super().__init__(container={}, pk_field="id")
+
+        @__router.post("archive", status_code=201)
+        async def archive(self) -> Note:
+            return Note(id=1, title="")
+
+    viewset = NotesViewSet
+    for decorate in (*reversed(decorators), route_viewset(router, "/notes", pk_field_name="id")):
+        viewset = decorate(viewset)
+    app = FastAPI()
+    app.include_router(router)
+    return app.openapi()["paths"]
+
+
+def test_a_middleware_declares_its_responses_per_operation_but_not_on_schema():
+    tenant = Tenant()
+    settings.viewsets_command_middleware = [tenant]
+    paths = notes_openapi(action_configuration({Tenant: ByAction(retrieve=False, default=None)}))
+
+    assert paths["/notes"]["get"]["responses"]["400"]["description"] == "No such tenant."
+    assert "400" not in paths["/notes/{pk}"]["get"]["responses"]
+    assert "400" not in paths["/notes/schema"]["get"]["responses"]
+    assert ("NotesViewSet", "retrieve", False) in tenant.calls
+    assert ("NotesViewSet", "list_items", None) in tenant.calls
+    assert "schema" not in [action for _cls, action, _config in tenant.calls]
+
+
+def test_a_2xx_entry_applies_to_the_success_response_of_each_operation():
+    plain = notes_openapi()
+    settings.viewsets_command_middleware = [Tenant()]
+    paths = notes_openapi()
+
+    for path, method, status in (("/notes", "get", "200"), ("/notes/archive", "post", "201")):
+        responses = paths[path][method]["responses"]
+        assert "2XX" not in responses
+        success = dict(responses[status])
+        assert set(success.pop("headers")) == {"X-Tenant-Fallback"}
+        assert success == plain[path][method]["responses"][status]
+
+
+def test_middleware_responses_merge_over_the_mixins_and_under_endpoint_docs():
+    """Per status: the mixin's entry, then the middleware's, then `@endpoint_docs` `responses` (`'*'` first);
+    `replace_responses` drops the middleware's entry too."""
+
+    class Missing(Middleware):
+        openapi_responses = {
+            **error_entry(404, "The tenant has no such note."),
+            **error_entry(409, "The tenant is locked."),
+            **error_entry(400, "No such tenant."),
+        }
+
+        async def __call__(self, _request, _viewset, _context, call_next):
+            return await call_next()
+
+    settings.viewsets_command_middleware = [Missing()]
+    paths = notes_openapi(
+        endpoint_docs(
+            {
+                "*": {"responses": error_entry(409, "The note is archived.")},
+                "retrieve": {"replace_responses": {400: None}},
+            }
+        )
+    )
+
+    retrieve = paths["/notes/{pk}"]["get"]["responses"]
+    assert retrieve["404"]["description"].split("\n\n") == [
+        "No item has the primary key `pk`: `fastapi-viewsets.not_found`.",
+        "The tenant has no such note.",
+    ]
+    assert retrieve["409"]["description"] == "The tenant is locked.\n\nThe note is archived."
+    assert "400" not in retrieve
+    assert paths["/notes"]["get"]["responses"]["400"]["description"] == "No such tenant."
+
+
+def test_a_middleware_injected_by_action_configuration_declares_its_responses():
+    settings.viewsets_command_middleware = []
+
+    class Audit(Middleware):
+        openapi_responses = error_entry(423, "The audit log is full.")
+
+        async def __call__(self, _request, _viewset, _context, call_next):
+            return await call_next()
+
+    paths = notes_openapi(action_configuration({Audit(): True}))
+
+    assert paths["/notes"]["get"]["responses"]["423"]["description"] == "The audit log is full."
+
+
+def test_a_function_middleware_declares_responses_of_every_operation():
+    async def maintenance(_request, _viewset, _context, call_next):
+        return await call_next()
+
+    maintenance.openapi_responses = error_entry(503, "Maintenance.")
+    settings.viewsets_command_middleware = [maintenance]
+    paths = notes_openapi()
+
+    assert paths["/notes"]["get"]["responses"]["503"]["description"] == "Maintenance."
+    assert paths["/notes/{pk}"]["get"]["responses"]["503"]["description"] == "Maintenance."
+
+
+@pytest.mark.parametrize(
+    ("mount_configuration", "documented"),
+    [({}, True), ({Tenant: False}, False)],
+)
+def test_a_sub_viewset_operation_declares_the_responses_of_its_parents_checks(mount_configuration, documented):
+    """The parent's `depends()` runs for the mount's path on a sub-viewset request, so the sub-viewset's operations
+    declare what the parent's middleware answers there, also when the sub-viewset itself opts out."""
+    tenant = Tenant()
+    settings.viewsets_command_middleware = [tenant]
+    router = APIRouter()
+
+    @action_configuration({Tenant: False})
+    class MembersViewSet(CollectionViewSet[int, Note], ListMixin[int, Note]):
+        def __init__(self):
+            super().__init__(container={}, pk_field="id")
+
+    @route_viewset(router, "/accounts", pk_field_name="id")
+    class AccountsViewSet(CollectionViewSet[int, Note], ListMixin[int, Note]):
+        __router = ViewSetRouter()
+        __router.sub_viewset("members", MembersViewSet, pk_field_name="id", action_configuration=mount_configuration)
+
+        def __init__(self):
+            super().__init__(container={}, pk_field="id")
+
+    app = FastAPI()
+    app.include_router(router)
+    responses = app.openapi()["paths"]["/accounts/members"]["get"]["responses"]
+
+    assert ("400" in responses) is documented
+    assert ("AccountsViewSet", "members", mount_configuration.get(Tenant)) in tenant.calls
+    assert ("MembersViewSet", "list_items", False) in tenant.calls

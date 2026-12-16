@@ -27,7 +27,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from ...action_configuration import resolve_action_configuration
 from ...conf import settings
 from ...context import Context, deserialize_context, from_jsonable
-from ...error_responses import _is_validation_error, _validation_errors
+from ...error_responses import _is_validation_error, _validation_errors, translate_error
 from ...exceptions import ActionDispatchError, ActionFailedError, ActionInterruptedError, DfViewSetError
 from ...middleware import ActionTransition, ExecutionRef, run_executor_started, run_transition_listeners
 from ..build_schema import build_schema
@@ -695,9 +695,9 @@ class _Failure:
 
 def _failure(caught: BaseException, run: _Run, task_name: str, call: dict) -> _Failure:
     """
-    The outcome of a failed execution: an `HTTPException` is the action's answer and is not re-raised;
-    Django's or adorm's `ValidationError` is converted to a `RequestValidationError`. A process exit
-    is reported here only without a supervisor (any pool but prefork). A `gevent.Timeout` is re-raised
+    The outcome of a failed execution: an `HTTPException`, or the `translate_error()` of the error, is the action's
+    answer and is not re-raised; Django's or adorm's `ValidationError` is converted to a `RequestValidationError`. A
+    process exit is reported here only without a supervisor (any pool but prefork). A `gevent.Timeout` is re-raised
     as it is: the gevent pool handles its time limit only when that exception reaches it.
     """
     correlation_id = call.get("_correlation_id")
@@ -708,7 +708,7 @@ def _failure(caught: BaseException, run: _Run, task_name: str, call: dict) -> _F
             report=lambda: _report("interrupted", task_name, call, lambda t: ActionInterruptedError(t, "time_limit")),
             raised=pool_timeout,
         )
-    error = run.translate(caught)
+    error = translate_error(run.translate(caught))
     if _is_validation_error(error):
         error = RequestValidationError(_validation_errors(error))
     process_exit = isinstance(error, (KeyboardInterrupt, SystemExit))

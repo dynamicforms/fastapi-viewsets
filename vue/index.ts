@@ -137,5 +137,15 @@ export {
 export type { Change, FetchRows, KeyOf, RecordOf, RecordsChanged, ViewSetWatch, WatchOptions } from './events';
 export { applyChanges, RECORDS_CHANGED } from './events';
 
+export type {
+  FollowedPage,
+  FollowedRecords,
+  FollowPageOptions,
+  FollowPageSource,
+  FollowRecordsOptions,
+  FollowRecordsSource,
+} from './events';
+export { followPage, followRecords } from './events';
+
 export type { Draw, PollLadderState, PollSettings } from './events';
 export { DEFAULT_POLL_SETTINGS, jitterMultiplier, ladderInterval, nextDelay, PollLadder } from './events';

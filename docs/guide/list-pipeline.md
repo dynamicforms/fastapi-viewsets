@@ -396,7 +396,8 @@ Django equivalent is Postgres-only.
 A declined stage is handled by the default, never an error.
 
 `AdormViewSet` (`fastapi_viewsets.backends.adorm`) does the same on adorm query sets, awaited on adorm's pool without
-`sync_to_async`; its schema is the adorm model unless the class names another (see [adorm Backend](./adorm-integration)).
+`sync_to_async`; its schema is the adorm model unless the class names another, and a sort column of its `sort_columns`
+(a relation's field or an expression) also sorts in SQL (see [adorm Backend](./adorm-integration)).
 
 ```python
 from fastapi_viewsets.backends.adorm import AdormViewSet

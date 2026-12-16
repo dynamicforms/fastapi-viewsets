@@ -106,7 +106,8 @@ a mount at `schema`, and a mount of a viewset the parent is itself mounted under
 A request to an endpoint of the sub-viewset passes two sets of checks, the parent's first:
 
 1. **The parent's checks**, with the parent class as the viewset and the mount's path as the action
-   name (`members`): `settings.viewsets_security_scheme`, the context processors and
+   name (`members`): the security schemes of its authentication backends (else
+   `settings.viewsets_security_scheme`), the context processors and
    `Middleware.depends()` of every effective middleware. The action's configuration is the parent's
    class-level `@action_configuration` with `sub_viewset(..., action_configuration=...)` merged over
    it, so a middleware reads it with `config_from(context)` as for any action of the parent.
@@ -116,7 +117,8 @@ A request to an endpoint of the sub-viewset passes two sets of checks, the paren
 
 What either set refuses is refused; a refusal of the parent's checks ends the request before the
 sub-viewset's checks run. A nested sub-viewset passes the checks of every viewset above it, the
-outermost first.
+outermost first. The OpenAPI `security` of its operations requires a credential for each set of checks (see
+[OpenAPI security](./authentication#openapi-security)).
 
 ```python
 @action_configuration({Authorization: lambda request, cls, context: is_admin(context)})
@@ -185,6 +187,12 @@ does not open a group of its own. An operation without an explicit summary is su
 mount's path in front of FastAPI's default, `Members: List Items`, so it is told apart from the
 parent's `List Items`; a summary given with `@endpoint_docs` or on a custom route is kept as written.
 Operation ids are FastAPI's, unique by path.
+
+The parent's checks run on a request to the sub-viewset, so its operations also carry the
+[responses the command middleware declares](./command-middleware#openapi-responses-openapi-responses) for the
+parent's action named by the mount path (with the mount's `action_configuration`), whatever the sub-viewset's own
+configuration: with `Session`, `GET /accounts/members` documents the `401` of the parent's session check even when
+`MembersViewSet` opts out of its own.
 
 The sub-viewset answers `GET /accounts/members/schema` with an OpenAPI document of its own endpoints;
 the parent's `/schema` does not list them. Both are registered for muxws through the same

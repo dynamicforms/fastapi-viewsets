@@ -108,6 +108,7 @@ export default defineConfig({
             { text: 'Idempotency', link: '/api/idempotency' },
             { text: 'events', link: '/api/events' },
             { text: 'settings', link: '/api/settings' },
+            { text: 'docs_routes', link: '/api/docs-pages' },
           ],
         },
       ],

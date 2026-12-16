@@ -16,7 +16,7 @@ pytest.importorskip("adorm")
 
 import adorm  # noqa: E402
 
-from adorm import Concat, F, Value  # noqa: E402
+from adorm import Concat, F, Length, Value  # noqa: E402
 from fastapi import APIRouter, FastAPI, HTTPException  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from httpx2 import ASGITransport, AsyncClient  # noqa: E402
@@ -42,7 +42,8 @@ from ..mixins import (  # noqa: E402
     SortStateColumn,
 )
 from .adorm import AdormSession, AdormViewSet  # noqa: E402
-from .adorm_test_models.backends import AdormClub as Club, AdormMember as Member  # noqa: E402
+from .adorm_models_test import AdormMember as DjangoMember  # noqa: E402
+from .adorm_test_models.backends import AdormClub as Club, AdormMember as Member, AdormTag as Tag  # noqa: E402
 
 MemberFilter = make_filter_model(
     Member,
@@ -127,6 +128,63 @@ class MemberListViewSet(AdormViewSet[int, MemberRow], PaginatedListMixin[MemberR
         )
 
 
+class SortedMemberRow(BaseModel):
+    """A member with the name of its club and the length of its name."""
+
+    id: int
+    name: str
+    club_name: str | None
+    name_length: int
+
+
+class SortedMemberViewSet(AdormViewSet[int, SortedMemberRow], PaginatedListMixin[SortedMemberRow]):
+    """Members sortable by a relation's field and by an expression, in SQL."""
+
+    model = Member
+    schema = SortedMemberRow
+    list_shapes = ("paginated", "cursor")
+    default_page_size = 2
+    sort_columns = {"club_name": "club__name", "name_length": Length("name")}
+
+    async def perform_list(self, context: Context) -> ListRecords:
+        return (
+            (await self.get_queryset(context))
+            .annotate(club_name=F("club__name"), name_length=Length("name"))
+            .values("id", "name", "club_name", "name_length")
+        )
+
+
+class RatingRow(BaseModel):
+    rating: int | None
+
+
+class MemberRatingViewSet(AdormViewSet[int, RatingRow], PaginatedListMixin[RatingRow]):
+    """The distinct ratings of the members: a row per rating, not per member."""
+
+    model = Member
+    schema = RatingRow
+    default_page_size = 2
+
+    async def perform_list(self, context: Context) -> ListRecords:
+        return (await self.get_queryset(context)).values("rating").distinct()
+
+
+class ClubSizeRow(BaseModel):
+    club_id: int | None
+    members: int
+
+
+class ClubSizeViewSet(AdormViewSet[int, ClubSizeRow], PaginatedListMixin[ClubSizeRow]):
+    """The number of members in each club: a row per club, grouped by an aggregate."""
+
+    model = Member
+    schema = ClubSizeRow
+    default_page_size = 2
+
+    async def perform_list(self, context: Context) -> ListRecords:
+        return (await self.get_queryset(context)).values("club_id").annotate(members=adorm.Count("id"))
+
+
 class SessionProbeViewSet(AdormViewSet[int, Member], BulkViewSetMixin[int, Member]):
     """Creates two members from two tasks, then fails when the second name is `fail`."""
 
@@ -190,6 +248,32 @@ class ClubMemberListViewSet(MemberListViewSet):
         return await super().perform_list(context)
 
 
+class TagRecord(BaseModel):
+    """A tag as clients see it: the server sets its club and slug."""
+
+    id: int | None = None
+    name: str
+
+
+class TagViewSet(AdormViewSet[int, TagRecord], BulkViewSetMixin[int, TagRecord]):
+    """Tags of club 1, each with a slug of its name; violations of its two constraints go under `name` and `slug`."""
+
+    model = Tag
+    schema = TagRecord
+    constraint_fields = {"adorm_tag_name_in_club": "name", "adorm_tag_slug_in_club": "slug"}
+
+    async def before_save(self, context: Context, instance: adorm.Model, creating: bool) -> None:  # noqa: ARG002
+        if instance.name == "reserved":
+            raise adorm.ValidationError({"name": adorm.ValidationError("Reserved.", code="app.reserved")})
+        if creating:
+            instance.club_id = 1
+        instance.slug = "-".join(instance.name.split())
+
+
+class CleanedTagViewSet(TagViewSet):
+    clean_on_save = True
+
+
 class AccountViewSet(AdormViewSet[int, Club], BulkViewSetMixin[int, Club]):
     """Clubs, with the members list mounted under them, as a members list is mounted under its accounts."""
 
@@ -205,10 +289,15 @@ route_viewset(router, base_path="/clubs", pk_field_name="id")(ClubViewSet)
 route_viewset(router, base_path="/scoped-members", pk_field_name="id")(ScopedMemberViewSet)
 route_viewset(router, base_path="/limited-members", pk_field_name="id")(LimitedMemberViewSet)
 route_viewset(router, base_path="/member-list", pk_field_name="id")(MemberListViewSet)
+route_viewset(router, base_path="/sorted-members", pk_field_name="id")(SortedMemberViewSet)
+route_viewset(router, base_path="/member-ratings", pk_field_name="id")(MemberRatingViewSet)
+route_viewset(router, base_path="/club-sizes", pk_field_name="id")(ClubSizeViewSet)
 route_viewset(router, base_path="/probe", pk_field_name="id")(SessionProbeViewSet)
 route_viewset(router, base_path="/unwrapped-probe", pk_field_name="id")(UnwrappedProbeViewSet)
 route_viewset(router, base_path="/raising", pk_field_name="id")(RaisingViewSet)
 route_viewset(router, base_path="/accounts", pk_field_name="id")(AccountViewSet)
+route_viewset(router, base_path="/tags", pk_field_name="id")(TagViewSet)
+route_viewset(router, base_path="/cleaned-tags", pk_field_name="id")(CleanedTagViewSet)
 app = FastAPI()
 app.include_router(router)
 
@@ -413,6 +502,143 @@ async def test_a_cursor_walk_over_a_nullable_key_visits_every_row_once_both_ways
     assert backward == forward
 
 
+async def reorder_the_heap(database) -> None:
+    """Rewrites members 1 and 2, which PostgreSQL then reads last in a scan without `ORDER BY`."""
+    await database.execute("UPDATE backends_adormmember SET email = email WHERE id IN (1, 2)")
+
+
+async def offset_walk(client, path: str, params: dict, key: str = "id") -> list[Any]:
+    """The `key` of every row of every page of `path`, two rows a page, read by offset until the last page."""
+    keys: list[Any] = []
+    while True:
+        response = await client.get(path, params={**params, "offset": len(keys), "limit": 2})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        keys += [record[key] for record in body["results"]]
+        if not body["has_more"]:
+            return keys
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize(
+    ("path", "sort", "ordering", "key", "expected"),
+    [
+        ("/members", "", [], "id", [1, 2, 3, 4, 5]),
+        ("/members", "", ["rating"], "id", [3, 1, 5, 2, 4]),
+        ("/members", "rating:asc", [], "id", [2, 4, 3, 1, 5]),
+        ("/members", "rating:desc", ["-name"], "id", [1, 5, 3, 2, 4]),
+        ("/member-ratings", "rating:asc", [], "rating", [None, 3, 5]),
+        ("/club-sizes", "club_id:asc", [], "club_id", [None, 1, 2]),
+    ],
+)
+async def test_offset_pages_return_every_row_once_in_a_stable_order(
+    client, database, monkeypatch, path, sort, ordering, key, expected
+):
+    monkeypatch.setattr(DjangoMember._meta, "ordering", ordering)
+    await reorder_the_heap(database)
+    assert await offset_walk(client, path, {"sort": sort}, key) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("adorm_driver", "members")
+async def test_offset_pages_sorted_in_memory_keep_equal_sort_values_in_key_order(database):
+    await reorder_the_heap(database)
+
+    class InMemory(MemberViewSet):
+        async def filter_list(self, fltr, records):  # noqa: ARG002
+            return records
+
+    sort = [SortStateColumn(column_name="rating", direction=SortDirection.asc)]
+    ids = []
+    for offset in range(0, 5, 2):
+        query = ListQuery(fltr=make_all_optional(Member)(), sort=list(sort), offset=offset, limit=2)
+        page = await InMemory().get_list(None, query)
+        assert "sort" not in query.applied
+        ids += [member.id for member in page.results]
+    assert ids == [2, 4, 3, 1, 5]
+
+
+SORT_COLUMN_ORDERS = [
+    ("club_name:asc", [4, 1, 2, 3, 5]),
+    ("club_name:desc", [3, 5, 1, 2, 4]),
+    ("name_length:asc", [1, 2, 5, 3, 4]),
+    ("name_length:desc", [3, 4, 1, 2, 5]),
+]
+"""A sort by a column of `sort_columns` and the ids in its order: NULL club first ascending, equal values by id."""
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize(("sort", "expected"), SORT_COLUMN_ORDERS)
+async def test_offset_pages_sorted_by_a_sort_column_return_every_row_once(client, database, sort, expected):
+    await reorder_the_heap(database)
+    assert await offset_walk(client, "/sorted-members", {"sort": sort}) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("adorm_driver", "members")
+async def test_a_sort_by_sort_columns_runs_in_the_database():
+    query = ListQuery(
+        sort=[
+            SortStateColumn(column_name="name_length", direction=SortDirection.desc),
+            SortStateColumn(column_name="club_name", direction=SortDirection.asc),
+        ],
+        limit=10,
+    )
+    page = await SortedMemberViewSet().get_list(None, query)
+    assert {"sort", "pagination"} <= query.applied
+    assert "conversion" not in query.applied
+    assert [member.id for member in page.results] == [4, 3, 1, 2, 5]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize(("sort", "expected"), SORT_COLUMN_ORDERS)
+async def test_a_cursor_walk_by_a_sort_column_visits_every_row_once_both_ways(client, database, sort, expected):
+    await reorder_the_heap(database)
+    headers = {"X-List-Shape": "cursor"}
+
+    async def page_at(cursor: str | None) -> dict:
+        params = {"sort": sort, "limit": 2, **({"cursor": cursor} if cursor else {})}
+        response = await client.get("/sorted-members", params=params, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    forward, page = [], await page_at(None)
+    while True:
+        forward += [member["id"] for member in page["results"]]
+        if page["next"] is None:
+            break
+        page = await page_at(page["next"])
+    assert forward == expected
+
+    backward = [member["id"] for member in page["results"]]
+    while page["previous"] is not None:
+        page = await page_at(page["previous"])
+        backward = [member["id"] for member in page["results"]] + backward
+    assert backward == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("adorm_driver", "members")
+async def test_a_cursor_over_a_sort_column_filters_in_the_database():
+    viewset = SortedMemberViewSet()
+    sort = [SortStateColumn(column_name="name_length", direction=SortDirection.asc)]
+    first = await viewset.get_list(None, ListQuery(sort=list(sort), limit=2, shape="cursor"))
+    query = ListQuery(sort=list(sort), limit=2, shape="cursor", cursor=first.next)
+    page = await viewset.get_list(None, query)
+    assert {"filter", "sort", "pagination"} <= query.applied
+    assert [member.id for member in page.results] == [5, 3]
+
+
+def test_a_sort_column_that_is_neither_a_path_nor_an_expression_is_refused():
+    with pytest.raises(TypeError, match="sort_columns\\['club_name'\\]"):
+
+        class Broken(SortedMemberViewSet):
+            sort_columns = {"club_name": 1}
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("members")
 async def test_a_members_list_over_a_values_query_set_keeps_its_own_order(client):
@@ -549,9 +775,10 @@ async def test_a_violated_constraint_is_a_field_error(client, database, body, ex
 
 
 class _Diagnostics:
-    def __init__(self, message_detail=None, column_name=None):
+    def __init__(self, message_detail=None, column_name=None, constraint_name=None):
         self.message_detail = message_detail
         self.column_name = column_name
+        self.constraint_name = constraint_name
 
 
 class _PsycopgError(Exception):
@@ -565,10 +792,11 @@ class _PsycopgError(Exception):
 class _AsyncpgError(Exception):
     """asyncpg's error: the report in attributes of its own."""
 
-    def __init__(self, detail=None, column_name=None):
+    def __init__(self, detail=None, column_name=None, constraint_name=None):
         super().__init__("asyncpg")
         self.detail = detail
         self.column_name = column_name
+        self.constraint_name = constraint_name
 
 
 def _wrapped(original: Exception) -> Exception:
@@ -613,6 +841,47 @@ def test_a_violation_is_reported_under_the_fields_the_database_names(sqlstate, r
         original = _AsyncpgError(**report)
     error = adorm.IntegrityError("violation", original=original, sqlstate=sqlstate)
     entries = MemberViewSet()._integrity_errors(error, ("body",))
+    assert {
+        key: [(one["code"], one["params"]) for one in errors] for key, errors in to_field_errors(entries).items()
+    } == expected
+
+
+@pytest.mark.parametrize(
+    ("sqlstate", "constraint", "detail", "expected"),
+    [
+        pytest.param(
+            "23505",
+            "adorm_tag_name_in_club",
+            "Key (club_id, lower(name::text))=(1, juniors) already exists.",
+            {"name": [("fastapi-viewsets.unique", {"fields": ["name"]})]},
+            id="mapped unique",
+        ),
+        pytest.param(
+            "23514", "adorm_tag_name_in_club", None, {"name": [("fastapi-viewsets.invalid", {})]}, id="mapped check"
+        ),
+        pytest.param(
+            "23505",
+            "another_constraint",
+            "Key (club_id, slug)=(1, juniors) already exists.",
+            {"": [("fastapi-viewsets.unique", {"fields": ["club_id", "slug"]})]},
+            id="not mapped",
+        ),
+    ],
+)
+@pytest.mark.parametrize("driver", ["psycopg", "asyncpg", "adorm"])
+def test_a_violation_of_a_mapped_constraint_is_reported_under_its_field(sqlstate, constraint, detail, expected, driver):
+    from ..error_responses import field_errors as to_field_errors
+
+    named = {}
+    if driver == "psycopg":
+        original = _wrapped(_PsycopgError(message_detail=detail, constraint_name=constraint))
+    elif driver == "asyncpg":
+        original = _AsyncpgError(detail=detail, constraint_name=constraint)
+    else:  # adorm names the constraint; the driver's report under it names none
+        original = _wrapped(_PsycopgError(message_detail=detail))
+        named = {"constraint_name": constraint}
+    error = adorm.IntegrityError("violation", original=original, sqlstate=sqlstate, **named)
+    entries = TagViewSet()._integrity_errors(error, ("body",))
     assert {
         key: [(one["code"], one["params"]) for one in errors] for key, errors in to_field_errors(entries).items()
     } == expected
@@ -731,6 +1000,64 @@ async def test_clean_on_save_answers_full_clean_errors_under_the_schema_fields(c
     response = await client.post("/cleaned-members", json={"name": "Ana II", "email": "ana@example.com", "club_id": 99})
     assert set(field_errors(response)) == {"email", "club_id"}
     assert await database.fetchval("SELECT count(*) FROM backends_adormmember") == 5
+
+
+@pytest_asyncio.fixture
+async def tags(members, database):  # noqa: ARG001 - needs the clubs
+    """Two tags of club 1."""
+    await database.execute(
+        "INSERT INTO backends_adormtag (club_id, name, slug) "
+        "VALUES (1, 'Juniors', 'juniors'), (1, 'Old Boys', 'old-boys')"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("members")
+@pytest.mark.parametrize("path", ["/tags", "/tags/bulk"])
+async def test_a_create_stores_the_fields_before_save_sets(client, database, path):
+    body = {"name": "First Team"}
+    response = await client.post(path, json=[body] if path.endswith("bulk") else body)
+    assert response.status_code == 200, response.text
+    stored = await database.fetchrow("SELECT club_id, name, slug FROM backends_adormtag")
+    assert dict(stored) == {"club_id": 1, "name": "First Team", "slug": "First-Team"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("tags")
+async def test_an_update_stores_the_fields_before_save_sets(client, database):
+    response = await client.patch("/tags/1", json={"name": "Young Ones"})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"id": 1, "name": "Young Ones"}
+    stored = await database.fetchrow("SELECT club_id, slug FROM backends_adormtag WHERE id = 1")
+    assert dict(stored) == {"club_id": 1, "slug": "Young-Ones"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("tags")
+@pytest.mark.parametrize("base", ["/tags", "/cleaned-tags"])
+@pytest.mark.parametrize(
+    ("method", "path", "body", "key"),
+    [
+        pytest.param("post", "", {"name": "JUNIORS"}, "name", id="create, expression"),
+        pytest.param("post", "", {"name": "old-boys"}, "slug", id="create, columns"),
+        pytest.param("post", "/bulk", [{"name": "Seniors"}, {"name": "JUNIORS"}], "1.name", id="bulk create"),
+        pytest.param("patch", "/2", {"name": "Juniors"}, "name", id="update"),
+        pytest.param("patch", "/bulk", {"2": {"name": "JUNIORS"}}, "2.name", id="bulk update"),
+    ],
+)
+async def test_a_mapped_constraint_is_reported_under_its_field(client, database, base, method, path, body, key):
+    response = await getattr(client, method)(f"{base}{path}", json=body)
+    assert list(field_errors(response)) == [key]
+    stored = await database.fetch("SELECT name FROM backends_adormtag ORDER BY id")
+    assert [tag["name"] for tag in stored] == ["Juniors", "Old Boys"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("tags")
+async def test_a_validation_error_of_before_save_is_reported_under_the_row(client, database):
+    response = await client.post("/tags/bulk", json=[{"name": "Seniors"}, {"name": "reserved"}])
+    assert field_errors(response) == {"1.name": [("app.reserved", {})]}
+    assert await database.fetchval("SELECT count(*) FROM backends_adormtag") == 2
 
 
 # ---------------------------------------------------------------------------

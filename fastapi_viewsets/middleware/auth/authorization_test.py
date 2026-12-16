@@ -233,3 +233,28 @@ def test_an_endpoint_without_context_hands_the_request_to_the_chain():
     assert client.get("/reports/ping").status_code == 200
     assert seen
     assert all(path == "/reports/ping" for path in seen)
+
+
+def test_openapi_declares_403_where_a_check_is_configured():
+    settings.viewsets_command_middleware = [Authorization()]
+    router = APIRouter()
+
+    @route_viewset(router, base_path="/items", pk_field_name="id")
+    @action_configuration({Authorization: "owner-only"})
+    class ItemViewSet(ListMixin[Item], RetrieveMixin[int, Item]):
+        async def perform_list(self, _context: Context) -> list[Item]:
+            return []
+
+        @action_configuration({Authorization: lambda _r, _c, _ctx: False})
+        async def perform_retrieve(self, _context: Context, pk: int) -> Item:
+            return _DATABASE[pk]
+
+    app = FastAPI()
+    app.include_router(router)
+    paths = app.openapi()["paths"]
+
+    forbidden = paths["/items/{pk}"]["get"]["responses"]["403"]
+    assert forbidden["content"]["application/json"]["examples"]["not_authorized"]["value"]["detail_code"] == (
+        "fastapi-viewsets.not_authorized"
+    )
+    assert "403" not in paths["/items"]["get"]["responses"]

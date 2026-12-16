@@ -59,6 +59,10 @@ def test_from_json_file_loads_token_mapping(tmp_path):
 
     backend = StaticUserAuthBackend.from_json_file(path)
     assert backend.users_by_token == {"tok-jure": {"id": 1, "username": "jure"}}
+    assert backend.openapi_security_scheme().scheme_name == "sessionToken"
+    assert StaticUserAuthBackend.from_json_file(path, scheme_name="apiToken").openapi_security_scheme().scheme_name == (
+        "apiToken"
+    )
 
 
 @pytest.mark.asyncio
@@ -111,6 +115,9 @@ def test_cookie_backend_from_json_file_loads_token_mapping(tmp_path):
 
     backend = StaticUserCookieAuthBackend.from_json_file(path)
     assert backend.users_by_token == {"tok-jure": {"id": 1, "username": "jure"}}
+    assert backend.openapi_security_scheme().scheme_name == "sessionCookie"
+    renamed = StaticUserCookieAuthBackend.from_json_file(path, scheme_name="browserSession")
+    assert renamed.openapi_security_scheme().scheme_name == "browserSession"
 
 
 @pytest.mark.asyncio

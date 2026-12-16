@@ -57,9 +57,10 @@ async def test_depends_passes_through_when_user_resolves():
 
 
 @pytest.mark.asyncio
-async def test_action_configuration_false_opts_out():
-    context = Context({"user": None}, action_configuration={Session: False})
-    assert await Session().depends(None, object, context) is None
+async def test_action_configuration_false_or_optional_opts_out():
+    for value in (False, Session.OPTIONAL):
+        context = Context({"user": None}, action_configuration={Session: value})
+        assert await Session().depends(None, object, context) is None
 
 
 @pytest.mark.asyncio
@@ -159,3 +160,54 @@ def test_action_configuration_opts_out_a_real_route_without_a_session():
     response = client.get("/public-items")
     assert response.status_code == 200
     assert response.json() == [{"id": 1, "name": "public"}]
+
+
+# ---------------------------------------------------------------------------
+# OpenAPI: the 401 of the operations the session check applies to
+# ---------------------------------------------------------------------------
+
+
+def _session_openapi(decorate=lambda cls: cls) -> dict:
+    from fastapi_viewsets.mixins import ListMixin
+
+    settings.viewsets_command_middleware = [Session()]
+    router = APIRouter()
+
+    class ItemViewSet(ListMixin[Item]):
+        __router = APIRouter()
+
+        async def perform_list(self, _context: Context) -> list[Item]:
+            return []
+
+        @__router.post("login")
+        @action_configuration({Session: False})
+        async def login(self) -> Item:
+            return Item(id=1, name="")
+
+    route_viewset(router, base_path="/items")(decorate(ItemViewSet))
+    app = FastAPI()
+    app.include_router(router)
+    return app.openapi()["paths"]
+
+
+def test_openapi_declares_401_where_a_session_is_required():
+    paths = _session_openapi()
+
+    unauthorized = paths["/items"]["get"]["responses"]["401"]
+    assert unauthorized["content"]["application/json"]["examples"]["session_expired"]["value"]["detail_code"] == (
+        "fastapi-viewsets.session_expired"
+    )
+    assert "401" not in paths["/items/login"]["post"]["responses"]
+
+
+def test_openapi_declares_401_of_a_celery_viewset_action():
+    from unittest.mock import MagicMock
+
+    from fastapi_viewsets.decorators.celery_viewset import celery_viewset_client
+
+    paths = _session_openapi(
+        celery_viewset_client(celery_app=MagicMock(), task_prefix="items", redis_client=MagicMock())
+    )
+
+    assert "401" in paths["/items"]["get"]["responses"]
+    assert "401" not in paths["/items/login"]["post"]["responses"]

@@ -102,7 +102,7 @@ class RequireAdmin(Middleware):
 
 This gets: rejection *before* FastAPI parses the body (a `403`/`401`/`429` from `depends()`
 precedes a `422` for a malformed body on the same request), native OpenAPI/Swagger
-discoverability (see `settings.viewsets_security_scheme` below), and replacement through
+discoverability (see [OpenAPI security](./authentication#openapi-security)), and replacement through
 `app.dependency_overrides` in tests, since `depends()` is a FastAPI dependency. `depends()` is
 optional: plain-function middleware and `Middleware` subclasses that don't define it run only in
 the onion chain.
@@ -122,11 +122,11 @@ for `perform_*` to read (only when the config isn't itself the check) stays in `
 
 ### OpenAPI/Swagger discoverability: `viewsets_security_scheme`
 
-`depends()` alone gets you correct timing, but no lock icon in Swagger UI - that requires a real
-[`fastapi.security`](https://fastapi.tiangolo.com/tutorial/security/) scheme somewhere in the
-dependency tree. Set one globally and `route_viewset` attaches it as an extra sub-dependency
-alongside the `depends()` bridge on every route, purely for OpenAPI's benefit (this library never
-reads its resolved value itself):
+Superseded by the security schemes of the authentication backends, which document every operation with the
+backends in effect for it and the `Session` configuration (see
+[OpenAPI security](./authentication#openapi-security)). `settings.viewsets_security_scheme` applies only to the
+routes whose backends declare no scheme: `route_viewset` attaches it as an extra sub-dependency alongside the
+`depends()` bridge, purely for OpenAPI's benefit (this library never reads its resolved value itself):
 
 ```python
 from fastapi.security import APIKeyHeader
@@ -406,6 +406,58 @@ class Tenant(Middleware):
     def openapi_parameters_for(self, viewset, action, configuration):
         return () if configuration is False else self.openapi_parameters
 ```
+
+## OpenAPI responses: `openapi_responses`
+
+A middleware that answers a request itself, with an error its `depends()` or `__call__` raises or with a header it
+sets, declares the answer in `openapi_responses`, a dict of OpenAPI `responses` entries by status (the form of
+`@endpoint_docs` `responses`, built with `error_entry()`, see
+[Error responses](./endpoint-docs#error-responses)); a function middleware sets it as an attribute. `route_viewset`
+merges them into every operation of a viewset it routes but `/schema`, reading them from
+`settings.viewsets_command_middleware` when it decorates the class:
+
+```python
+from fastapi_viewsets.response_classes import error_entry
+
+
+class Tenant(Middleware):
+    openapi_responses = {
+        **error_entry(400, "`X-Tenant` names no tenant: `app.tenant_not_found`.", TenantNotFoundError("acme")),
+        "2XX": {"headers": {"X-Tenant-Fallback": {"schema": {"type": "string"},
+                                                  "description": "The tenant the call worked in."}}},
+    }
+```
+
+The status key `"2XX"` stands for the operation's success responses: its entry is merged into the route's success
+status (`201` of a route declared with `status_code=201`) and into each other `2xx` entry of the operation, so a
+middleware declares a response header without knowing the status. An entry without `description` keeps the
+operation's description of that status.
+
+`route_viewset` asks each `Middleware` per operation, through `openapi_responses_for(viewset, action, configuration)`,
+with `configuration` as for `openapi_parameters_for()`. It returns `openapi_responses`. A middleware that does not
+answer on some operations overrides it:
+
+```python
+class Tenant(Middleware):
+    openapi_responses = {...}
+
+    def openapi_responses_for(self, viewset, action, configuration):
+        return {} if configuration is False else self.openapi_responses
+```
+
+The entries of the middleware in `settings.viewsets_command_middleware`, then of the middleware instances
+`@action_configuration` injects, are merged with `merge_responses()` in that order. Per status, the operation's
+entry is built in layers, each merged over the previous one:
+
+1. the package's entries (`VIEWSET_ERROR_RESPONSES`), replaced by the endpoint's own entry of the same status;
+2. on a [sub-viewset](./nested-viewsets#openapi), the entries the middleware declares for the checks of the
+   viewsets above it (the parent's action named by the mount path);
+3. the entries the middleware declares for the operation;
+4. `@endpoint_docs` `responses`, `'*'` before the action's own entry; `replace_responses` replaces the entry of its
+   status built so far, middleware entries included.
+
+`Session` declares its `401` on every operation it checks, `Authorization` its `403` on the operations with a
+callable check.
 
 ## Around the execution: `Middleware.execute()`
 

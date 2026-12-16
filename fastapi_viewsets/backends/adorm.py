@@ -24,7 +24,7 @@ from ..collation import Collation
 from ..context import Context
 from ..cursor import CursorPredicate, segment_condition
 from ..error_namespace import _namespaced
-from ..error_responses import _validation_errors
+from ..error_responses import _is_validation_error, _validation_errors
 from ..exceptions import NotFoundError
 from ..filters import (
     can_compile_all,
@@ -91,8 +91,24 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
     lookup_group: ClassVar[str | None] = None
     """The model field a lookup choice's `group` is read from; None for ungrouped choices."""
 
+    constraint_fields: ClassVar[Mapping[str, str]] = {}
+    """
+    Database constraint name -> the field (as clients name it) a violation of that constraint is reported under, for
+    a constraint whose columns the database report does not name as one field (an expression, several columns).
+    """
+
+    sort_columns: ClassVar[Mapping[str, str | adorm.Expression]] = {}
+    """
+    Sort columns that are not fields of `model`, by the name clients sort by: a query set path (`"club__name"`, an
+    annotation of `get_queryset`) or an adorm expression. The sort and the cursor over such a column run in SQL; an
+    entry for a field of `model` replaces the field.
+    """
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        for name, target in cls.sort_columns.items():
+            if not isinstance(target, (str, adorm.Expression)):
+                raise TypeError(f"sort_columns[{name!r}] is a query set path or an adorm expression, not {target!r}")
         if getattr(cls, "model", None) is not None and getattr(cls, "schema", None) is None:
             cls.schema = cls.model
 
@@ -120,6 +136,14 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         if self.using is None:
             return adorm.current_session()
         return adorm.create_session(self.using, self.session_name)
+
+    async def before_save(self, context: Context, instance: adorm.Model, creating: bool) -> None:
+        """
+        Sets what the server decides on a row before it is saved (a tenant's key, a slug): called with the row's
+        `instance`, the request's fields already set on it, in the write's transaction and on its session, before the
+        row is validated as `model` (a create) or `schema` (an update) and before `full_clean()` and the save. A
+        Django or adorm `ValidationError` it raises is reported under the row. Does nothing by default.
+        """
 
     async def get_queryset(self, context: Context) -> adorm.QuerySet:
         """
@@ -185,11 +209,17 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         filter_set = filter_set_for(query)
         if not filter_set and filters_from(query.fltr) is None:
             return None  # a hand-written filter model: nothing declarative to translate
-        if not all(self._model_field(name) is not None for fltr in filter_set for name in fltr.fields()):
+        if not all(self._translates(fltr, name) for fltr in filter_set for name in fltr.fields()):
             return None
         if not can_compile_all(type(self), filter_set):
             return None
         return compile_all(type(self), self, filter_set, queryset)
+
+    def _translates(self, fltr: Any, name: str) -> bool:
+        """Whether `name` of `fltr` has an SQL translation: a model field, and for the cursor also a sort column."""
+        if isinstance(fltr, CursorPredicate):
+            return self._sort_target(name) is not None
+        return self._model_field(name) is not None
 
     async def collation_for(self, context: Context | None, column_name: str) -> Collation:  # noqa: ARG002
         """
@@ -198,15 +228,46 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         """
         return _CODE_POINT
 
+    def _sort_target(self, column: str) -> str | adorm.Expression | None:
+        """What the database orders `column` by: its `sort_columns` entry, else its model field; None for neither."""
+        if column in self.sort_columns:
+            return self.sort_columns[column]
+        return self._model_field(column)
+
+    def _sort_paths(self, queryset: adorm.QuerySet, columns: list[str]) -> tuple[adorm.QuerySet, list[str]] | None:
+        """
+        The query set paths of the sort columns `columns`, and `queryset` with each expression among them added as an
+        alias (`fv_sort_<index in sort_columns>`), once. None when a column has no SQL translation.
+        """
+        targets = [self._sort_target(column) for column in columns]
+        if None in targets:
+            return None
+        existing = {name for name, _ in queryset.query.annotations}
+        aliases: dict[str, adorm.Expression] = {}
+        paths = []
+        for column, target in zip(columns, targets, strict=True):
+            if isinstance(target, str):
+                paths.append(target)
+                continue
+            alias = f"fv_sort_{list(self.sort_columns).index(column)}"
+            if alias not in existing:
+                aliases[alias] = target
+            paths.append(alias)
+        return (queryset.alias(**aliases) if aliases else queryset), paths
+
     async def apply_sort(self, context: Context, query: ListQuery, records: ListRecords) -> ListRecords:
-        """Translates the sort into `order_by(...)` with explicit NULL placement, matching the in-memory sort."""
+        """
+        Translates the sort into `order_by(...)` with explicit NULL placement, matching the in-memory sort. A column
+        is ordered by its `sort_columns` entry or its model field; with any other column the in-memory sort orders.
+        """
         queryset = _as_queryset(records)
         if queryset is None or not query.has_sort or not query.needs("sort"):
             return await super().apply_sort(context, query, records)
 
-        names = [self._model_field(column.column_name) for column in query.sort]
-        if None in names:
+        resolved = self._sort_paths(queryset, [column.column_name for column in query.sort])
+        if resolved is None:
             return await super().apply_sort(context, query, records)
+        queryset, names = resolved
 
         # `nulls` is the ascending placement, so a descending key flips it.
         ordering = []
@@ -220,13 +281,74 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         return await super().apply_sort(context, query, queryset.order_by(*ordering))
 
     async def take_page(self, query: ListQuery, records: ListRecords) -> tuple[list, bool]:
-        """Slices the query set into LIMIT/OFFSET, reading one extra row to answer `has_more`."""
+        """
+        Slices the query set into LIMIT/OFFSET, reading one extra row to answer `has_more`. The ordering ends with the
+        primary key (`_in_row_order`), so rows with equal sort values keep their places from page to page.
+        """
         queryset = _as_queryset(records)
         if queryset is None:
             return await super().take_page(query, records)
+        queryset = self._in_row_order(queryset)
         rows = [row async for row in queryset[query.offset : query.offset + query.limit + 1]]
         query.mark_applied("pagination")
         return rows[: query.limit], len(rows) > query.limit
+
+    async def land(self, query: ListQuery, records: ListRecords) -> list:
+        """
+        Reads a query set the in-memory stages need in `_in_row_order` when the list is paged, so the stable
+        in-memory sort keeps rows with equal sort values in one order on every page.
+        """
+        queryset = _as_queryset(records)
+        if queryset is not None and query.is_paginated:
+            records = self._in_row_order(queryset)
+        return await super().land(query, records)
+
+    def _in_row_order(self, queryset: adorm.QuerySet) -> adorm.QuerySet:
+        """
+        `queryset` with the primary key appended to its ordering, unless the ordering has it already, so every row
+        has one place in it. An unordered query set is ordered by the Django model's `Meta.ordering` with the primary
+        key appended. Returned as it is: a sliced query set, one whose rows are not one per primary key (`distinct()`,
+        `values()` grouped by an aggregate, a set operation) and an unordered one whose `Meta.ordering` adorm cannot
+        repeat (`_meta_ordering`).
+        """
+        query = queryset.query
+        if query.is_sliced or query.is_distinct or query.group_by is not None or query.combinator is not None:
+            return queryset
+        ordering = query.ordering or self._meta_ordering()
+        pk = self.model._meta.pk
+        if ordering is None or any(_is_primary_key(order.expression, pk) for order in ordering):
+            return queryset
+        return queryset.order_by(*ordering, F(pk).asc())
+
+    def _meta_ordering(self) -> tuple | None:
+        """
+        The Django model's `Meta.ordering` as adorm orderings; empty without a Django model or its `Meta.ordering`.
+        None for an entry other than a field of the model itself: a relation (Django orders it by the related model's
+        `Meta.ordering`), a related model's field, an expression or `"?"`.
+        """
+        try:
+            from django.apps import apps
+            from django.core.exceptions import FieldDoesNotExist
+
+            meta = apps.get_model(self.model._meta.label)._meta
+        except (ImportError, LookupError):
+            return ()
+        names = {orm: name for name, orm in (self.model._meta.orm_names or {}).items()}
+        ordering = []
+        for entry in meta.ordering:
+            if not isinstance(entry, str) or entry == "?" or "__" in entry:
+                return None
+            name = entry.removeprefix("-")
+            if name != "pk":
+                try:
+                    field = meta.get_field(name)
+                except FieldDoesNotExist:
+                    return None
+                if field.is_relation and name != getattr(field, "attname", None):
+                    return None
+            field = F(names.get(name, name))
+            ordering.append(field.desc() if entry.startswith("-") else field.asc())
+        return tuple(ordering)
 
     async def count_records(self, context: Context, query: ListQuery, records: ListRecords) -> int | None:
         """One `SELECT COUNT(*)`."""
@@ -336,8 +458,14 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
                 async with session.atomic():
                     for index, record in enumerate(data):
                         prefix = ("body", index) if bulk else ("body",)
+                        # Built unvalidated, so `before_save` can set the fields the request leaves out.
+                        instance = self.model.model_construct(**self._writable_fields(record, creating=True))
+                        if not await self._before_save(context, instance, True, prefix, errors):
+                            continue
                         try:
-                            instance = self.model.model_validate(self._writable_fields(record, creating=True))
+                            instance = self.model.model_validate(
+                                {name: getattr(instance, name) for name in instance.model_fields_set}
+                            )
                         except ValidationError as error:
                             errors.extend(_prefixed(entry, prefix) for entry in error.errors(include_url=False))
                             continue
@@ -397,12 +525,14 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
                             raise NotFoundError(pk) from None
                         for name, value in self._writable_fields(records[pk], exclude_unset=partial).items():
                             setattr(instance, name, value)
+                        prefix = ("body", pk) if bulk else ("body",)
+                        rows[pk] = instance
+                        if not await self._before_save(context, instance, False, prefix, errors):
+                            continue
                         try:
                             self._validate_merged(instance)
                         except ValidationError as error:
-                            prefix = ("body", pk) if bulk else ("body",)
                             errors.extend(_prefixed(entry, prefix) for entry in error.errors(include_url=False))
-                        rows[pk] = instance
                     await self._check_visible(context, keys)
                     if errors:
                         raise RequestValidationError(errors)
@@ -425,6 +555,19 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
             if pk not in visible:
                 raise NotFoundError(pk)
 
+    async def _before_save(
+        self, context: Context, instance: adorm.Model, creating: bool, prefix: tuple, errors: list
+    ) -> bool:
+        """`before_save`; a `ValidationError` it raises adds its errors under `prefix` to `errors` and returns False."""
+        try:
+            await self.before_save(context, instance, creating)
+        except Exception as error:
+            if not _is_validation_error(error):
+                raise
+            errors.extend(self._renamed(_validation_errors(error, prefix), len(prefix)))
+            return False
+        return True
+
     async def _save(
         self, session: adorm.Session, instance: adorm.Model, prefix: tuple, errors: list, **options
     ) -> bool:
@@ -438,12 +581,31 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
                     await instance.full_clean()
                 await instance.save(**options)
         except adorm.ValidationError as error:
-            errors.extend(self._renamed(_validation_errors(error, prefix), len(prefix)))
+            errors.extend(
+                self._constraint_located(self._renamed(_validation_errors(error, prefix), len(prefix)), prefix)
+            )
             return False
         except adorm.IntegrityError as error:
             errors.extend(self._integrity_errors(error, prefix))
             return False
         return True
+
+    def _constraint_located(self, entries: list[dict], prefix: tuple) -> list[dict]:
+        """
+        `entries` of `full_clean()` with the error of a constraint in `constraint_fields` moved under its field.
+        Django's error does not name its constraint, so the error is recognised by the message Django reports for
+        that constraint; of mapped constraints with the same message, the first one's field applies.
+        """
+        if not self.constraint_fields or not entries:
+            return entries
+        fields = _constraint_messages(self.model._meta.label, self.constraint_fields)
+        located = []
+        for entry in entries:
+            field = fields.get(entry["msg"])
+            if field is not None:
+                entry = {**entry, "loc": (*prefix, field)}
+            located.append(entry)
+        return located
 
     def _validate_merged(self, instance: adorm.Model) -> None:
         """Validates the fields of `instance` as `schema`; raises pydantic's `ValidationError`."""
@@ -526,7 +688,7 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         each row in `rows` (prefix -> instance) whose value matches the reported key. Without a match a bulk action
         gets the error on the form.
         """
-        detail, _ = _violation_report(error)
+        detail, _, _ = _violation_report(error)
         match = _KEY_VALUES.search(detail or "")
         field = self._field_of_column(match[1].strip('"')) if match and "," not in match[1] else None
         matching = [
@@ -542,21 +704,27 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
         A violated constraint as pydantic-style errors under `prefix`: a unique violation as `unique` with the fields
         in `fields`, under the field when it is one; a NOT NULL violation as `required` and a missing related row as
         `invalid`, under the field; a reference forbidding a delete as `protected` or `restricted`; anything else as
-        `invalid` of no field. The fields come from the database's report (PostgreSQL's `Key (...)` detail and
-        column name), read from the driver's exception, and are named as clients know them (`_api_name`).
+        `invalid` of no field. A constraint in `constraint_fields` is reported under its field. Otherwise the fields
+        come from the database's report (PostgreSQL's `Key (...)` detail and column name), read from the driver's
+        exception, and are named as clients know them (`_api_name`).
         """
         if isinstance(error, (adorm.ProtectedError, adorm.RestrictedError)):
             code = _namespaced("protected") if isinstance(error, adorm.ProtectedError) else _namespaced("restricted")
             return [_error(code, prefix, "Other records refer to this record.")]
 
-        detail, column = _violation_report(error)
-        columns = list(_KEY_COLUMNS.findall(detail or "")[:1])
-        columns = [part.strip().strip('"') for part in columns[0].split(",")] if columns else []
-        if column and not columns:
-            columns = [column]
-        fields = [self._field_of_column(name) for name in columns]
-        names = [self._api_name(field) if field else name for field, name in zip(fields, columns, strict=True)]
-        field_loc = (*prefix, names[0]) if len(fields) == 1 and fields[0] is not None else prefix
+        detail, column, constraint = _violation_report(error)
+        mapped = self.constraint_fields.get(constraint) if constraint else None
+        if mapped is not None:
+            names = [mapped]
+            field_loc = (*prefix, mapped)
+        else:
+            columns = list(_KEY_COLUMNS.findall(detail or "")[:1])
+            columns = [part.strip().strip('"') for part in columns[0].split(",")] if columns else []
+            if column and not columns:
+                columns = [column]
+            fields = [self._field_of_column(name) for name in columns]
+            names = [self._api_name(field) if field else name for field, name in zip(fields, columns, strict=True)]
+            field_loc = (*prefix, names[0]) if len(fields) == 1 and fields[0] is not None else prefix
 
         if error.sqlstate == _UNIQUE_VIOLATION:
             many = len(names) > 1
@@ -566,7 +734,8 @@ class AdormViewSet(ImplMixin[K, T], Generic[K, T]):
             return [_error(_namespaced("required"), field_loc, "This field cannot be null.")]
         if error.sqlstate == _FOREIGN_KEY_VIOLATION:
             return [_error(_namespaced("invalid"), field_loc, "The related record does not exist.")]
-        return [_error(_namespaced("invalid"), prefix, "The record violates a database constraint.")]
+        loc = field_loc if mapped is not None else prefix
+        return [_error(_namespaced("invalid"), loc, "The record violates a database constraint.")]
 
 
 def _error(code: str, loc: tuple, message: str, **params: Any) -> dict:
@@ -594,19 +763,59 @@ def _causes(error: BaseException | None) -> Iterator[BaseException]:
         error = error.__cause__ or error.__context__
 
 
-def _violation_report(error: adorm.IntegrityError) -> tuple[str | None, str | None]:
+def _violation_report(error: adorm.IntegrityError) -> tuple[str | None, str | None, str | None]:
     """
-    The detail and column name PostgreSQL reported for the violation: psycopg's `diag` (the Django driver) or
-    asyncpg's attributes (the native driver). (None, None) when the driver's exception has neither.
+    The detail, column name and constraint name PostgreSQL reported for the violation: psycopg's `diag` (the Django
+    driver) or asyncpg's attributes (the native driver); the constraint name also from adorm's `constraint_name`.
+    None for what is not reported.
     """
+    named = getattr(error, "constraint_name", None)
     for cause in _causes(getattr(error, "original", None)):
         diag = getattr(cause, "diag", None)
         source = diag if diag is not None else cause
         detail = getattr(source, "message_detail", None) if diag is not None else getattr(source, "detail", None)
         column = getattr(source, "column_name", None)
-        if detail or column:
-            return detail, column
-    return None, None
+        constraint = getattr(source, "constraint_name", None)
+        if detail or column or constraint:
+            return detail, column, named or constraint
+    return None, None, named
+
+
+def _constraint_messages(label: str, constraint_fields: Mapping[str, str]) -> dict[str, str]:
+    """
+    The message Django's `full_clean()` reports for a violation of each constraint of `constraint_fields` on the
+    Django model `label`, to the constraint's field.
+    """
+    from django.apps import apps
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from django.db.models import UniqueConstraint
+
+    try:
+        model = apps.get_model(label)
+    except LookupError:
+        return {}
+    constraints = {
+        constraint.name: constraint
+        for owner in (model, *model._meta.get_parent_list())
+        for constraint in owner._meta.constraints
+    }
+    messages: dict[str, str] = {}
+    for name, field in constraint_fields.items():
+        constraint = constraints.get(name)
+        if constraint is None:
+            continue
+        default = getattr(constraint, "default_violation_error_message", None)
+        if (
+            isinstance(constraint, UniqueConstraint)
+            and constraint.fields
+            and not constraint.condition
+            and constraint.violation_error_message == default
+        ):
+            error = model().unique_error_message(model, constraint.fields)
+        else:
+            error = DjangoValidationError(constraint.get_violation_error_message())
+        messages.setdefault(" ".join(error.messages), field)
+    return messages
 
 
 def _prefixed(entry: dict, prefix: tuple) -> dict:
@@ -636,6 +845,11 @@ class _FieldView:
         if name in self._values:
             return self._values[name]
         return getattr(self._instance, name)
+
+
+def _is_primary_key(expression: Any, pk: str) -> bool:
+    """Whether `expression` references the primary key field `pk`, by its name or as `pk`."""
+    return isinstance(expression, F) and expression.name in (pk, "pk")
 
 
 def _as_queryset(records: ListRecords) -> adorm.QuerySet | None:
@@ -732,7 +946,9 @@ def _compile_cursor(viewset, fltr, queryset):
     "Everything past this row" as a union of per-key conditions, which spell out NULL placement and mixed
     directions.
     """
-    fields = {name: viewset._model_field(name) for name, _ in fltr.keys}
+    names = [name for name, _ in fltr.keys]
+    queryset, paths = viewset._sort_paths(queryset, names)
+    fields = dict(zip(names, paths, strict=True))
     keys = tuple((fields[name], descending) for name, descending in fltr.keys)
     position = {fields.get(name, name): value for name, value in fltr.position.items()}
     condition = segment_condition(keys, position, fltr.backwards, fltr.inclusive, fltr.nulls_first, Q)

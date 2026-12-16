@@ -367,90 +367,72 @@ One list call per event reads the rows the way the list endpoint shows them, und
 
 ### A grid that holds every row
 
-`applyChanges(rows, change, pkFieldName)` returns `rows` with the change applied: `deleted` removes
-the rows with the changed pks, `created` and `updated` replace the row with the same pk or append
-the record. A grid that holds the whole data set and sorts and filters it locally needs nothing
-else:
+`followRecords(api, options)` keeps a list that holds every record current. It subscribes through `api.watch()`
+with `fetch: true`, reads the list once the subscription is answered or refused, and applies each change with
+`applyChanges`:
 
 ```ts
-import { onMounted, onUnmounted, ref } from 'vue';
-import { applyChanges, BulkViewSetMixin, muxwsViewSet, type RecordsChanged } from '@dynamicforms/fastapi-viewsets';
+import { onUnmounted, shallowRef } from 'vue';
+import { BulkViewSetMixin, followRecords, muxwsViewSet } from '@dynamicforms/fastapi-viewsets';
 
 class TrackViewSet extends muxwsViewSet<Track>()('id', [BulkViewSetMixin]) {}
 
 const tracks = new TrackViewSet({ basePath: '/api/music', peer });
-const rows = ref<Track[]>([]);
+const rows = shallowRef<Track[]>([]);
 
-let generation = 0;
-let held: RecordsChanged<Track>[] | null = null;
-
-async function reload(): Promise<void> {
-  const mine = ++generation;
-  held = [];
-  let all: Track[] | undefined;
-  try {
-    all = await tracks.list();
-  } finally {
-    if (mine === generation) {
-      let next = all ?? rows.value;
-      for (const change of held ?? []) next = applyChanges(next, change, tracks.pkFieldName);
-      rows.value = next;
-      held = null;
-    }
-  }
-}
-
-const watching = tracks.watch({
-  fetch: true,
-  onChange(change) {
-    if (held) held.push(change);
-    else rows.value = applyChanges(rows.value, change, tracks.pkFieldName);
-  },
-  onResync() { void reload(); },
+const followed = followRecords(tracks, {
+  onRecords(records) { rows.value = records; },
+  onError(error) { notifyError(error); },
 });
-
-onMounted(() => {
-  void watching.ready.catch(() => {}).then(reload);
-});
-onUnmounted(() => watching.unsubscribe());
+onUnmounted(() => followed.close());
 ```
 
-The first read starts once the subscription is settled, so no change published between the read and
-the subscription is lost; a refused subscription still gets the read. Only the latest `reload()` sets
-`rows`, and the changes that arrive while it is in flight are held and applied in arrival order to
-its answer, or to the current `rows` when it fails. Each `reload()` drops the changes held before it
-starts, since its read already contains them. A held change the answer already contains is applied
-again with the same result, and `fetch: true` reads each changed record after its change, so the
-last change of a row carries its latest state.
+Starting the read after the subscription loses no change published between the two. Only the latest read sets the
+records: `reload()`, and the read a resync starts, drop an earlier read answered later. Changes that arrive while a
+read is in flight are applied to its answer in arrival order; a failed read leaves the records as they are. The
+application applies its own change with `followed.apply(change)` at once, before its event arrives.
+
+A list with a filter reads with `list` and passes a `fetch` function that reads the changed pks through the same
+filter, so a changed record the filter leaves out is removed instead of added:
+
+```ts
+import { watch } from 'vue';
+
+const followed = followRecords(tracks, {
+  list: () => tracks.list({ genre: filter.genre }),
+  fetch: (pks) => tracks.list({ genre: filter.genre, id__in: pks }),
+  onRecords(records) { rows.value = records; },
+  onError(error) { notifyError(error); },
+});
+watch(() => filter.genre, () => void followed.reload());
+```
 
 ### A grid that pages on the server
 
-A grid that shows one page of a sorted, filtered server list cannot place a change itself. It
-re-reads its page on every event and on every resync:
+A grid that shows one page of a sorted, filtered server list cannot place a change itself. `followPage(api, options)`
+re-reads the page on every change and resync:
 
 ```ts
-import { muxwsViewSet, PaginatedListMixin, type PageParams, type PaginatedList } from '@dynamicforms/fastapi-viewsets';
+import { onUnmounted, ref, shallowRef, watch } from 'vue';
+import { followPage, muxwsViewSet, PaginatedListMixin, type PageParams, type PaginatedList } from '@dynamicforms/fastapi-viewsets';
 
 class TrackPageViewSet extends muxwsViewSet<Track>()('id', [PaginatedListMixin]) {}
 
 const pages = new TrackPageViewSet({ basePath: '/api/music', peer });
-const page = ref<PaginatedList<Track> | null>(null);
+const page = shallowRef<PaginatedList<Track> | null>(null);
 const params = ref<PageParams>({ offset: 0, limit: 50, sort: 'title:asc' });
 
-let generation = 0;
-
-async function loadPage(): Promise<void> {
-  const mine = ++generation;
-  const answer = await pages.listPage(params.value);
-  if (mine === generation) page.value = answer;
-}
-
-const watching = pages.watch({
-  onChange() { void loadPage(); },
-  onResync() { void loadPage(); },
+const followed = followPage(pages, {
+  read: () => pages.listPage(params.value),
+  onPage(answer) { page.value = answer; },
+  onError(error) { notifyError(error); },
+  debounceMs: 300,
 });
-onUnmounted(() => watching.unsubscribe());
+watch(params, () => followed.refresh(), { deep: true });
+onUnmounted(() => followed.close());
 ```
 
-`fetch` is left `false` here: the re-read of the page carries the records. Only the latest
-`loadPage()` sets `page`, so an earlier read that is answered later does not replace it.
+`refresh()` reads `debounceMs` after its last call and drops the reads before it, so typing into a filter sends one
+read. A change that arrives while a read is in flight re-reads once that read has settled. `pause()` holds the re-reads
+changes start, e.g. while the user edits a row of the page, and `resume()` reads once if a change arrived meanwhile.
+The options and the handles are in [`followRecords` and `followPage`](../api/vue-events#followrecords-and-followpage).

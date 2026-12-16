@@ -1,6 +1,6 @@
 /**
- * The frontend side of the events API: the event client, `watch()` support for ViewSets and the
- * polling ladder the client schedules its polls with.
+ * The frontend side of the events API: the event client, `watch()` support for ViewSets, lists that follow
+ * a ViewSet's changes and the polling ladder the client schedules its polls with.
  */
 
 export type {
@@ -27,6 +27,16 @@ export {
 
 export type { Change, FetchRows, KeyOf, RecordOf, RecordsChanged, ViewSetWatch, WatchOptions } from './changes';
 export { applyChanges, RECORDS_CHANGED } from './changes';
+
+export type {
+  FollowedPage,
+  FollowedRecords,
+  FollowPageOptions,
+  FollowPageSource,
+  FollowRecordsOptions,
+  FollowRecordsSource,
+} from './follow';
+export { followPage, followRecords } from './follow';
 
 export type { Draw, PollLadderState, PollSettings } from './poll';
 export { DEFAULT_POLL_SETTINGS, jitterMultiplier, ladderInterval, nextDelay, PollLadder } from './poll';

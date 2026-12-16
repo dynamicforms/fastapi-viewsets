@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("adorm")
 
 from django.db import models  # noqa: E402
+from django.db.models.functions import Lower  # noqa: E402
 
 
 class AdormClub(models.Model):
@@ -36,5 +37,20 @@ class AdormMember(models.Model):
         ]
 
 
-DJANGO_MODELS = (AdormClub, AdormMember)
+class AdormTag(models.Model):
+    """A club's tag: its name is unique in the club ignoring case, its slug unique in the club."""
+
+    club = models.ForeignKey(AdormClub, on_delete=models.CASCADE, related_name="tags")
+    name = models.CharField(max_length=100)
+    slug = models.SlugField(max_length=100)
+
+    class Meta:
+        app_label = "backends"
+        constraints = [
+            models.UniqueConstraint(models.F("club"), Lower("name"), name="adorm_tag_name_in_club"),
+            models.UniqueConstraint(fields=["club", "slug"], name="adorm_tag_slug_in_club"),
+        ]
+
+
+DJANGO_MODELS = (AdormClub, AdormMember, AdormTag)
 """In the order their tables are created; the models `adorm_test_models/` holds."""

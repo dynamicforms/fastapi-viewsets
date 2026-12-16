@@ -230,15 +230,15 @@ of other viewsets as they are.
 | Stage | SQL |
 | --- | --- |
 | filter | `filter(field__lookup=value)` for each declared filter: `exact`, `iexact`, `contains`, `icontains`, `startswith`, `gt`, `gte`, `lt`, `lte`, `in`, `isnull` |
-| sort | `order_by(F(field).asc(nulls_first=True), ...)`, NULL placed as `nulls` names (descending reverses it) |
-| page | the slice `[offset:offset + limit + 1]`, one row past the page answers `has_more` |
+| sort | `order_by(F(field).asc(nulls_first=True), ...)`, NULL placed as `nulls` names (descending reverses it); a column of `sort_columns` by its path or expression |
+| page | the slice `[offset:offset + limit + 1]` of the ordering with the primary key appended, one row past the page answers `has_more` |
 | count | `count()` |
 | cursor | the cursor predicate as a union of per-key conditions, NULL placement and mixed directions spelled out |
 
 A filter set is taken into SQL only as a whole: every filter must name a field of `model` and have a compiler.
-Otherwise the in-memory pass filters, as it sorts when a sort column is not a field of `model`; `overlaps` has no
-adorm lookup and always runs in memory. A filter of your own compiles with `compiles(AdormViewSet, ...)`, as for any
-backend (see [Writing your own](./list-pipeline#writing-your-own)):
+Otherwise the in-memory pass filters, as it sorts when a sort column is neither a field of `model` nor in
+`sort_columns`; `overlaps` has no adorm lookup and always runs in memory. A filter of your own compiles with
+`compiles(AdormViewSet, ...)`, as for any backend (see [Writing your own](./list-pipeline#writing-your-own)):
 
 ```python
 from fastapi_viewsets.filters import compiles
@@ -248,6 +248,56 @@ from fastapi_viewsets.filters import compiles
 def _decade(viewset, fltr, queryset):
     return queryset.filter(year__gte=fltr.value, year__lt=fltr.value + 10)
 ```
+
+### Sorting by a relation or an expression
+
+`sort_columns` maps a column clients sort by to what the database orders it by: a query set path (a relation's
+field, `"club__name"`, or an annotation name of the query set) or an adorm expression. Such a column sorts in SQL,
+and so does the cursor over it; an expression is added to the query set as an alias (`fv_sort_<index>`) for both.
+An entry for a field of `model` replaces the field. A value that is neither a string nor an adorm expression raises
+`TypeError` when the class is defined.
+
+```python
+from adorm import F, Length
+
+
+class SortedMemberRow(BaseModel):
+    id: int
+    name: str
+    club_name: str | None
+    name_length: int
+
+
+class SortedMemberViewSet(AdormViewSet[int, SortedMemberRow], CursorListMixin[SortedMemberRow]):
+    model = Member
+    schema = SortedMemberRow
+    sort_columns = {"club_name": "club__name", "name_length": Length("name")}
+
+    async def perform_list(self, context):
+        return (
+            (await self.get_queryset(context))
+            .annotate(club_name=F("club__name"), name_length=Length("name"))
+            .values("id", "name", "club_name", "name_length")
+        )
+```
+
+`?sort=club_name:desc,name_length:asc` is one `ORDER BY` of the query; NULLs are placed as for a field. The cursor
+reads the position of a sort column off the response record, so a column the cursor sorts by is a field of `schema`.
+
+### Unique order of the pages
+
+A page ends the ordering with the model's primary key unless the ordering has it, so rows with equal sort values
+keep their places from page to page and a walk through the pages returns every row once. A list without `sort`, without
+`default_sort` and without an `order_by()` of its query set is ordered by the Django model's `Meta.ordering`, followed
+by the primary key; without `Meta.ordering`, by the primary key. A `Meta.ordering` entry other than a field of the
+model itself (a relation, a related model's field, an expression, `"?"`) leaves the list in Django's `Meta.ordering`
+without the primary key, so its pages are stable only when that ordering is unique. When an in-memory stage reads
+the query set of a paged list, it reads it in that order, so the stable in-memory sort keeps equal values in it. The
+plain shape, which is not paged, keeps the query set's order as it is.
+
+A query set whose rows are not one per primary key (`distinct()`, `values()` followed by an aggregate annotation, a
+set operation such as `union()`) keeps its ordering as it is: the primary key would split its rows. Its pages are
+stable only when its own ordering (`sort`, `default_sort` or the query set's `order_by()`) is unique.
 
 ## Lookup
 
@@ -297,6 +347,33 @@ class MemberViewSet(AdormViewSet[int, Member], BulkViewSetMixin[int, Member]):
     clean_on_save = True
 ```
 
+### Values the server sets: `before_save`
+
+`before_save(context, instance, creating)` sets on a row what the request does not carry: the club of the user, a slug
+of the name. It runs for every row of a create, update, partial update and their bulk variants, with the request's
+fields already set on `instance` and `creating` True for a create, before the row is validated as `model` (a create)
+or `schema` (an update), before `full_clean()` and before the save, in the write's transaction and on its session.
+A create's `instance` is not validated yet, so a field the model requires may be missing until `before_save` sets
+it; the fields it sets are validated with the request's and reported under their names. A Django or adorm
+`ValidationError` it raises is a field error of the row (`1.name` in a bulk create), and no row of the action is
+written.
+
+```python
+class TagRecord(BaseModel):
+    id: int | None = None
+    name: str
+
+
+class TagViewSet(AdormViewSet[int, TagRecord], BulkViewSetMixin[int, TagRecord]):
+    model = Tag                 # club_id: int, name: str, slug: str
+    schema = TagRecord
+
+    async def before_save(self, context, instance, creating):
+        if creating:
+            instance.club_id = await context.club_id
+        instance.slug = slugify(instance.name)
+```
+
 ## Errors
 
 | Raised | Answer |
@@ -328,6 +405,29 @@ it by (`copy` for the generated `copy_`):
 }
 ```
 
+A constraint the database reports without naming one column, such as a unique constraint of an expression
+(`UniqueConstraint(F("club"), Lower("name"))`) or of several columns, is a form error. `constraint_fields` names
+the field such a constraint's errors go under, by the constraint's name, which the database reports with the
+violation:
+
+```python
+class TagViewSet(AdormViewSet[int, TagRecord], BulkViewSetMixin[int, TagRecord]):
+    model = Tag
+    schema = TagRecord
+    constraint_fields = {"tag_name_in_club": "name", "tag_slug_in_club": "name"}
+```
+
+```json
+{"name": [{"code": "fastapi-viewsets.unique", "params": {"fields": ["name"]},
+           "detail": "A record with this value already exists."}]}
+```
+
+The field is the name clients see, used as given: a name the schema does not have is still the error's key. Any
+violation of the constraint goes under it (`unique`, `invalid` for a check constraint). With `clean_on_save`,
+`full_clean()` reports a mapped constraint first; its error goes under the same field, with Django's code and
+message. Django's error does not name its constraint, so it is recognised by the message Django reports for that
+constraint; two mapped constraints with the same message go under the field of the first one.
+
 In a bulk action the key carries the row: the index for a create (`1.email`), the primary key for an update
 (`7.email`). `full_clean()` reports a foreign key under its relation (`club`); with the column in the schema, the
 error goes under the column (`club_id`). PostgreSQL checks the foreign keys Django creates at the commit; such an
@@ -355,10 +455,13 @@ replaces a broken connection for the next request.
 | `schema` | the pydantic model of the records; `model` when not set |
 | `using`, `session_name` | the session of the viewset's operations; `using = None` (default) is the current session |
 | `clean_on_save` | whether creates and updates run `full_clean()` before saving; default False |
+| `constraint_fields` | constraint name → the field its violations are reported under; default empty |
 | `lookup_title`, `lookup_group` | the fields of a lookup choice's title and group |
+| `sort_columns` | sort columns by client name: a query set path or an adorm expression the database orders by |
 | `async get_session(context)` | the session of a call's operations |
 | `async get_queryset(context)` | the base query set of model instances on that session |
 | `to_record(raw)` | a row as `schema` |
+| `async before_save(context, instance, creating)` | sets the server's values on a row before it is validated and saved; does nothing by default |
 | `AdormSession(atomic=False)` | the command middleware that makes the viewset's session current for each action, in one `atomic()` block with `atomic` |
 
 ## Demo

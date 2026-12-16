@@ -702,7 +702,7 @@ requires-dist = [
     { name = "asgiref", marker = "extra == 'django'", specifier = ">=3.6" },
     { name = "celery", marker = "extra == 'celery'", git = "https://github.com/velis74/celery?tag=v5.7.0%2Basync" },
     { name = "django", marker = "extra == 'django'", specifier = ">=4.2" },
-    { name = "fastapi", specifier = ">=0.100" },
+    { name = "fastapi", specifier = ">=0.108" },
     { name = "muxws", extras = ["starlette"], marker = "extra == 'muxws'", specifier = ">=0.4.2" },
     { name = "pydantic", specifier = ">=2.11" },
     { name = "pyicu", marker = "extra == 'icu'", specifier = ">=2.10" },

@@ -6,6 +6,7 @@ Both transports go through the same application router, middleware and exception
 import asyncio
 import copy
 import dataclasses
+import inspect
 import threading
 
 from collections.abc import Awaitable, Callable
@@ -16,13 +17,20 @@ from typing import Any, get_origin
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, create_model, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
-from starlette.requests import ClientDisconnect
+from starlette.requests import ClientDisconnect, Request
 from starlette.routing import Match
 from starlette.types import Message, Receive, Scope, Send
 
 from .endpoint_docs import merge_openapi_extra, viewset_tags
-from .error_responses import answers_unhandled_itself, error_response, uniform_exception_handlers
+from .error_responses import (
+    answers_unhandled_itself,
+    error_response,
+    EXCEPTION_HANDLERS_SCOPE_KEY,
+    translate_error,
+    uniform_exception_handlers,
+)
 
 try:
     from fastapi.routing import _effective_route_context_var
@@ -174,9 +182,10 @@ class BodyDocsRoute(APIRoute):
 class TransportRoute(BodyDocsRoute):
     """
     An `APIRoute` matching only requests over one of `transports`, answering its errors with an
-    `ApiErrorBody` without registered handlers. An unhandled exception becomes 500 `unhandled_error`
-    and is re-raised for logging; the application's own handlers still take precedence. A request whose
-    client disconnects while its body is read (`ClientDisconnect`) ends without an answer and without an error.
+    `ApiErrorBody` without registered handlers. An exception `translate_error()` translates is answered as its
+    translation by the request's exception handlers; any other unhandled exception becomes 500 `unhandled_error`
+    and is re-raised for logging; the application's own handlers still take precedence. A request whose client
+    disconnects while its body is read (`ClientDisconnect`) ends without an answer and without an error.
     """
 
     transports: frozenset[str] = frozenset({REST, MUXWS})
@@ -202,11 +211,40 @@ class TransportRoute(BodyDocsRoute):
             # the client closed the connection while its request was read: nobody receives an answer
             return
         except Exception as error:
+            if started:
+                raise
+            translated = translate_error(error)
+            if translated is not error:
+                await _answer_with_handlers(translated, error, scope, receive, send)
+                return
             # an HTTPException that reaches here is Starlette's 405 of the route, not the endpoint's
-            if started or isinstance(error, HTTPException) or answers_unhandled_itself(scope.get("app")):
+            if isinstance(error, HTTPException) or answers_unhandled_itself(scope.get("app")):
                 raise
             await error_response(error)(scope, receive, send)
             raise
+
+
+async def _answer_with_handlers(
+    error: HTTPException, cause: BaseException, scope: Scope, receive: Receive, send: Send
+) -> None:
+    """
+    Answers `error`, raised from `cause`, with the request's handler for its status, else for the nearest class in its
+    MRO; without one, `error` is raised.
+    """
+    error.__cause__ = cause
+    exception_handlers, status_handlers = scope.get(EXCEPTION_HANDLERS_SCOPE_KEY) or ({}, {})
+    handler = status_handlers.get(error.status_code) or next(
+        (exception_handlers[cls] for cls in type(error).__mro__ if cls in exception_handlers), None
+    )
+    if handler is None:
+        raise error
+    request = Request(scope, receive)
+    if inspect.iscoroutinefunction(handler) or inspect.iscoroutinefunction(type(handler).__call__):
+        response = await handler(request, error)
+    else:
+        response = await run_in_threadpool(handler, request, error)
+    if response is not None:
+        await response(scope, receive, send)
 
 
 @cache

@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from ...conf import settings
 from ...exceptions import DfViewSetError, NotFoundError
 from ..route_viewset import route_viewset
 from . import celery_viewset_client, celery_viewset_server, result_reader
@@ -139,6 +140,21 @@ def test_an_error_of_the_worker_is_answered_with_the_body_of_the_fastapi_process
     response = _client_for(monkeypatch, error).post("/items", json={"id": 1, "name": "a"})
     assert (response.status_code, response.json()) == (status, body)
     assert "secret" not in response.text
+
+
+class _PriceListInUseError(Exception):
+    pass
+
+
+def test_a_domain_error_of_the_worker_is_answered_with_its_translation(monkeypatch):
+    def translate(error: Exception) -> DfViewSetError | None:
+        return (
+            DfViewSetError(409, "in use", "app.in_use", {"n": 1}) if isinstance(error, _PriceListInUseError) else None
+        )
+
+    monkeypatch.setattr(settings, "viewsets_error_translators", [translate])
+    response = _client_for(monkeypatch, _PriceListInUseError()).post("/items", json={"id": 1, "name": "a"})
+    assert (response.status_code, response.json()) == (409, _body("in use", "app.in_use", {"n": 1}))
 
 
 def test_a_payload_a_0_11_worker_pushed_is_answered_with_the_error_body(monkeypatch):

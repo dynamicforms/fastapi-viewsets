@@ -152,13 +152,12 @@ The entry under the key `'*'` (`EVERY_ACTION` in `fastapi_viewsets.endpoint_docs
 viewset except `schema`:
 
 ```python
-from fastapi_viewsets.exceptions import SessionExpiredError
 from fastapi_viewsets.response_classes import error_entry
 
 @endpoint_docs({
     "*": {
         "openapi_extra": {"security": [{"session": []}]},
-        "responses": error_entry(401, "No session: `fastapi-viewsets.session_expired`.", SessionExpiredError()),
+        "responses": error_entry(423, "The account is locked: `app.account_locked`."),
     },
     "lookup": {"openapi_extra": {"security": []}},
 })
@@ -179,14 +178,15 @@ entry replaces a field, except:
 | --- | --- |
 | `parameters` | per parameter |
 | `body` | per key: an action's `name` and the `description` of `'*'` both apply |
-| `responses` | per status with `merge_responses()`, starting from the endpoint's entry of that status (the mixin's, the package's) |
+| `responses` | per status with `merge_responses()`, starting from the endpoint's entry of that status (the mixin's, the package's, merged with the [command middleware](./command-middleware#openapi-responses-openapi-responses)'s) |
 | `replace_responses` | per status; a status it names drops the earlier entries' `responses` of that status, the entry's own `responses` merge over the replacement |
 | `openapi_extra` | `parameters` lists concatenated; dicts merged per key, recursively; any other value replaced (`security`, …): `merge_openapi_extra(base, extra)` |
 
 The merged `openapi_extra` goes into the route's own (the request body description, `x-viewset-action`), and the
 parameters of the [command middleware](./command-middleware) follow its `parameters`. A list declared in
 `openapi_extra`, other than the top-level `parameters`, replaces the operation's list of the same key: a declared
-`security` replaces the one of `settings.viewsets_security_scheme`, and `security: []` documents a public endpoint.
+`security` replaces the one derived from the [authentication backends](./authentication#openapi-security) or
+`settings.viewsets_security_scheme`, and `security: []` documents a public endpoint.
 
 The action name of the `/schema` endpoint is `schema`; `/schema` carries the same operations as the application's
 OpenAPI document.
@@ -261,8 +261,48 @@ def custom_openapi():
 app.openapi = custom_openapi
 ```
 
-The demo uses this to add a **Try it in Swagger UI** button to every operation, so that ReDoc — which
-cannot execute requests — links to the page that can. See `demo/backend/openapi_docs.py`.
+## The documentation pages: Swagger UI and ReDoc
+
+ReDoc does not execute requests; Swagger UI does. `docs_routes(app)` serves both and ends every
+operation in ReDoc with a **Try it in Swagger UI** link to the same operation in Swagger UI:
+
+```python
+from fastapi import FastAPI
+from fastapi_viewsets.docs_pages import docs_routes
+
+app = FastAPI(title="Shop", docs_url=None, redoc_url=None)
+docs_routes(app)  # Swagger UI at /docs, ReDoc at /redoc
+```
+
+The app is created with `docs_url=None, redoc_url=None`: a path a route already answers raises
+`ValueError`, FastAPI's own pages included. The pages work for any FastAPI app, with or without viewsets.
+
+- The ReDoc page loads the schema from `openapi_url` and appends the links in the browser; the schema
+  the app serves, and Swagger UI shows, has none.
+- A link opens Swagger UI's deep link `#/<tag>/<operationId>`: the operation's first tag, `default` for an
+  operation without tags, both percent-encoded. Swagger UI cannot deep-link to an operation whose tag or
+  `operationId` contains `/`; its link opens the Swagger UI page. Deep links need Swagger UI's
+  `deepLinking`, on unless `app.swagger_ui_parameters` turns it off.
+- Under a mount or a server root path (`--root-path`) both pages load the schema from, and link to,
+  the prefixed URLs.
+- The Swagger UI page takes `swagger_ui_parameters`, `swagger_ui_init_oauth` and
+  `swagger_ui_oauth2_redirect_url` from the app, as FastAPI's own page does, and serves the OAuth2
+  redirect page when no route answers its path.
+- The script, style and favicon URLs default to FastAPI's; pass your own to serve them from the app.
+
+```python
+docs_routes(
+    app,
+    docs_url="/api/swagger",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
+    title="Shop API",
+    try_link_text="Run in Swagger UI",
+)
+```
+
+The link is a `<div class="fv-try-link">` around an `<a>`, styled as a button by the ReDoc page. All
+parameters are in the [API reference](../api/docs-pages).
 
 ## Which to use
 
@@ -272,6 +312,7 @@ cannot execute requests — links to the page that can. See `demo/backend/openap
 | what a group of endpoints is | the viewset's docstring |
 | what one endpoint does | `@endpoint_docs` |
 | the document as a whole | post-processing `app.openapi` |
+| the pages that show the document | `docs_routes(app)` |
 
 They compose; using all of them is normal.
 
@@ -296,12 +337,13 @@ has a description. Nothing to write:
 
 The entries replace FastAPI's own `422` with `HTTPValidationError`, which no longer appears in the document. An
 entry the endpoint declares itself (`@router.get(..., responses={409: {...}})`) is kept, and replaces the package's
-entry of the same status. An entry of `@endpoint_docs` `responses` is merged with the entry of the same status, so
-the package's examples stay. An entry of `@endpoint_docs` `replace_responses` replaces the endpoint's entry of the same
-status (the mixin's, the package's), and `None` removes it: a `retrieve` that answers its own 404 code documents only
-that code. Its statuses are error statuses (`100`–`599` but not `2XX`, `1XX`–`5XX` but not `2XX`, `default`): the
-success response comes from the route's response model. One of `422`, `4XX` or `default` stays, since FastAPI adds its
-own `422` without them.
+entry of the same status. The entries the [command middleware](./command-middleware#openapi-responses-openapi-responses)
+declares are merged over them. An entry of `@endpoint_docs` `responses` is merged with the entry of the same status, so
+the package's and the middleware's examples stay. An entry of `@endpoint_docs` `replace_responses` replaces the
+endpoint's entry of the same status (the mixin's, the package's, the middleware's), and `None` removes it: a
+`retrieve` that answers its own 404 code documents only that code. Its statuses are error statuses (`100`–`599` but
+not `2XX`, `1XX`–`5XX` but not `2XX`, `default`): the success response comes from the route's response model. One of
+`422`, `4XX` or `default` stays, since FastAPI adds its own `422` without them.
 
 ```python
 from fastapi_viewsets.exceptions import DfViewSetError
@@ -329,7 +371,8 @@ endpoint, and the endpoints' own `NOT_FOUND_RESPONSE`, `BULK_NOT_FOUND_RESPONSE`
 ### An application's own error responses
 
 `error_entry(status, description, *errors, as_ref=False, **named_errors)` builds one entry, `{str(status): entry}`,
-whose examples are the bodies its exceptions are answered with (`error_body()`):
+whose examples are the bodies its exceptions are answered with (`error_body()`; an exception of the application's
+domain is documented by its [translation](./error-codes#error-translators)):
 
 - a positional exception gives an example named after the last segment of its code, summarised by its `detail`;
 - a keyword exception gives an example named and summarised by its keyword, for errors the code does not tell apart

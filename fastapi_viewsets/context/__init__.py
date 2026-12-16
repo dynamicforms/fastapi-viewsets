@@ -342,13 +342,15 @@ async def build_context(
 ) -> Context:
     """
     Run settings.viewsets_context_processors in order (later keys win) and return the Context.
-    A processor declaring a parameter named `config` receives its resolved @action_configuration entry.
+    A processor declaring a parameter named `config` receives its resolved @action_configuration entry, keyed by
+    the processor's `configuration_key` attribute, else by the processor itself.
     """
     action_configuration = action_configuration or {}
     merged: dict[str, Any] = {}
     for processor in settings.viewsets_context_processors:
         if "config" in inspect.signature(processor).parameters:
-            config = _resolve_config_value(action_configuration.get(processor), action_name)
+            key = getattr(processor, "configuration_key", processor)
+            config = _resolve_config_value(action_configuration.get(key), action_name)
             merged.update(await processor(request, viewset, config=config))
         else:
             merged.update(await processor(request, viewset))
