@@ -448,6 +448,97 @@ def test_responses_of_one_action_leave_the_others_alone():
     assert set(media(document["paths"]["/t/{pk}"]["put"]["responses"]["404"])["examples"]) == {"not_found"}
 
 
+class TrackNotFoundError(DfViewSetError):
+    def __init__(self, pk: int):
+        super().__init__(404, f"No track {pk} in the catalogue", "app.track_not_found", {"pk": pk})
+
+
+TRACK_NOT_FOUND = error_entry(404, "No such track in the catalogue: `app.track_not_found`.", TrackNotFoundError(7))
+
+
+def test_replace_responses_replaces_the_mixin_entry_of_the_status():
+    document, schema = app_document({"retrieve": {"replace_responses": TRACK_NOT_FOUND}})
+    for doc in (document, schema):
+        responses = doc["paths"]["/t/{pk}"]["get"]["responses"]
+        assert responses["404"]["description"] == TRACK_NOT_FOUND["404"]["description"]
+        assert set(media(responses["404"])["examples"]) == {"track_not_found"}
+        assert {"200", "422", "500", "default"} <= set(responses)
+        assert set(media(doc["paths"]["/t/{pk}"]["put"]["responses"]["404"])["examples"]) == {"not_found"}
+
+
+def test_replace_responses_replaces_a_package_entry_and_none_removes_one():
+    document, _ = app_document(
+        {
+            "retrieve": {
+                "replace_responses": {500: error_entry(500, "Crashed.", crashed=HTTPException(500))["500"], "404": None}
+            }
+        }
+    )
+    responses = document["paths"]["/t/{pk}"]["get"]["responses"]
+    assert "404" not in responses
+    assert responses["500"]["description"] == "Crashed."
+    assert set(media(responses["500"])["examples"]) == {"crashed"}
+
+
+def test_removing_every_status_fastapi_would_replace_with_its_own_422_is_refused():
+    with pytest.raises(ValueError, match="removes 422, 4XX and default"):
+        app_document({"retrieve": {"replace_responses": {422: None, "default": None}}})
+
+
+def test_removing_422_alone_keeps_default_and_no_fastapi_422():
+    document, _ = app_document({"retrieve": {"replace_responses": {422: None}}})
+    assert "422" not in document["paths"]["/t/{pk}"]["get"]["responses"]
+    assert "HTTPValidationError" not in document["components"]["schemas"]
+
+
+def test_responses_of_the_entry_merge_over_its_replacement():
+    document, _ = app_document(
+        {
+            "retrieve": {
+                "replace_responses": TRACK_NOT_FOUND,
+                "responses": error_entry(404, "Or archived.", archived=NotFoundError(7)),
+            }
+        }
+    )
+    response = document["paths"]["/t/{pk}"]["get"]["responses"]["404"]
+    assert set(media(response)["examples"]) == {"track_not_found", "archived"}
+    assert response["description"] == f"{TRACK_NOT_FOUND['404']['description']}\n\nOr archived."
+
+
+def test_a_later_replacement_drops_the_earlier_responses_of_its_status():
+    class Base:
+        pass
+
+    class Derived(Base):
+        pass
+
+    endpoint_docs({"retrieve": {"responses": {404: {"description": "base"}, 409: {"description": "kept"}}}})(Base)
+    endpoint_docs({"*": {"replace_responses": {404: {"description": "derived"}}}})(Derived)
+    assert docs_for(Derived, "retrieve") == {
+        "responses": {"409": {"description": "kept"}},
+        "replace_responses": {"404": {"description": "derived"}},
+    }
+
+
+@pytest.mark.parametrize(
+    ("replace", "message"),
+    [
+        ([], "must be a dict of entries by status"),
+        ({404: "Not found"}, r"replace_responses\[404\] must be"),
+        ({200: None}, "status 200 is not an error status"),
+        ({"2XX": None}, "status '2XX' is not an error status"),
+        ({None: {}}, "status None is not an error status"),
+        ({"forty": {}}, "status 'forty' is not an error status"),
+        ({600: {}}, "status 600 is not an error status"),
+        ({"4X4": {}}, "status '4X4' is not an error status"),
+        ({404: {}, "404": None}, "gives status 404 twice"),
+    ],
+)
+def test_replace_responses_of_another_shape_is_refused(replace, message):
+    with pytest.raises(ValueError, match=message):
+        endpoint_docs({"retrieve": {"replace_responses": replace}})
+
+
 def test_openapi_extra_is_merged_with_the_middleware_parameters(monkeypatch):
     monkeypatch.setattr(settings, "viewsets_command_middleware", [Idempotency()])
     tenant = {"name": "X-Tenant", "in": "header", "required": True, "schema": {"type": "string"}}

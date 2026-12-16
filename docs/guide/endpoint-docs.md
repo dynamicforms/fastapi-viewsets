@@ -81,6 +81,7 @@ omitted is left alone:
 | `tags` | moves it to a different group |
 | `parameters` | descriptions of path, query and header parameters, by their name in the schema (`pk`, `sort`, `limit`, `X-List-Shape`, …) |
 | `responses` | `responses` entries by status, merged into the endpoint's entries of the same status (see [Error responses](#error-responses)) |
+| `replace_responses` | `responses` entries by status that replace the endpoint's entries of the same status; `None` removes one (see [Error responses](#error-responses)) |
 | `openapi_extra` | fields merged into the operation, e.g. `security` or full parameter objects under `parameters` |
 | `body` | the request body: `description`, and `name` of a body schema FastAPI generates (see [Request body](#request-body)) |
 
@@ -179,6 +180,7 @@ entry replaces a field, except:
 | `parameters` | per parameter |
 | `body` | per key: an action's `name` and the `description` of `'*'` both apply |
 | `responses` | per status with `merge_responses()`, starting from the endpoint's entry of that status (the mixin's, the package's) |
+| `replace_responses` | per status; a status it names drops the earlier entries' `responses` of that status, the entry's own `responses` merge over the replacement |
 | `openapi_extra` | `parameters` lists concatenated; dicts merged per key, recursively; any other value replaced (`security`, …): `merge_openapi_extra(base, extra)` |
 
 The merged `openapi_extra` goes into the route's own (the request body description, `x-viewset-action`), and the
@@ -295,7 +297,32 @@ has a description. Nothing to write:
 The entries replace FastAPI's own `422` with `HTTPValidationError`, which no longer appears in the document. An
 entry the endpoint declares itself (`@router.get(..., responses={409: {...}})`) is kept, and replaces the package's
 entry of the same status. An entry of `@endpoint_docs` `responses` is merged with the entry of the same status, so
-the package's examples stay. The entries are in `fastapi_viewsets.response_classes`: `VIEWSET_ERROR_RESPONSES` on every
+the package's examples stay. An entry of `@endpoint_docs` `replace_responses` replaces the endpoint's entry of the same
+status (the mixin's, the package's), and `None` removes it: a `retrieve` that answers its own 404 code documents only
+that code. Its statuses are error statuses (`100`–`599` but not `2XX`, `1XX`–`5XX` but not `2XX`, `default`): the
+success response comes from the route's response model. One of `422`, `4XX` or `default` stays, since FastAPI adds its
+own `422` without them.
+
+```python
+from fastapi_viewsets.exceptions import DfViewSetError
+from fastapi_viewsets.response_classes import error_entry
+
+
+class StopNotFoundError(DfViewSetError):
+    def __init__(self, stop_id: str):
+        super().__init__(404, f"No stop {stop_id}", "app.stop_not_found", {"stop_id": stop_id})
+
+
+@endpoint_docs({
+    "retrieve": {
+        "replace_responses": error_entry(
+            404, "The timetable has no stop with the id: `app.stop_not_found`.", StopNotFoundError("x_1")
+        ),
+    },
+})
+```
+
+The entries are in `fastapi_viewsets.response_classes`: `VIEWSET_ERROR_RESPONSES` on every
 endpoint, and the endpoints' own `NOT_FOUND_RESPONSE`, `BULK_NOT_FOUND_RESPONSE`, `CURSOR_ERROR_RESPONSES`,
 `SUBSCRIBE_ERROR_RESPONSES` and `POLL_ERROR_RESPONSES`.
 
