@@ -1,4 +1,8 @@
+from collections.abc import Callable
 from typing import Any, TYPE_CHECKING
+
+from fastapi.openapi.models import APIKey
+from fastapi.security import APIKeyCookie
 
 from .. import LazyObject
 from . import AuthBackend
@@ -86,8 +90,8 @@ class DjangoSessionAuthBackend(AuthBackend):
 class DjangoSessionCookieAuthBackend(AuthBackend):
     """
     `DjangoSessionAuthBackend`, reading the key from Django's session cookie, for browser clients.
-    `cookie_name` None means `django.conf.settings.SESSION_COOKIE_NAME`. Documented as API key scheme
-    `scheme_name`.
+    `cookie_name` None means `django.conf.settings.SESSION_COOKIE_NAME`, read per request and when the OpenAPI
+    document is generated. Documented as API key scheme `scheme_name`.
     """
 
     def __init__(self, cookie_name: str | None = None, scheme_name: str = "sessionCookie"):
@@ -108,6 +112,20 @@ class DjangoSessionCookieAuthBackend(AuthBackend):
         return _DjangoSessionUserLazy(session_key)
 
     def openapi_security_scheme(self) -> "SecurityBase":
-        from fastapi.security import APIKeyCookie
+        return _SessionCookieScheme(self._resolve_cookie_name, scheme_name=self.scheme_name, auto_error=False)
 
-        return APIKeyCookie(name=self._resolve_cookie_name(), scheme_name=self.scheme_name, auto_error=False)
+
+class _SessionCookieScheme(APIKeyCookie):
+    """`APIKeyCookie` whose cookie name `cookie_name()` gives each time the model is read: at schema generation."""
+
+    def __init__(self, cookie_name: Callable[[], str], *, scheme_name: str, auto_error: bool):
+        self._cookie_name = cookie_name
+        super().__init__(name="", scheme_name=scheme_name, auto_error=auto_error)
+
+    @property
+    def model(self) -> APIKey:
+        return self._model.model_copy(update={"name": self._cookie_name()})
+
+    @model.setter
+    def model(self, value: APIKey) -> None:
+        self._model = value
