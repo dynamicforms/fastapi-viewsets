@@ -6,6 +6,28 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.10] - 2026-12-16
+
+### Added
+
+- `LookupMixin.lookup_limit` (default `None`): a lookup search answers at most the first N choices after filtering
+  and sends the number of matching choices in the `X-Total-Count` response header: their number when no more than N
+  match, otherwise counted up to `lookup_count_limit` (default 100; more are sent as `<cap>+`, e.g. `100+`; `None`
+  counts all, `0` sends no header). A request with `ids` is not limited. `DjangoORMViewSet` and `AdormViewSet` read
+  the rows with LIMIT and count with `count_records` over the query set cut at the cap; other sources are counted in
+  memory. New hooks `limit_lookup` and `lookup_page`. The OpenAPI document describes the header on the lookup's 200
+  response.
+- `LookupPage(items, total=None, total_capped=False)`: an overridden `get_lookup` returns it to send `X-Total-Count`
+  with its items.
+- TS `lookupPage(params?)` on `LookupMixin` (REST and muxws): the lookup's items with `total` and `totalCapped` from
+  `X-Total-Count`, through `lookup(params, options)`; `lookup()` takes `LookupOptions` (`onResponseHeaders`).
+  `parseTotalCount(value)`. `RequestOptions.onResponseHeaders` receives the response headers of a call's answer.
+- TS `lookupChoicesWithTotal()`, the forms of `lookupChoices()`: a search calls the viewset's `lookupPage()` and
+  resolves to `{ choices, total, totalCapped }` (`LookupChoicesPage`, the page shape of a
+  `@dynamicforms/vuetify-inputs` `df-select` that accepts it) when the lookup reports more matches than it answered;
+  otherwise, and for ids, to the choices (`FetchLookupChoicesWithTotal`). A lookup function may return a
+  `LookupPage`.
+
 ## [0.16.9] - 2026-12-16
 
 ### Added
