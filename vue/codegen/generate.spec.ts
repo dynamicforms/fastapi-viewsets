@@ -121,7 +121,9 @@ describe('records', () => {
   it('emits enums with x-enum-varnames as const objects, others and inline enums as unions (6l)', async () => {
     const records = await file('records.ts');
     expect(records).toContain('export const Status = {\n  DRAFT: 1,\n  PUBLISHED: 2,\n  ARCHIVED: 3,\n} as const;');
-    expect(records).toContain('export type Status = (typeof Status)[keyof typeof Status];');
+    expect(records).toContain(
+      '} as const;\n\n/** The publication state. */\nexport type Status = (typeof Status)[keyof typeof Status];',
+    );
     expect(records).toContain("export type Color = 'red' | 'green';");
     expect(records).toContain("  declare size: 's' | 'm' | 'l';");
     expect(records).toContain("  declare kind: 'item';");

@@ -139,7 +139,7 @@ function recordSource(record: RecordModel): string {
     case 'enum': {
       const members = record.members.map((m) => `  ${key(m.name)}: ${tsLiteral(m.value)},\n`).join('');
       return (
-        `${doc}export const ${record.name} = {\n${members}} as const;\n` +
+        `${doc}export const ${record.name} = {\n${members}} as const;\n\n` +
         `${doc}export type ${record.name} = (typeof ${record.name})[keyof typeof ${record.name}];\n`
       );
     }
@@ -157,7 +157,9 @@ function recordSource(record: RecordModel): string {
         .join('');
       const meta = record.fields.map((f) => `    ${key(f.name)}: ${tsLiteral(f.meta)},\n`).join('');
       const statics = `  static readonly fields = {${meta ? `\n${meta}  ` : ''}} as const;\n`;
-      const extra = record.extraMembers.map((member) => `\n${indent(member, '  ')}\n`).join('');
+      const extra = byMemberName(record.extraMembers)
+        .map((member) => `\n${indent(member, '  ')}\n`)
+        .join('');
       const source = `${doc}export class ${record.name} {\n${fields}${fields ? '\n' : ''}${statics}${extra}}\n`;
       return record.body ? `${source}\n${bodySource(record.name, record.body)}` : source;
     }
@@ -171,6 +173,19 @@ function bodySource(className: string, body: NonNullable<RecordModel['body']>): 
     .join('');
   const doc = jsdoc(`\`${className}\` in a request body: the fields outside \`required\` may be left out.`);
   return `${doc}export type ${body.name} = {\n${fields}};\n`;
+}
+
+/** The name a class member's source declares: the first identifier after its JSDoc and modifiers. */
+function memberName(source: string): string {
+  const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').trim();
+  const words = code.match(/[A-Za-z_$#][\w$]*/g) ?? [];
+  const modifiers = /^(static|readonly|async|get|set|public|protected|private|declare|override|abstract|accessor)$/;
+  return words.find((word) => !modifiers.test(word)) ?? '';
+}
+
+/** Members plugins add, in name order whatever order the plugins add them in. */
+function byMemberName(members: string[]): string[] {
+  return [...members].sort((a, b) => compare(memberName(a), memberName(b)) || compare(a, b));
 }
 
 function indent(code: string, prefix: string): string {
@@ -307,7 +322,7 @@ function viewSetClass(viewset: ViewSetModel): string {
   const members = [
     `${indent(basePath, '  ')}\n`,
     ...viewset.methods.filter((m) => !m.exclude).map(viewSetMethod),
-    ...viewset.extraMembers.map((member) => `${indent(member, '  ')}\n`),
+    ...byMemberName(viewset.extraMembers).map((member) => `${indent(member, '  ')}\n`),
   ];
   return `${jsdoc(viewset.doc)}${header}\n${members.join('\n')}}\n`;
 }
@@ -319,7 +334,9 @@ function entriesOf(entries: [string, string][]): string {
 /** The output files, path relative to `out` → content, before formatting. */
 export function emit(model: CodegenModel, config: ResolvedCodegenConfig): Map<string, string> {
   const files = new Map<string, string>();
-  const records = model.records.filter((r) => !r.exclude);
+  const records = model.records
+    .filter((r) => !r.exclude)
+    .sort((a, b) => compare(a.schemaName, b.schemaName) || compare(a.name, b.name));
   if (records.length) {
     files.set(model.files.records, file(records.map(recordSource).join('\n'), model.files.records, model, config));
   }
