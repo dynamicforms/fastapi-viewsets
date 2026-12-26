@@ -13,6 +13,8 @@ import pytest
 
 # Django is configured once per session in the repo-root conftest.py.
 from django.db import connection, models
+from django.utils import translation
+from django.utils.translation import gettext_lazy
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, model_validator
 
@@ -1418,6 +1420,28 @@ def test_schema_fields_named_as_model_fields_get_label_and_blank():
     assert (fields["year"]["x-label"], fields["year"]["x-blank"]) == ("year", False)
     assert "x-label" not in fields["plays"]
     assert "x-blank" not in fields["plays"]
+
+
+class TranslatedLabelModel(models.Model):
+    username = models.CharField(gettext_lazy("username"), max_length=150)
+
+    class Meta:
+        app_label = "backends"
+
+
+def test_a_translated_verbose_name_is_labelled_with_its_source_text():
+    class Account(BaseModel):
+        id: int
+        username: str
+
+    class AccountViewSet(DjangoORMViewSet[int, Account]):
+        model = TranslatedLabelModel
+        schema = Account
+
+    with translation.override("sl"):
+        assert str(gettext_lazy("username")) != "username"
+        fields = Account.model_json_schema()["properties"]
+    assert fields["username"]["x-label"] == "username"
 
 
 class LabelledAlbum(models.Model):

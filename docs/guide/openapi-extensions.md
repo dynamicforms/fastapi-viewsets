@@ -156,7 +156,9 @@ class AttendanceState(EnumVarNames, IntEnum):
 `Field(json_schema_extra={"x-label": ..., "x-blank": ...})`.
 
 `DjangoORMViewSet` sets both on each field of its `schema` named as a concrete field of its `model`: `x-label` is the
-model field's `verbose_name`, read when the JSON schema is generated, and `x-blank` its `blank`. Values the field sets
-itself are kept; fields of other names (annotations, renamed or computed fields) get neither. The labels are set in
-the `model_config` of `schema`, so every viewset and operation using it carries them, and so do its subclasses until a
-viewset labels them over another model.
+model field's `verbose_name`, read when the JSON schema is generated, and `x-blank` its `blank`. A translated
+`verbose_name` (`gettext_lazy("Title")`) gives its source text (`"Title"`) whatever language is active, so the schema is
+the same in every language, as in adorm's generated models. Values the field sets itself are kept; fields of other
+names (annotations, renamed or computed fields) get neither. The labels are set in the `model_config` of `schema`, so
+every viewset and operation using it carries them, and so do its subclasses until a viewset labels them over another
+model.

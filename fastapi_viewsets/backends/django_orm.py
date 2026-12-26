@@ -15,6 +15,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import router, transaction
 from django.db.models import BooleanField, F, Func, Q, Value
 from django.db.models.fields import AutoFieldMixin
+from django.utils import translation
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 from typing_extensions import TypeVar
@@ -380,10 +381,11 @@ def _merged_row_error(entry: dict, prefix: tuple) -> dict:
 
 def label_fields(schema: type[BaseModel], model: type["Model"]) -> None:
     """
-    Adds `x-label` (`verbose_name`) and `x-blank` (`blank`) of the model field of the same name to the JSON schema
-    of each `schema` field named as a concrete field of `model`. Values the schema already sets (field or model
-    `json_schema_extra`) are kept. The labels are set in `schema`'s own `model_config`, so subclasses and models
-    derived from its config carry them until labelled over another model; `schema` is not rebuilt.
+    Adds `x-label` (`verbose_name` as its source text, whatever language is active) and `x-blank` (`blank`) of the
+    model field of the same name to the JSON schema of each `schema` field named as a concrete field of `model`.
+    Values the schema already sets (field or model `json_schema_extra`) are kept. The labels are set in `schema`'s
+    own `model_config`, so subclasses and models derived from its config carry them until labelled over another
+    model; `schema` is not rebuilt.
     """
     columns = {field.name: field for field in _model_columns(model)}
     own = schema.model_config.get("json_schema_extra")
@@ -397,7 +399,9 @@ def label_fields(schema: type[BaseModel], model: type["Model"]) -> None:
             key = next((key for key in (info.alias, name) if key in properties), None)
             if column is None or key is None:
                 continue
-            properties[key].setdefault(LABEL_EXTENSION, str(column.verbose_name))
+            with translation.override(None):
+                label = str(column.verbose_name)
+            properties[key].setdefault(LABEL_EXTENSION, label)
             properties[key].setdefault(BLANK_EXTENSION, bool(column.blank))
 
     extra.own_extra = own
