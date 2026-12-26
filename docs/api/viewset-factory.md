@@ -233,7 +233,8 @@ fetches `GET {basePath}/schema` over its own transport, as a background, untrack
 first call, and compares the
 declaration against it, `console.warn`-ing any disagreement: an action declared that the BE does not serve,
 an endpoint served that the ViewSet declares no action for, and a custom BE endpoint the ViewSet has no method for — the
-BE method's name (`x-viewset-action`) in camelCase, or the name itself. When `defaultSort()` is the first call, the check
+BE method's name (`x-viewset-action`) in camelCase, or the name itself; an operation with `x-viewset-method` needs a
+method of exactly that name. When `defaultSort()` is the first call, the check
 uses the `/schema` request `defaultSort()` sends, which is repeated as any other call is and is a background call only
 when `defaultSort()` is called inside `inBackground`. The check is
 advisory — failures to fetch or parse are ignored. It does not delay or fail the call that started it. It runs once per

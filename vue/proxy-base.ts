@@ -133,6 +133,9 @@ const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', '
 /** The OpenAPI extension in which the BE names the method serving an operation, e.g. `top_rated`. */
 const ACTION_EXTENSION = 'x-viewset-action';
 
+/** The OpenAPI extension naming the FE method of a renamed operation (`@endpoint_docs` `client_name`). */
+const METHOD_EXTENSION = 'x-viewset-method';
+
 /**
  * The BE methods of the mixins (`fastapi_viewsets/mixins.py`). An operation on a mixin path (root, `/{pk}`, `/bulk`,
  * `/lookup`) whose `x-viewset-action` names another method is a custom endpoint at that path.
@@ -429,7 +432,12 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
       const beActions = new Set<string>();
       const beAlternatives: { endpoint: string; actions: readonly string[] }[] = [];
-      const customEndpoints: { endpoint: string; action: string }[] = [];
+      const customEndpoints: { endpoint: string; names: string[] }[] = [];
+      const custom = (verb: string, path: string, operation: Record<string, unknown> | undefined, action: string) => {
+        const method = operation?.[METHOD_EXTENSION];
+        const names = typeof method === 'string' && method ? [method] : customMethodNames(action);
+        customEndpoints.push({ endpoint: `${verb.toUpperCase()} ${path}`, names });
+      };
 
       for (const [path, pathItem] of Object.entries(paths)) {
         const suffix = path.slice(base.length).replace(/^\//, '');
@@ -449,18 +457,20 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
         } else {
           // A custom endpoint, named by the operation's `x-viewset-action`; one without it is not checked.
           for (const verb of verbs) {
-            const action = (pathItem[verb] as { [ACTION_EXTENSION]?: unknown } | undefined)?.[ACTION_EXTENSION];
+            const operation = pathItem[verb] as Record<string, unknown> | undefined;
+            const action = operation?.[ACTION_EXTENSION];
             if (typeof action !== 'string' || !action) continue;
-            customEndpoints.push({ endpoint: `${verb.toUpperCase()} ${path}`, action });
+            custom(verb, path, operation, action);
           }
           continue;
         }
 
         const methodMap = ENDPOINT_TO_FE_METHOD[pathType] ?? {};
         for (const verb of verbs) {
-          const action = (pathItem[verb] as { [ACTION_EXTENSION]?: unknown } | undefined)?.[ACTION_EXTENSION];
+          const operation = pathItem[verb] as Record<string, unknown> | undefined;
+          const action = operation?.[ACTION_EXTENSION];
           if (typeof action === 'string' && action && !MIXIN_BE_ACTIONS.has(action)) {
-            customEndpoints.push({ endpoint: `${verb.toUpperCase()} ${path}`, action });
+            custom(verb, path, operation, action);
             continue;
           }
           const actions = methodMap[verb.toUpperCase()];
@@ -484,8 +494,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
         }
       }
 
-      for (const { endpoint, action } of customEndpoints) {
-        const names = customMethodNames(action);
+      for (const { endpoint, names } of customEndpoints) {
         if (!names.some((name) => typeof (this as unknown as Record<string, unknown>)[name] === 'function')) {
           warnings.push(`BE serves '${endpoint}' but the ViewSet has no '${names.join("()' or '")}()' method`);
         }
