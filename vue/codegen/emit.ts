@@ -212,14 +212,14 @@ function viewSetMethod(method: MethodModel): string {
   return `${methodDoc(method)}  ${method.name}(${methodArguments(method)}) {\n    return ${call};\n  }\n`;
 }
 
+/** A method over `send`; an answer holding registered classes is materialized by the method's `record`. */
 function operationMethod(method: MethodModel): string {
   const path = pathExpression(method.path, method.pathParams);
-  const type = method.response.type;
+  const { type, record } = method.response;
   const call = `this.send(${quote(method.httpMethod)}, ${path}, ${callOptions(method, false)})`;
-  return (
-    `${methodDoc(method)}  ${method.name}(${methodArguments(method)}): Promise<${type}> {\n` +
-    `    return ${call} as Promise<${type}>;\n  }\n`
-  );
+  const head = `${methodDoc(method)}  ${record ? 'async ' : ''}${method.name}(${methodArguments(method)}): Promise<${type}>`;
+  const body = record ? `${MATERIALIZE}<${type}>(await ${call}, ${record})` : `${call} as Promise<${type}>`;
+  return `${head} {\n    return ${body};\n  }\n`;
 }
 
 // ---------------------------------------------------------------------------
@@ -344,7 +344,8 @@ export function emit(model: CodegenModel, config: ResolvedCodegenConfig): Map<st
       '',
     ];
     const body = `${head.join('\n')}\n${operations.map(operationMethod).join('\n')}}\n`;
-    files.set(model.files.operations, file(body, model.files.operations, model, config));
+    const path = model.files.operations;
+    files.set(path, file(body, path, model, config, plansImport(body, path)));
   }
   return files;
 }

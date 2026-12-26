@@ -399,6 +399,17 @@ describe('operations outside a viewset (level 1)', () => {
     );
   });
 
+  it('materializes an answer holding registered classes and imports the plans file', async () => {
+    const operations = await file('operations.ts', {
+      recordClasses: { ...BASE.recordClasses, Health: { import: '@/h', name: 'HealthCls' } },
+    });
+    expect(operations).toContain(
+      '  async healthCheck(options?: RequestOptions): Promise<HealthCls> {\n' +
+        "    return materialize<HealthCls>(await this.send('GET', '/health', options), HealthCls);",
+    );
+    expect(operations).toContain("import './record-plans';");
+  });
+
   it('refuses two operations generating one method name', async () => {
     const run = files({}, (doc) => {
       doc.paths['/api/reports/{year}'].get.operationId = 'health-check';
