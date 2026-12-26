@@ -111,7 +111,8 @@ uses for another method:
 @endpoint_docs({"save_dashboard": {"client_name": "storeDashboard"}})
 ```
 
-It is a name of letters, digits and `_` not starting with a digit; under `'*'` it raises `ValueError`.
+It is a name of letters, digits and `_` not starting with a digit; under `'*'` and on a mixin action (`list_items`,
+`retrieve`, `create`, …, `lookup`, `schema`), whose client methods the client names itself, it raises `ValueError`.
 
 ### Operation ids
 

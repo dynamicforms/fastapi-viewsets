@@ -282,6 +282,8 @@ def test_viewset_operation_id_names_operations_by_routing_and_action():
 def test_invalid_names_are_rejected():
     with pytest.raises(ValueError, match="cannot set client_name"):
         endpoint_docs({"*": {"client_name": "x"}})
+    with pytest.raises(ValueError, match="mixin actions"):
+        endpoint_docs({"retrieve": {"client_name": "fetchOne"}})
     with pytest.raises(ValueError, match="client_name"):
         endpoint_docs({"resend": {"client_name": "resend-verification"}})
     with pytest.raises(ValueError, match="route_viewset name"):

@@ -10,7 +10,7 @@ import re
 
 from typing import Any, TypedDict
 
-from .openapi_extensions import check_name
+from .openapi_extensions import check_name, MIXIN_ACTIONS
 from .response_classes import merge_responses
 
 DOCS_ATTRIBUTE = "__endpoint_docs__"
@@ -57,7 +57,7 @@ class EndpointDoc(TypedDict, total=False):
     body: BodyDoc
     """The request body; `name` only for a body schema FastAPI generates, not under `'*'`."""
     client_name: str
-    """The client method name of the endpoint, published as `x-viewset-method`; not under `'*'`."""
+    """The client method name of the endpoint, published as `x-viewset-method`; not under `'*'` or a mixin action."""
 
 
 ENDPOINT_DOC_KEYS = frozenset(EndpointDoc.__annotations__)
@@ -69,7 +69,8 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
     Attach per-action documentation to a viewset; the key `'*'` documents every action but `schema`. Must go
     below `@route_viewset`, which reads it while building routes; the other order raises `ValueError`, as does
     a key of an entry outside `EndpointDoc`, a `body` that `_check_body` rejects, a `replace_responses` that
-    `_check_replace_responses` rejects and a `client_name` under `'*'` or not matching `openapi_extensions.NAME`.
+    `_check_replace_responses` rejects and a `client_name` under `'*'`, on a mixin action or not matching
+    `openapi_extensions.NAME`.
     """
     for action, entry in docs.items():
         unknown = set(entry) - ENDPOINT_DOC_KEYS
@@ -87,6 +88,11 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
                 raise ValueError(
                     f"@endpoint_docs entry {EVERY_ACTION!r} cannot set client_name: one method name cannot name "
                     f"several endpoints"
+                )
+            if action in MIXIN_ACTIONS:
+                raise ValueError(
+                    f"@endpoint_docs entry {action!r} cannot set client_name: a client names the methods of mixin "
+                    f"actions itself"
                 )
             check_name(entry["client_name"], f"@endpoint_docs entry {action!r}: client_name")
 

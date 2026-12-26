@@ -44,6 +44,24 @@ ROUTINGS_ATTRIBUTE = "__viewset_routings__"
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 """The names a routing (`route_viewset(name=)`) and a client method (`client_name`) accept."""
 
+MIXIN_ACTIONS = frozenset(
+    {
+        "create",
+        "bulk_create",
+        "list_items",
+        "retrieve",
+        "update",
+        "partial_update",
+        "bulk_update",
+        "bulk_partial_update",
+        "destroy",
+        "bulk_destroy",
+        "lookup",
+        "schema",
+    }
+)
+"""The actions the mixins provide; a client names their methods itself, so they take no `client_name`."""
+
 INPUT_ACTIONS = ("create", "update", "partial_update")
 """The actions whose request bodies `x-viewset.input` names."""
 
