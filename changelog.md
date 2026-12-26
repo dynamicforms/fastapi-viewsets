@@ -35,6 +35,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stale generated files. Configuration `viewsets.codegen.ts` typed by `defineCodegenConfig`. Plugins run in list
   order with the points `preprocess`, `transform` (the exported `CodegenModel`), `typeFor` and `format` chains with
   `next()`, and `postprocess`; built-in `lookupPlugin()` and `eventsPlugin()`.
+- TS record classes: the factory's third argument `{ record, lookupItem }` (`ViewSetFactoryOptions`) and
+  `RequestOptions.record` make decoded answers instances of a class (`Object.setPrototypeOf`, no copy) or the result
+  of a `(raw) => T` function, on both transports: lists and pages, `retrieve`, the write actions' answers, `lookup` /
+  `lookupPage`, custom actions and `watch()` with `fetch: true`. `materialize(data, plan)` for data from other
+  sources; `registerRecordPlan(Class, plans)` names the record classes of nested fields (`MaterializePlan`: a class
+  or function, `{ values }`, `{ discriminator, mapping }`, `{ fields }`; arrays element by element).
+- TS separate write bodies: `restViewSet<T, L, TInput, TCreate>()` and `muxwsViewSet` (new generics appended, defaults
+  `TInput = T`, `TCreate` = `TInput` without the pk) type `create`, `bulkCreate`, `update`, `partialUpdate` and the
+  bulk updates by them; also on the mixins, `ViewSetClass` and `ActionSurface`. `PkFieldName<T>` leaves out readonly
+  fields (getters).
+- TS factory without a pk field: `restViewSet<T>()([ListMixin, LookupMixin, CreateMixin])` declares the actions that
+  need no pk (`PkLessAction`) and custom endpoints; no `pkFieldName`, no `watch()`.
+- TS schema check: a custom endpoint carrying `x-viewset-method` needs a method of exactly that name.
 
 ## [0.16.10] - 2026-12-16
 
