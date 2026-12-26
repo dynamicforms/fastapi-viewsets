@@ -1,6 +1,7 @@
 /**
- * Both levels over a real application's OpenAPI document (klubis, dumped without descriptions and examples): level 1
- * with every viewset's operations outside a viewset, level 2 with a client per viewset.
+ * Both levels over a real application's OpenAPI document (klubis, dumped without descriptions and examples, cut to
+ * the viewsets and operations these tests exercise): level 1 with every viewset's operations outside a viewset, level 2
+ * with a client per viewset.
  */
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import ts from 'typescript';
+
+import { baseName, recordClassName } from './naming';
 
 import { generate } from './index';
 
@@ -59,9 +62,11 @@ describe('klubis document, level 1', () => {
     const schemas = Object.keys(document.components.schemas);
     const wrappers = schemas.filter((name) => /^(ListOf|PaginatedList|CursorPage)_/.test(name));
     expect(wrappers.length).toBeGreaterThan(0);
-    expect(records.match(/^export (class|interface|type|const) /gm)!.length).toBe(
-      schemas.length - wrappers.length + (records.match(/^export const /gm) ?? []).length,
-    );
+    const declared = new Set([...records.matchAll(/^export (?:class|interface|type|const) (\w+)/gm)].map((m) => m[1]));
+    const undeclared = schemas
+      .filter((name) => !wrappers.includes(name))
+      .filter((name) => !declared.has(baseName(name)) && !declared.has(recordClassName(name)));
+    expect(undeclared).toEqual([]);
     expect(records).not.toMatch(/ListOf|PaginatedList_|CursorPage_/);
     expect(records).toContain('export class BillingRecord {');
     expect(records).toContain('export interface BillingRecordInput {');
@@ -70,11 +75,12 @@ describe('klubis document, level 1', () => {
 
   it('types the discriminated union, file downloads and contentless answers', () => {
     const operations = files.get('operations.ts')!;
-    expect(operations).toMatch(
-      /computeApiV1MetricsKeyComputePost\(key: [^)]*\): Promise<AttendancePerWeekMetricRecord \| Trainings/,
+    const flat = operations.replace(/\s+/g, ' ');
+    expect(flat).toMatch(
+      /computeApiV1MetricsKeyComputePost\( ?key: [^)]*\): Promise<AttendancePerWeekMetricRecord \| Trainings/,
     );
-    expect(operations).toMatch(/: Promise<FileDownload> \{\n {4}return this\.send\('GET', `\/billing\/\$\{pk\}\/pdf`/);
-    expect(operations).toMatch(/\): Promise<void> \{/);
+    expect(flat).toMatch(/: Promise<FileDownload> \{ return this\.send\( ?'GET', `\/billing\/\$\{pk\}\/pdf`/);
+    expect(flat).toMatch(/\): Promise<void> \{/);
     expect(operations).not.toContain("'/api/v1/");
   });
 
@@ -121,7 +127,17 @@ describe('klubis document, level 2', () => {
 
   it('writes a client per listed viewset that compiles against the library types', async () => {
     const { files } = await generate(document, { ...level2, exclude: { viewsets: Object.keys(REFUSED) } });
-    expect(listed.length).toBeGreaterThan(40);
+    expect(listed.toSorted()).toEqual([
+      'AccountDeletion',
+      'Accounts',
+      'Billing',
+      'Contact',
+      'MemberChoices',
+      'Members',
+      'Metrics',
+      'Session',
+      'Tags',
+    ]);
     expect([...files.keys()].filter((path) => path.endsWith('.gen.ts'))).toHaveLength(listed.length);
     expect(diagnosticsOf(files)).toEqual([]);
   }, 60_000);
