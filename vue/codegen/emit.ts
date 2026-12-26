@@ -192,14 +192,16 @@ function argumentList(args: { name: string; type: string; required: boolean }[])
   return result.reverse().join(', ');
 }
 
-function methodArguments(method: MethodModel): string {
+/** `viewset`: a ViewSet method; its file download takes options without `record` (the `FileDownload` overload). */
+function methodArguments(method: MethodModel, viewset = false): string {
   const args = method.pathParams.map((p) => ({ name: p.identifier, type: p.type, required: true }));
   if (method.body) args.push({ name: 'body', type: method.body.type, required: method.body.required });
   if (method.query.length) {
     const members = method.query.map((p) => `${key(p.name)}${p.required ? '' : '?'}: ${p.type}`).join('; ');
     args.push({ name: 'query', type: `{ ${members} }`, required: method.query.some((p) => p.required) });
   }
-  args.push({ name: 'options', type: 'RequestOptions', required: false });
+  const options = viewset && method.response.kind === 'file' ? "Omit<RequestOptions, 'record'>" : 'RequestOptions';
+  args.push({ name: 'options', type: options, required: false });
   return argumentList(args);
 }
 
@@ -222,7 +224,7 @@ function viewSetMethod(method: MethodModel): string {
   const path = pathExpression(method.path, method.pathParams);
   const generic = method.response.kind === 'file' ? '' : `<${method.response.type}>`;
   const call = `this.request${generic}(${quote(method.httpMethod)}, ${path}, ${callOptions(method, true)})`;
-  return `${methodDoc(method)}  ${method.name}(${methodArguments(method)}) {\n    return ${call};\n  }\n`;
+  return `${methodDoc(method)}  ${method.name}(${methodArguments(method, true)}) {\n    return ${call};\n  }\n`;
 }
 
 /** A method over `send`; an answer holding registered classes is materialized by the method's `record`. */

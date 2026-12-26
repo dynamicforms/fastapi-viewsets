@@ -141,12 +141,15 @@ export class ProfileEmailApiBase extends restViewSet<Email, LookupItem, EmailRec
   [factory without a pk](../api/viewset-factory#viewset-without-a-pk-field); one serving `retrieve`, `update` or
   `destroy` without them stops the generator. A pk field missing from the item schema stops it too: set
   `route_viewset(..., pk_field_name=)` to a field of the schema.
+- A viewset whose client chooses the key (an e-mail address, a code) declares it with the class attribute
+  `pk_field_name`, not with `route_viewset(pk_field_name=)`: the routing argument drops the pk field from the `create`
+  body (`XNoPK`), the class attribute keeps it there and still names it in `x-viewset.pk_field_name`.
 - A custom action is a method named `x-viewset-method`, or `x-viewset-action` in camelCase. A mixin action keeps the
   mixin's method; its `x-viewset-method` is ignored with a warning. Its arguments are the path
   parameters in path order (a path parameter named `body`, `query` or `options` gets a trailing `_`), `body`
   (`FormData` for a multipart body), `query` and `options`. A file answer is a
-  `FileDownload` (`responseType: 'blob'`); a 204 or `x-response: "void"` answer is `void`, an untyped JSON answer
-  `unknown`.
+  `FileDownload` (`responseType: 'blob'`; its `options` are `Omit<RequestOptions, 'record'>`); a 204 or
+  `x-response: "void"` answer is `void`, an untyped JSON answer `unknown`.
 - A method named like a ViewSet member (`list`, `watch`, `request`, `basePath` …) or like another method of the
   viewset stops the generator; `client_name` in `@endpoint_docs` names it.
 - Parameters of the base path (`/accounts/{account_pk}/email`) are the arguments of `static basePath(params)`; the
@@ -198,7 +201,7 @@ has no getters, so it is not an instance of `Email`. The factory's generics are 
 | `T` | `item` (as the registered class) | answers |
 | `L` | `lookup_item` (`lookupPlugin()`) | `lookup()` answers |
 | `TInput` | `input.update` | `update()`, `partialUpdate()` (`Partial<TInput>`), bulk updates |
-| `TCreate` | `input.create` (`XNoPK` when the viewset has a pk field) | `create()`, `bulkCreate()` |
+| `TCreate` | `input.create` (`XNoPK` when `route_viewset(pk_field_name=)` names the pk field) | `create()`, `bulkCreate()` |
 
 `X-Input` schemas (pydantic's input variant of a model with different input and output types, such as `Decimal`) are
 the `XInput` interfaces; without one the input type is the generated `XRecord`.

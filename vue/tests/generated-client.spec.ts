@@ -11,7 +11,7 @@ import { MusicTrackDbApiBase } from '../../demo/codegen/generated/music-track-db
 import { MusicTrackApiBase } from '../../demo/codegen/generated/music-track.gen';
 import { MusicTrackRecord } from '../../demo/codegen/generated/records';
 import { MusicTrack } from '../../demo/codegen/music-track';
-import type { MuxwsPeerLike } from '../index';
+import type { FileDownload, MuxwsPeerLike } from '../index';
 
 import { ANSWER_TIMINGS, answer, type Timing } from './timings';
 
@@ -40,6 +40,7 @@ function answerFor(method: string, path: string, shape: string | undefined): unk
     return shape === 'cursor' ? cursorPage(rows) : rows;
   }
   if (path === '/music/count') return 2;
+  if (path.endsWith('/pdf')) return new Blob(['%PDF'], { type: 'application/pdf' });
   if (method === 'POST' && path === '/music') return track(5);
   return track(Number(path.split('/').pop()));
 }
@@ -48,7 +49,8 @@ function restApi(timing: Timing) {
   const verb = (method: string) =>
     vi.fn((url: string, ...rest: unknown[]) => {
       const config = (method === 'GET' ? rest[0] : rest[1]) as { headers?: Record<string, string> } | undefined;
-      return answer(timing, { data: answerFor(method, url, config?.headers?.['X-List-Shape']), headers: {} });
+      const headers = url.endsWith('/pdf') ? { 'content-type': 'application/pdf' } : {};
+      return answer(timing, { data: answerFor(method, url, config?.headers?.['X-List-Shape']), headers });
     });
   const http = { get: verb('GET'), post: verb('POST'), put: verb('PUT'), patch: verb('PATCH'), delete: verb('DELETE') };
   return new MusicTrackApiBase({
@@ -92,6 +94,12 @@ describe.each(ANSWER_TIMINGS)('generated clients, answered %s', (timing) => {
   it('the REST client types and answers a custom action', async () => {
     const count: number = await restApi(timing).count();
     expect(count).toBe(2);
+  });
+
+  it('the REST client types and answers a file download', async () => {
+    const download: FileDownload = await restApi(timing).pdf(1);
+    expect(download.blob).toBeInstanceOf(Blob);
+    expect(download.contentType).toBe('application/pdf');
   });
 
   it('the REST client writes with the input types and answers the registered class', async () => {

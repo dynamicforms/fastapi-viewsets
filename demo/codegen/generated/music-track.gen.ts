@@ -45,7 +45,7 @@ export class MusicTrackApiBase extends restViewSet<MusicTrack, LookupItem, Music
    *
    * `GET /music/{pk}/pdf`
    */
-  pdf(pk: number, options?: RequestOptions) {
+  pdf(pk: number, options?: Omit<RequestOptions, 'record'>) {
     return this.request('GET', `/${pk}/pdf`, { ...options, responseType: 'blob' });
   }
 }

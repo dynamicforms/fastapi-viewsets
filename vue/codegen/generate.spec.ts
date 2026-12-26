@@ -235,6 +235,7 @@ describe('viewset clients', () => {
   it('sends FormData bodies and downloads files as blobs', async () => {
     const item = await file('item.gen.ts');
     expect(item).toContain('  uploadPicture(pk: number, body: FormData, options?: RequestOptions) {');
+    expect(item).toContain("  export(options?: Omit<RequestOptions, 'record'>) {");
     expect(item).toContain("    return this.request('GET', '/export', { ...options, responseType: 'blob' });");
   });
 
