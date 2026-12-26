@@ -9,7 +9,8 @@
  *
  * Generics: `T` the record, `L` the lookup item, `TInput` the body of `update()`, `TCreate` the body of `create()`
  * (default `TInput` without the pk). A third argument `{ record, lookupItem }` names the record classes (record.ts).
- * Without a pk field (`restViewSet<T>()([ListMixin])`) the ViewSet has list actions and custom endpoints only.
+ * Without a pk field (`restViewSet<T>()([ListMixin])`) the ViewSet has the actions that need no pk (`PkLessAction`) and
+ * custom endpoints.
  */
 
 import type { ViewSetWatch } from './events/changes';
@@ -103,27 +104,42 @@ type ViewSetClassOf<
   readonly declares: FactoryDeclares<D>;
 };
 
+/** The actions a ViewSet without a pk field may declare: lists, lookups and creates. */
+export type PkLessAction = ListAction | 'lookup' | 'lookupPage' | 'create' | 'bulkCreate';
+
 /**
- * What the factory hands back for a ViewSet without a pk field: list actions and custom endpoints, no `watch()`.
- * Any other action resolves to a string stating the fix, which TS2507 prints.
+ * What the factory hands back for a ViewSet without a pk field: `PkLessAction`s and custom endpoints, no `watch()`.
+ * Any other action resolves to a string stating the fix, which TS2507 prints. `create()` takes `TCreate`, default
+ * `TInput`.
  */
 export type ViewSetClassWithoutPk<
   T,
   D extends readonly ViewSetMixinClass[],
   O extends ProxyBaseOptions,
   L = LookupItem,
+  TInput = T,
+  TCreate = TInput,
 > = [D[number]] extends [never]
-  ? ViewSetClassWithoutPkOf<T, D, O, L>
+  ? ViewSetClassWithoutPkOf<T, D, O, L, TInput, TCreate>
   : [ActionsOf<D[number]>] extends [never]
     ? 'declares must name at least one action: pass the mixin classes themselves, unannotated'
-    : [Exclude<ActionsOf<D[number]>, ListAction>] extends [never]
-      ? ViewSetClassWithoutPkOf<T, D, O, L>
-      : 'a ViewSet without a pk field declares list actions only: pass the pk field name first';
+    : [Exclude<ActionsOf<D[number]>, PkLessAction>] extends [never]
+      ? ViewSetClassWithoutPkOf<T, D, O, L, TInput, TCreate>
+      : 'a ViewSet without a pk field declares list, lookup and create actions only: pass the pk field name first';
 
-type ViewSetClassWithoutPkOf<T, D extends readonly ViewSetMixinClass[], O extends ProxyBaseOptions, L> = {
+type ViewSetClassWithoutPkOf<
+  T,
+  D extends readonly ViewSetMixinClass[],
+  O extends ProxyBaseOptions,
+  L,
+  TInput,
+  TCreate,
+> = {
   new (
     options: ConstructorOptions<O>,
-  ): ViewSetInternals & ActionSurface<KeyType, T, never, ActionsOf<D[number]>, L> & DefaultSortOf<ActionsOf<D[number]>>;
+  ): ViewSetInternals &
+    ActionSurface<KeyType, T, never, ActionsOf<D[number]>, L, TInput, TCreate> &
+    DefaultSortOf<ActionsOf<D[number]>>;
   readonly declares: FactoryDeclares<D>;
 };
 
@@ -137,7 +153,7 @@ export interface ViewSetFactory<T, L, TInput, TCreate, O extends ProxyBaseOption
   <D extends readonly ViewSetMixinClass[]>(
     declares: D,
     options?: ViewSetFactoryOptions<T, L>,
-  ): ViewSetClassWithoutPk<T, D, O, L>;
+  ): ViewSetClassWithoutPk<T, D, O, L, TInput, CreateInput<TCreate, TInput, never>>;
 }
 
 /** `any` options, as the transports' options differ; the calling factory's return type restores the real type. */

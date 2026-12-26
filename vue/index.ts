@@ -100,6 +100,7 @@ export {
 export type {
   CreateInput,
   PkFieldName,
+  PkLessAction,
   ViewSetClass,
   ViewSetClassWithoutPk,
   ViewSetFactory,

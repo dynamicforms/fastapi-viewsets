@@ -1,4 +1,7 @@
-/** Level 1 over a real application's OpenAPI document (klubis, without the x-viewset keys). */
+/**
+ * Both levels over a real application's OpenAPI document (klubis, dumped without descriptions and examples): level 1
+ * with every viewset's operations outside a viewset, level 2 with a client per viewset.
+ */
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +13,35 @@ import { generate } from './index';
 
 const document = JSON.parse(readFileSync(resolve(import.meta.dirname, 'fixtures/klubis.openapi.json'), 'utf-8'));
 const config = { schema: 'openapi.json', out: 'gen', unlisted: 'generic', stripPathPrefix: '/api/v1' } as const;
+
+/** The TypeScript diagnostics of `files` compiled under strict settings against the library's source. */
+function diagnosticsOf(files: Map<string, string>): string[] {
+  const dir = mkdtempSync(join(tmpdir(), 'fv-codegen-'));
+  try {
+    for (const [path, content] of files) writeFileSync(join(dir, path), content);
+    const program = ts.createProgram(
+      [...files.keys()].map((path) => join(dir, path)),
+      {
+        strict: true,
+        noEmit: true,
+        target: ts.ScriptTarget.ESNext,
+        module: ts.ModuleKind.ESNext,
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        verbatimModuleSyntax: true,
+        useDefineForClassFields: true,
+        skipLibCheck: true,
+        types: [],
+        lib: ['lib.esnext.d.ts', 'lib.dom.d.ts'],
+        paths: { '@dynamicforms/fastapi-viewsets': [resolve(import.meta.dirname, '../index.ts')] },
+      },
+    );
+    return ts
+      .getPreEmitDiagnostics(program)
+      .map((d) => `${d.file?.fileName ?? ''}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe('klubis document, level 1', () => {
   let files: Map<string, string>;
@@ -61,27 +93,36 @@ describe('klubis document, level 1', () => {
   });
 
   it('compiles under strict TypeScript against the library types', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'fv-codegen-'));
-    try {
-      for (const [path, content] of files) writeFileSync(join(dir, path), content);
-      const program = ts.createProgram([join(dir, 'records.ts'), join(dir, 'operations.ts')], {
-        strict: true,
-        noEmit: true,
-        target: ts.ScriptTarget.ESNext,
-        module: ts.ModuleKind.ESNext,
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
-        verbatimModuleSyntax: true,
-        useDefineForClassFields: true,
-        skipLibCheck: true,
-        types: [],
-        paths: { '@dynamicforms/fastapi-viewsets': [resolve(import.meta.dirname, '../index.ts')] },
-      });
-      const diagnostics = ts
-        .getPreEmitDiagnostics(program)
-        .map((d) => `${d.file?.fileName ?? ''}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
-      expect(diagnostics).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(diagnosticsOf(files)).toEqual([]);
+  }, 60_000);
+});
+
+/** The routings of the document, by `x-viewset.name`. */
+const viewsetNames = Object.values<any>(document.paths)
+  .flatMap((item) => Object.values<any>(item))
+  .map((op) => op['x-viewset'])
+  .filter((meta) => meta && typeof meta === 'object')
+  .map((meta) => meta.name as string);
+
+/** Routings the generator refuses, with the reason. */
+const REFUSED: Record<string, string> = {
+  Activities: "viewset 'Activities' has no pk_field_name but serves retrieve",
+  ProfileEmail: "viewset 'ProfileEmail': pk field 'id' is not a field of its item schema",
+};
+
+describe('klubis document, level 2', () => {
+  const listed = viewsetNames.filter((name) => !['Events', 'Taskwire', ...Object.keys(REFUSED)].includes(name));
+  const viewsets = Object.fromEntries(listed.map((name) => [name, {}]));
+  const level2 = { schema: 'openapi.json', out: 'gen', stripPathPrefix: '/api/v1', viewsets } as const;
+
+  it.each(Object.entries(REFUSED))('refuses %s: %s', async (name, reason) => {
+    await expect(generate(document, { ...level2, viewsets: { ...viewsets, [name]: {} } })).rejects.toThrow(reason);
+  });
+
+  it('writes a client per listed viewset that compiles against the library types', async () => {
+    const { files } = await generate(document, { ...level2, exclude: { viewsets: Object.keys(REFUSED) } });
+    expect(listed.length).toBeGreaterThan(40);
+    expect([...files.keys()].filter((path) => path.endsWith('.gen.ts'))).toHaveLength(listed.length);
+    expect(diagnosticsOf(files)).toEqual([]);
   }, 60_000);
 });

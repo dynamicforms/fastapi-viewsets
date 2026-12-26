@@ -43,7 +43,7 @@ interface ViewSetFactory<T, L, TInput, TCreate, O extends ProxyBaseOptions> {
   <D extends readonly ViewSetMixinClass[]>(
     declares: D,
     options?: ViewSetFactoryOptions<T, L>,
-  ): ViewSetClassWithoutPk<T, D, O, L>;
+  ): ViewSetClassWithoutPk<T, D, O, L, TInput, CreateInput<TCreate, TInput, never>>;
 }
 
 interface ViewSetFactoryOptions<T, L = LookupItem> {
@@ -60,7 +60,7 @@ type CreateInput<TCreate, TInput, PK extends PropertyKey> = [TCreate] extends [n
   `create()` and `bulkCreate()`, by default `TInput` without the pk field. A [record class](#record-classes) with
   getters needs `TInput`: `Omit<T, PK>` of a class keeps the getters as required properties.
 - The third argument names the [record classes](#record-classes) of the records and the lookup items.
-- Without the pk field, the [ViewSet has list actions only](#viewset-without-a-pk-field).
+- Without the pk field, the [ViewSet has list, lookup and create actions only](#viewset-without-a-pk-field).
 
 Supporting types:
 
@@ -175,10 +175,11 @@ by two plans keeps the class of the last one.
 class BalanceApi extends restViewSet<Balance>()([ListMixin], { record: Balance }) {}
 ```
 
-Without the pk field the class declares list mixins (`ListMixin`, `PaginatedListMixin`, `CursorListMixin`) and custom
-endpoints only; any other mixin resolves to
-`'a ViewSet without a pk field declares list actions only: pass the pk field name first'` (TS2507). It has no
-`pkFieldName` and no `watch()`; `watch()` called anyway throws.
+Without the pk field the class declares the mixins whose actions need no pk (`PkLessAction`: `ListMixin`,
+`PaginatedListMixin`, `CursorListMixin`, `LookupMixin`, `CreateMixin`, `BulkOnlyCreateMixin`) and custom endpoints
+only; `create()` takes `TCreate`, default `TInput`. Any other mixin resolves to
+`'a ViewSet without a pk field declares list, lookup and create actions only: pass the pk field name first'` (TS2507).
+It has no `pkFieldName` and no `watch()`; `watch()` called anyway throws.
 
 ## Why the call is curried
 

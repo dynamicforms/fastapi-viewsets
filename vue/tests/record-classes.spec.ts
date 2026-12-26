@@ -11,6 +11,7 @@ import { ref } from 'vue';
 import type { EventClient, EventHandlers } from '../events/client';
 import {
   BulkViewSetMixin,
+  CreateMixin,
   CursorListMixin,
   ListMixin,
   LookupMixin,
@@ -270,7 +271,20 @@ describe('factory without a pk field', () => {
     expect(() => api.watch({ onChange() {}, onResync() {} })).toThrow(/pk field/);
   });
 
-  it('types: only list actions without a pk; getters are not pk candidates; inputs are separate', () => {
+  it('creates and looks up without a pk, answering the record class', async () => {
+    class RowApi extends restViewSet<Row, LookupItem, { label: string }>()([CreateMixin, LookupMixin], { record: Row }) {}
+    const http = {
+      post: vi.fn(() => Promise.resolve({ data: { label: 'new' } })),
+      get: vi.fn(() => Promise.resolve({ data: [{ pk: 1, title: 'one', group: null, icon: null }] })),
+    };
+    const api = new RowApi({ basePath: '/rows', validateSchema: false, axiosInstance: http as unknown as AxiosInstance });
+    const row = await api.create({ label: 'new' });
+    expect(row).toBeInstanceOf(Row);
+    expect(row.short).toBe('n');
+    expect((await api.lookup())[0].title).toBe('one');
+  });
+
+  it('types: list, lookup and create actions only without a pk; getters are not pk candidates; inputs are separate', () => {
     // @ts-expect-error -- retrieve needs a pk field
     class NoPkRetrieve extends restViewSet<Row>()([RetrieveMixin]) {}
     void NoPkRetrieve;

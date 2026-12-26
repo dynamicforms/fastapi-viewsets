@@ -555,10 +555,11 @@ export class Builder {
     }
     this.checkMethodNames(name, methods);
 
-    if (!pkFieldName) {
-      const needing = PK_ACTIONS.filter((action) => actions.has(action));
-      if (needing.length) this.fail(`viewset '${name}' has no pk_field_name but serves ${needing.join(', ')}`);
+    const needing = PK_ACTIONS.filter((action) => actions.has(action));
+    if (needing.length && !pkFieldName) {
+      this.fail(`viewset '${name}' has no pk_field_name but serves ${needing.join(', ')}: set route_viewset(pk_field_name=)`);
     }
+    if (needing.length && !item) this.fail(`viewset '${name}' serves ${needing.join(', ')} but has no item schema`);
     const mixins: string[] = [];
     const remaining = new Set(actions);
     for (const [mixin, served] of MIXINS) {
@@ -581,7 +582,8 @@ export class Builder {
       basePath: this.stripPrefix(documentBasePath),
       documentBasePath,
       basePathParams,
-      pkFieldName,
+      // without an item schema the record type is `unknown`, which has no pk field to name
+      pkFieldName: item ? pkFieldName : null,
       itemType,
       lookupType: null,
       inputType: meta.input?.update
