@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differs; exits with 2 when the document has no `x-viewset`.
 - `DjangoORMViewSet` publishes `x-label` (`verbose_name`) and `x-blank` (`blank`) on each `schema` field named as a
   concrete model field (`label_fields(schema, model)`); values the field sets in `json_schema_extra` are kept.
+- npm `bin` `fastapi-viewsets-codegen [--check] [--config path]` and entry `@dynamicforms/fastapi-viewsets/codegen`
+  (Node 22.18 or later, `engines.node`): generates from an OpenAPI document the component schemas (record classes with
+  `static fields`, input interfaces, enums, aliases), a `restViewSet` / `muxwsViewSet` base class per viewset
+  described by `x-viewset` (mixins, typed custom actions, `static basePath()`, `record` of registered classes, record
+  plans) and a client of the operations outside a viewset. `--check` compares with the files on disk and reports
+  stale generated files. Configuration `viewsets.codegen.ts` typed by `defineCodegenConfig`. Plugins run in list
+  order with the points `preprocess`, `transform` (the exported `CodegenModel`), `typeFor` and `format` chains with
+  `next()`, and `postprocess`; built-in `lookupPlugin()` and `eventsPlugin()`.
 
 ## [0.16.10] - 2026-12-16
 
