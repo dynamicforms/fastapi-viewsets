@@ -331,7 +331,9 @@ describe('viewset clients', () => {
       doc.paths['/api/items/{pk}/approve/{options}'] = { post: operation };
       delete doc.paths['/api/items/{pk}/approve'];
     });
-    expect(item).toContain('  approve(pk: number, options_: string, body?: ApprovalRecord, options?: RequestOptions) {');
+    expect(item).toContain(
+      '  approve(pk: number, options_: string, body?: ApprovalRecord, options?: RequestOptions) {',
+    );
     expect(item).toContain('`/${pk}/approve/${options_}`');
   });
 

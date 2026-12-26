@@ -30,7 +30,10 @@ export type ViewSetMixinClass = ViewSetMixinDeclaration & (abstract new (...args
 type ActionsOf<D> = D extends abstract new (...args: any[]) => infer I ? Extract<keyof I, ActionName> : never;
 
 /** The fields of `T` that could be a primary key: of type string or number. */
-export type PkFieldName<T> = Extract<{ [F in keyof T]-?: NonNullable<T[F]> extends KeyType ? F : never }[keyof T], string>;
+export type PkFieldName<T> = Extract<
+  { [F in keyof T]-?: NonNullable<T[F]> extends KeyType ? F : never }[keyof T],
+  string
+>;
 
 /** The factory's third argument: the record classes (or functions) of the ViewSet's records and lookup items. */
 export interface ViewSetFactoryOptions<T, L = LookupItem> {

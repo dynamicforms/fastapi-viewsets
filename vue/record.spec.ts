@@ -123,7 +123,7 @@ describe('materialize', () => {
     );
   });
 
-  it('treats a wrapped class and an ES5 constructor with prototype methods as classes, a plain function as a function', () => {
+  it('treats a wrapped class and an ES5 constructor with prototype methods as classes', () => {
     const wrapped = new Proxy(Phone, {});
     expect(materialize<Phone>({ number: '04' }, wrapped).dial).toBe('tel:04');
 
