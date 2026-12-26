@@ -42,7 +42,10 @@ export class Operations {
    *
    * `POST /benchmark/runs`
    */
-  runBenchmarkBenchmarkRunsPost(body: BenchmarkRunRequestBody, options?: RequestOptions): Promise<BenchmarkRunResultRecord> {
+  runBenchmarkBenchmarkRunsPost(
+    body: BenchmarkRunRequestBody,
+    options?: RequestOptions,
+  ): Promise<BenchmarkRunResultRecord> {
     return this.send('POST', '/benchmark/runs', { ...options, body }) as Promise<BenchmarkRunResultRecord>;
   }
 }
