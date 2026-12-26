@@ -34,22 +34,32 @@ export type BulkDestroyReturnData<K extends KeyType = KeyType> = Record<K, ApiEr
 // Individual operation mixins
 // ---------------------------------------------------------------------------
 
-export interface CreateMixin<T, PK extends keyof T> {
-  create(data: Omit<T, PK>): ViewSetActionCall<T>;
+/**
+ * `TInput` is the body of `update()` (default `T`), `TCreate` the body of `create()` (default `TInput` without the pk);
+ * a record class `T` with getters needs its own input type.
+ */
+export interface CreateMixin<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>> {
+  create(data: TCreate): ViewSetActionCall<T>;
 }
-export class CreateMixin<T, PK extends keyof T> {
+export class CreateMixin<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>> {
   static readonly actions: readonly string[] = ['create'];
 }
 
-export interface BulkOnlyCreateMixin<T, PK extends keyof T> {
-  bulkCreate(data: Omit<T, PK>[]): ViewSetActionCall<T[]>;
+export interface BulkOnlyCreateMixin<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>> {
+  bulkCreate(data: TCreate[]): ViewSetActionCall<T[]>;
 }
-export class BulkOnlyCreateMixin<T, PK extends keyof T> {
+export class BulkOnlyCreateMixin<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>> {
   static readonly actions: readonly string[] = ['bulkCreate'];
 }
 
-export interface BulkCreateMixin<T, PK extends keyof T> extends CreateMixin<T, PK>, BulkOnlyCreateMixin<T, PK> {}
-export class BulkCreateMixin<T, PK extends keyof T> extends CreateMixin<T, PK> {
+export interface BulkCreateMixin<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>
+  extends CreateMixin<T, PK, TInput, TCreate>, BulkOnlyCreateMixin<T, PK, TInput, TCreate> {}
+export class BulkCreateMixin<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>> extends CreateMixin<
+  T,
+  PK,
+  TInput,
+  TCreate
+> {
   static readonly actions: readonly string[] = [...CreateMixin.actions, ...BulkOnlyCreateMixin.actions];
 }
 
@@ -149,24 +159,26 @@ export class RetrieveMixin<K extends KeyType, T> {
   static readonly actions: readonly string[] = ['retrieve'];
 }
 
-export interface UpdateMixin<K extends KeyType, T> {
-  update(pk: K, data: T): ViewSetActionCall<T>;
-  partialUpdate(pk: K, data: Partial<T>): ViewSetActionCall<T>;
+/** `TInput` is the body of `update()`, default `T`; see `CreateMixin`. */
+export interface UpdateMixin<K extends KeyType, T, TInput = T> {
+  update(pk: K, data: TInput): ViewSetActionCall<T>;
+  partialUpdate(pk: K, data: Partial<TInput>): ViewSetActionCall<T>;
 }
-export class UpdateMixin<K extends KeyType, T> {
+export class UpdateMixin<K extends KeyType, T, TInput = T> {
   static readonly actions: readonly string[] = ['update', 'partialUpdate'];
 }
 
-export interface BulkOnlyUpdateMixin<K extends KeyType, T> {
-  bulkUpdate(records: Record<K, T>): ViewSetActionCall<T[]>;
-  bulkPartialUpdate(records: Record<K, Partial<T>>): ViewSetActionCall<T[]>;
+export interface BulkOnlyUpdateMixin<K extends KeyType, T, TInput = T> {
+  bulkUpdate(records: Record<K, TInput>): ViewSetActionCall<T[]>;
+  bulkPartialUpdate(records: Record<K, Partial<TInput>>): ViewSetActionCall<T[]>;
 }
-export class BulkOnlyUpdateMixin<K extends KeyType, T> {
+export class BulkOnlyUpdateMixin<K extends KeyType, T, TInput = T> {
   static readonly actions: readonly string[] = ['bulkUpdate', 'bulkPartialUpdate'];
 }
 
-export interface BulkUpdateMixin<K extends KeyType, T> extends UpdateMixin<K, T>, BulkOnlyUpdateMixin<K, T> {}
-export class BulkUpdateMixin<K extends KeyType, T> extends UpdateMixin<K, T> {
+export interface BulkUpdateMixin<K extends KeyType, T, TInput = T>
+  extends UpdateMixin<K, T, TInput>, BulkOnlyUpdateMixin<K, T, TInput> {}
+export class BulkUpdateMixin<K extends KeyType, T, TInput = T> extends UpdateMixin<K, T, TInput> {
   static readonly actions: readonly string[] = [...UpdateMixin.actions, ...BulkOnlyUpdateMixin.actions];
 }
 
@@ -236,9 +248,15 @@ export class ReadOnlyViewSetMixin<K extends KeyType, T> extends ListMixin<T> {
   static readonly actions: readonly string[] = [...ListMixin.actions, ...RetrieveMixin.actions];
 }
 
-export interface ViewSetMixin<K extends KeyType, T, PK extends keyof T>
-  extends ReadOnlyViewSetMixin<K, T>, CreateMixin<T, PK>, UpdateMixin<K, T>, DestroyMixin<K> {}
-export class ViewSetMixin<K extends KeyType, T, PK extends keyof T> extends ReadOnlyViewSetMixin<K, T> {
+export interface ViewSetMixin<K extends KeyType, T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>
+  extends ReadOnlyViewSetMixin<K, T>, CreateMixin<T, PK, TInput, TCreate>, UpdateMixin<K, T, TInput>, DestroyMixin<K> {}
+export class ViewSetMixin<
+  K extends KeyType,
+  T,
+  PK extends keyof T,
+  TInput = T,
+  TCreate = Omit<TInput, PK>,
+> extends ReadOnlyViewSetMixin<K, T> {
   static readonly actions: readonly string[] = [
     ...ReadOnlyViewSetMixin.actions,
     ...CreateMixin.actions,
@@ -247,9 +265,19 @@ export class ViewSetMixin<K extends KeyType, T, PK extends keyof T> extends Read
   ];
 }
 
-export interface BulkViewSetMixin<K extends KeyType, T, PK extends keyof T>
-  extends ViewSetMixin<K, T, PK>, BulkOnlyCreateMixin<T, PK>, BulkOnlyUpdateMixin<K, T>, BulkOnlyDestroyMixin<K> {}
-export class BulkViewSetMixin<K extends KeyType, T, PK extends keyof T> extends ViewSetMixin<K, T, PK> {
+export interface BulkViewSetMixin<K extends KeyType, T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>
+  extends
+    ViewSetMixin<K, T, PK, TInput, TCreate>,
+    BulkOnlyCreateMixin<T, PK, TInput, TCreate>,
+    BulkOnlyUpdateMixin<K, T, TInput>,
+    BulkOnlyDestroyMixin<K> {}
+export class BulkViewSetMixin<
+  K extends KeyType,
+  T,
+  PK extends keyof T,
+  TInput = T,
+  TCreate = Omit<TInput, PK>,
+> extends ViewSetMixin<K, T, PK, TInput, TCreate> {
   static readonly actions: readonly string[] = [
     ...ViewSetMixin.actions,
     ...BulkOnlyCreateMixin.actions,
@@ -266,16 +294,22 @@ export class BulkViewSetMixin<K extends KeyType, T, PK extends keyof T> extends 
  * The actions named by `A`, each with its mixin's signature. Composites are absent so each signature exists
  * once; an intersection rather than `Pick<>` keeps the members overridable methods (TS2425).
  */
-export type ActionSurface<K extends KeyType, T, PK extends keyof T, A, L = LookupItem> = ('create' extends A
-  ? CreateMixin<T, PK>
-  : unknown) &
-  ('bulkCreate' extends A ? BulkOnlyCreateMixin<T, PK> : unknown) &
+export type ActionSurface<
+  K extends KeyType,
+  T,
+  PK extends keyof T,
+  A,
+  L = LookupItem,
+  TInput = T,
+  TCreate = Omit<TInput, PK>,
+> = ('create' extends A ? CreateMixin<T, PK, TInput, TCreate> : unknown) &
+  ('bulkCreate' extends A ? BulkOnlyCreateMixin<T, PK, TInput, TCreate> : unknown) &
   ('list' extends A ? ListMixin<T> : unknown) &
   ('listPage' extends A ? PaginatedListMixin<T> : unknown) &
   ('listCursor' extends A ? CursorListMixin<T> : unknown) &
   ('retrieve' extends A ? RetrieveMixin<K, T> : unknown) &
-  ('update' extends A ? UpdateMixin<K, T> : unknown) &
-  ('bulkUpdate' extends A ? BulkOnlyUpdateMixin<K, T> : unknown) &
+  ('update' extends A ? UpdateMixin<K, T, TInput> : unknown) &
+  ('bulkUpdate' extends A ? BulkOnlyUpdateMixin<K, T, TInput> : unknown) &
   ('destroy' extends A ? DestroyMixin<K> : unknown) &
   ('bulkDestroy' extends A ? BulkOnlyDestroyMixin<K> : unknown) &
   ('lookup' extends A ? LookupMixin<L> : unknown);

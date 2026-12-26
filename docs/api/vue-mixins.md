@@ -132,16 +132,22 @@ interface ViewSetMixinDeclaration {
 type ActionName = keyof ActionSurface<KeyType, unknown, never, string>;
 
 /** The members of the mixins whose actions are in `A`, intersected: the public surface of a factory-built ViewSet. */
-type ActionSurface<K extends KeyType, T, PK extends keyof T, A, L = LookupItem> = ('create' extends A
-  ? CreateMixin<T, PK>
-  : unknown) &
-  ('bulkCreate' extends A ? BulkOnlyCreateMixin<T, PK> : unknown) &
+type ActionSurface<
+  K extends KeyType,
+  T,
+  PK extends keyof T,
+  A,
+  L = LookupItem,
+  TInput = T,
+  TCreate = Omit<TInput, PK>,
+> = ('create' extends A ? CreateMixin<T, PK, TInput, TCreate> : unknown) &
+  ('bulkCreate' extends A ? BulkOnlyCreateMixin<T, PK, TInput, TCreate> : unknown) &
   ('list' extends A ? ListMixin<T> : unknown) &
   ('listPage' extends A ? PaginatedListMixin<T> : unknown) &
   ('listCursor' extends A ? CursorListMixin<T> : unknown) &
   ('retrieve' extends A ? RetrieveMixin<K, T> : unknown) &
-  ('update' extends A ? UpdateMixin<K, T> : unknown) &
-  ('bulkUpdate' extends A ? BulkOnlyUpdateMixin<K, T> : unknown) &
+  ('update' extends A ? UpdateMixin<K, T, TInput> : unknown) &
+  ('bulkUpdate' extends A ? BulkOnlyUpdateMixin<K, T, TInput> : unknown) &
   ('destroy' extends A ? DestroyMixin<K> : unknown) &
   ('bulkDestroy' extends A ? BulkOnlyDestroyMixin<K> : unknown) &
   ('lookup' extends A ? LookupMixin<L> : unknown);
@@ -361,21 +367,25 @@ function applyErrorBody(root: FieldBase, error: unknown): ErrorDescription[];
 
 ## Individual operation mixins
 
-### CreateMixin `<T, PK extends keyof T>`
+The write actions take an input type: `TInput` is the body of `update()` (default `T`), `TCreate` the body of
+`create()` (default `Omit<TInput, PK>`). A record class with getters needs its own input type, as `Omit<T, PK>` of a
+class keeps the getters as required properties.
+
+### CreateMixin `<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
 ```ts
-create(data: Omit<T, PK>): ViewSetActionCall<T>;
+create(data: TCreate): ViewSetActionCall<T>;
 ```
 
-### BulkOnlyCreateMixin `<T, PK extends keyof T>`
+### BulkOnlyCreateMixin `<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
 ```ts
-bulkCreate(data: Omit<T, PK>[]): ViewSetActionCall<T[]>;
+bulkCreate(data: TCreate[]): ViewSetActionCall<T[]>;
 ```
 
-### BulkCreateMixin `<T, PK extends keyof T>`
+### BulkCreateMixin `<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
-Interface extends `CreateMixin<T, PK>` and `BulkOnlyCreateMixin<T, PK>`; `actions` spreads both.
+Interface extends `CreateMixin` and `BulkOnlyCreateMixin`; `actions` spreads both.
 
 ### ListMixin `<T>`
 
@@ -433,23 +443,23 @@ missing direction is `asc`, and an empty entry or one with any other direction i
 retrieve(pk: K): ViewSetActionCall<T>;
 ```
 
-### UpdateMixin `<K extends KeyType, T>`
+### UpdateMixin `<K extends KeyType, T, TInput = T>`
 
 ```ts
-update(pk: K, data: T): ViewSetActionCall<T>;
-partialUpdate(pk: K, data: Partial<T>): ViewSetActionCall<T>;
+update(pk: K, data: TInput): ViewSetActionCall<T>;
+partialUpdate(pk: K, data: Partial<TInput>): ViewSetActionCall<T>;
 ```
 
-### BulkOnlyUpdateMixin `<K extends KeyType, T>`
+### BulkOnlyUpdateMixin `<K extends KeyType, T, TInput = T>`
 
 ```ts
-bulkUpdate(records: Record<K, T>): ViewSetActionCall<T[]>;
-bulkPartialUpdate(records: Record<K, Partial<T>>): ViewSetActionCall<T[]>;
+bulkUpdate(records: Record<K, TInput>): ViewSetActionCall<T[]>;
+bulkPartialUpdate(records: Record<K, Partial<TInput>>): ViewSetActionCall<T[]>;
 ```
 
-### BulkUpdateMixin `<K extends KeyType, T>`
+### BulkUpdateMixin `<K extends KeyType, T, TInput = T>`
 
-Interface extends `UpdateMixin<K, T>` and `BulkOnlyUpdateMixin<K, T>`; `actions` spreads both.
+Interface extends `UpdateMixin` and `BulkOnlyUpdateMixin`; `actions` spreads both.
 
 ### DestroyMixin `<K extends KeyType>`
 
@@ -585,12 +595,12 @@ exactly one place.
 
 Interface extends `ListMixin<T>` and `RetrieveMixin<K, T>`; `actions` spreads both.
 
-### ViewSetMixin `<K extends KeyType, T, PK extends keyof T>`
+### ViewSetMixin `<K extends KeyType, T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
-Interface extends `ReadOnlyViewSetMixin<K, T>`, `CreateMixin<T, PK>`, `UpdateMixin<K, T>` and `DestroyMixin<K>`;
-`actions` spreads all four.
+Interface extends `ReadOnlyViewSetMixin<K, T>`, `CreateMixin<T, PK, TInput, TCreate>`, `UpdateMixin<K, T, TInput>` and
+`DestroyMixin<K>`; `actions` spreads all four.
 
-### BulkViewSetMixin `<K extends KeyType, T, PK extends keyof T>`
+### BulkViewSetMixin `<K extends KeyType, T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
-Interface extends `ViewSetMixin<K, T, PK>`, `BulkOnlyCreateMixin<T, PK>`, `BulkOnlyUpdateMixin<K, T>` and
+Interface extends `ViewSetMixin`, `BulkOnlyCreateMixin`, `BulkOnlyUpdateMixin` (with the same input types) and
 `BulkOnlyDestroyMixin<K>`; `actions` spreads all four.
