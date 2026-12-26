@@ -36,13 +36,63 @@ function parenGroup(line: string, start: number): { end: number; commas: number[
   return null;
 }
 
+/** Where a line starts: in code, in a block comment, or in a template literal (`tpl`, or `${` brace depth). */
+type LexState = { block: boolean; stack: Array<'tpl' | number> };
+
 /**
- * A code line over `MAX_LINE` with its first argument or parameter list holding a comma broken into one item per line,
- * each with a trailing comma; comments and lines without such a list stay as they are.
+ * The state after `line` read from `state`, and whether the line is plain: it starts and ends in code and holds no
+ * comment and no template literal nested in another.
+ */
+function scanLine(line: string, state: LexState): { state: LexState; plain: boolean } {
+  let { block } = state;
+  const stack = [...state.stack];
+  let plain = !block && !stack.length;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    const pair = line.slice(i, i + 2);
+    const top = stack.at(-1);
+    if (block) {
+      if (pair === '*/') {
+        block = false;
+        i += 1;
+      }
+    } else if (top === 'tpl') {
+      if (c === '\\') {
+        i += 1;
+      } else if (c === '`') {
+        stack.pop();
+      } else if (pair === '${') {
+        stack.push(0);
+        i += 1;
+      }
+    } else if (pair === '//') {
+      return { state: { block, stack }, plain: false };
+    } else if (pair === '/*') {
+      block = true;
+      plain = false;
+      i += 1;
+    } else if (c === "'" || c === '"') {
+      i = skipString(line, i);
+    } else if (c === '`') {
+      if (top !== undefined) plain = false;
+      stack.push('tpl');
+    } else if (top !== undefined && c === '{') {
+      stack[stack.length - 1] = top + 1;
+    } else if (top !== undefined && c === '}') {
+      if (top) stack[stack.length - 1] = top - 1;
+      else stack.pop();
+    }
+  }
+  return { state: { block, stack }, plain: plain && !block && !stack.length };
+}
+
+/**
+ * A plain code line over `MAX_LINE` with its first argument or parameter list holding a comma broken into one item per
+ * line, each but a last `...rest` with a trailing comma; other lines stay as they are.
  */
 function wrapLine(line: string): string {
+  if (line.length <= MAX_LINE) return line;
   const trimmed = line.trimStart();
-  if (line.length <= MAX_LINE || /^(\/\/|\/\*|\*)/.test(trimmed)) return line;
   const indent = line.slice(0, line.length - trimmed.length);
   for (let i = 0; i < line.length; i += 1) {
     const c = line[i];
@@ -58,23 +108,37 @@ function wrapLine(line: string): string {
       continue;
     }
     const bounds = [i, ...group.commas, group.end];
-    const items = bounds.slice(1).map((end, k) => line.slice(bounds[k] + 1, end).trim());
-    const lines = items.filter(Boolean).map((item) => `${indent}  ${item},`);
+    const items = bounds
+      .slice(1)
+      .map((end, k) => line.slice(bounds[k] + 1, end).trim())
+      .filter(Boolean);
+    const comma = (k: number) => (k === items.length - 1 && items[k].startsWith('...') ? '' : ',');
+    const lines = items.map((item, k) => `${indent}  ${item}${comma(k)}`);
     return [line.slice(0, i + 1), ...lines, `${indent}${line.slice(group.end)}`].join('\n');
   }
   return line;
 }
 
+/** `lines` with the plain ones wrapped by `wrapLine`. */
+function wrapLines(lines: string[]): string[] {
+  let state: LexState = { block: false, stack: [] };
+  return lines.map((line) => {
+    const scan = scanLine(line, state);
+    state = scan.state;
+    return scan.plain ? wrapLine(line) : line;
+  });
+}
+
 /**
- * `content` with LF line ends, no trailing spaces, code lines over `MAX_LINE` wrapped at their first argument or
+ * `content` with LF line ends, no trailing spaces, plain code lines over `MAX_LINE` wrapped at their first argument or
  * parameter list, at most one empty line in a row and one final newline.
  */
 export function formatSource(content: string): string {
-  return `${content
+  const lines = content
     .replace(/\r\n?/g, '\n')
     .replace(/[ \t]+$/gm, '')
-    .split('\n')
-    .map(wrapLine)
+    .split('\n');
+  return `${wrapLines(lines)
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()}\n`;

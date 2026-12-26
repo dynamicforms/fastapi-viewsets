@@ -25,7 +25,7 @@ describe('formatSource', () => {
     );
   });
 
-  it('leaves comments, lines within 120 characters and lines without an argument list as they are', () => {
+  it('leaves comments, template literals, lines within 120 characters and lines without an argument list alone', () => {
     const source = [
       'class A {',
       `  /** A comment (a, b) ${long} ${long} */`,
@@ -33,8 +33,21 @@ describe('formatSource', () => {
       '  short(a: number, b: number) {}',
       `  declare field: { a: ${long}; b: ${long} };`,
       `export class X extends restViewSet<${long}, ${long}>()(`,
+      `  const a = f(1, 2); // see g(${long}, ${long})`,
+      `  const b = \`\${\`n\`}\` + g(${long}, ${long});`,
+      '  const sql = `',
+      `    select g(${long}, ${long})`,
+      '  `;',
+      '  /*',
+      `    note g(${long}, ${long})`,
+      '  */',
     ].join('\n');
     expect(formatSource(source)).toBe(`${source}\n`);
+  });
+
+  it('wraps a parameter list ending in a rest parameter without a trailing comma after it', () => {
+    const line = `function run(first: string, ...rest: Array<${long}${long}>): void {}`;
+    expect(formatSource(line)).toBe(`function run(\n  first: string,\n  ...rest: Array<${long}${long}>\n): void {}\n`);
   });
 
   it('normalises line ends, trailing spaces and empty lines', () => {
