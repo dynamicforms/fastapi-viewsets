@@ -123,6 +123,23 @@ describe('materialize', () => {
     );
   });
 
+  it('treats a wrapped class and an ES5 constructor with prototype methods as classes, a plain function as a function', () => {
+    const wrapped = new Proxy(Phone, {});
+    expect(materialize<Phone>({ number: '04' }, wrapped).dial).toBe('tel:04');
+
+    function Legacy(this: unknown) {}
+    Legacy.prototype.label = function label(this: { n: number }) {
+      return `#${this.n}`;
+    };
+    const legacy = materialize<{ label(): string }>({ n: 5 }, Legacy as unknown as abstract new () => unknown);
+    expect(legacy.label()).toBe('#5');
+
+    function wrap(raw: { n: number }) {
+      return { wrapped: raw.n };
+    }
+    expect(materialize({ n: 6 }, wrap)).toEqual({ wrapped: 6 });
+  });
+
   it('uses the nearest ancestor plan for a subclass without its own', () => {
     class AdminAccount extends Account {
       get isAdmin(): boolean {

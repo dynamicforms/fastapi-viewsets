@@ -139,8 +139,10 @@ class EmailApi extends restViewSet<Email, LookupItem, EmailInput>()('id', [ViewS
 - A custom endpoint passes `record` in its `RequestOptions`; a `request()` without it answers plain objects.
   `responseType: 'blob'` takes no `record`.
 - `null`, `undefined` and primitives are left as they are; an array is materialized element by element.
-- `RecordSpec<T>` is a class (declared with `class`; its prototype is set) or a function `(raw) => T` (called per
-  object, its result replaces the object).
+- `RecordSpec<T>` is a class (its prototype is set) or a function `(raw) => T` (called per object, its result replaces
+  the object). A class is a function declared with `class`, one with a registered plan, or one whose prototype has
+  members besides `constructor` or inherits from another class (a `Proxy` of a class, an ES5 constructor with
+  prototype methods); a wrapped class without members of its own is called as a function.
 - `materialize(data, plan)` does the same for data from another source (a cache, a copy). A copy made with `{ ...row }`,
   `structuredClone()` or a JSON round trip loses the prototype.
 

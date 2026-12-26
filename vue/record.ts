@@ -66,9 +66,16 @@ function planOf(cls: object): RecordFieldPlans | null {
   return plan;
 }
 
-/** Whether `spec` is a class (prototype set) rather than a function (called). */
+/**
+ * Whether `spec` is a class (prototype set) rather than a function (called): declared with `class`, with a registered
+ * plan, or with a prototype carrying more than `constructor` or inheriting from another class (a wrapped class, an ES5
+ * constructor with prototype methods).
+ */
 function isRecordClass(spec: RecordSpec): spec is ClassLike {
-  return registeredPlans.has(spec) || /^class\b/.test(Function.prototype.toString.call(spec));
+  if (registeredPlans.has(spec) || /^class\b/.test(Function.prototype.toString.call(spec))) return true;
+  const prototype: unknown = (spec as { prototype?: unknown }).prototype;
+  if (!prototype || typeof prototype !== 'object') return false;
+  return Object.getOwnPropertyNames(prototype).length > 1 || Object.getPrototypeOf(prototype) !== Object.prototype;
 }
 
 /**
