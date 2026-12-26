@@ -39,6 +39,10 @@ Celery-backed async execution and a matching Vue/TypeScript client counterpart.
   declares are its public surface, so calling an action it did not declare is a compile error rather
   than a runtime 404 (published separately as
   [`@dynamicforms/fastapi-viewsets`](https://www.npmjs.com/package/@dynamicforms/fastapi-viewsets) on npm).
+- **Code generation** — `fastapi-viewsets openapi dump` writes the OpenAPI document with extensions describing each
+  viewset, and the npm `fastapi-viewsets-codegen` turns it into record classes, input types and a ViewSet client
+  class per viewset; answers come back as instances of the application's record classes. Both have `--check` for CI
+  ([guide](https://docs.velis.si/dynamicforms/fastapi-viewsets/guide/code-generation)).
 
 ## Installation
 

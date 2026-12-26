@@ -157,7 +157,8 @@ ancestor's.
 type MaterializePlan =
   | RecordSpec                                               // the value is that record
   | { readonly values: MaterializePlan }                     // a map (additionalProperties): each value
-  | { readonly discriminator: string; readonly mapping: Readonly<Record<string, MaterializePlan>> };  // a union
+  | { readonly discriminator: string; readonly mapping: Readonly<Record<string, MaterializePlan>> }   // a union
+  | { readonly fields: RecordFieldPlans };                   // an object without a class: its listed fields
 
 registerRecordPlan(Account, () => ({
   emails: Email,                                   // Email[]: an array is materialized element by element

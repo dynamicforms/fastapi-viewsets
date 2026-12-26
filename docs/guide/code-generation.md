@@ -1,15 +1,28 @@
-# Code Generation (Vue / TypeScript)
+# Code Generation
 
 `fastapi-viewsets-codegen` writes TypeScript from the application's OpenAPI document: a class or type for every
 component schema, a `restViewSet` / `muxwsViewSet` base class for every viewset, with its mixins and typed custom
-actions, and a client for the operations outside a viewset. The document is the one the Python command
-`fastapi-viewsets openapi dump` writes; the generator does not call Python. A document from any other OpenAPI server
-gets the types and the operations client (level 1); the `x-viewset` keys fastapi-viewsets adds produce the ViewSet
-classes (level 2).
+actions, and a client for the operations outside a viewset. Two commands, one per side:
+
+1. `fastapi-viewsets openapi dump` (Python) writes the application's OpenAPI document with the
+   [extensions](./openapi-extensions) that describe its viewsets as a JSON file in the frontend's tree.
+2. `fastapi-viewsets-codegen` (npm) reads that file and a configuration and writes the TypeScript. It does not call
+   Python.
+
+Both files are committed; both commands have `--check`, so CI fails when either is stale.
+
+## Levels
+
+- **Level 1**, any OpenAPI document: `records.ts` with the component schemas and `operations.ts`, a client with one
+  method per operation over a `send` function the application provides.
+- **Level 2**, a document with `x-viewset` keys (fastapi-viewsets): a `<Name>ApiBase` class per viewset, built by the
+  ViewSet factory with its mixins, the record class and typed custom actions. Operations of a viewset are in its
+  class, not in `operations.ts`; `unlisted: 'generic'` puts the operations of a viewset not configured there.
 
 ## Running it
 
 ```sh
+fastapi-viewsets openapi dump --app myproject.main:app --out vue/api/openapi.json
 npx fastapi-viewsets-codegen                 # writes the files
 npx fastapi-viewsets-codegen --check         # compares them with the files on disk
 npx fastapi-viewsets-codegen --config conf/codegen.ts
@@ -25,8 +38,21 @@ A file under `out` with that first line which the generator no longer produces i
 deletes it. Other files under `out` are left alone. The output is the same for the same document and configuration:
 schemas and viewsets in name order, operations and fields in document order.
 
-CI runs both checks: `fastapi-viewsets openapi dump --check` in the Python job, `fastapi-viewsets-codegen --check` in
-the Node job.
+### In CI
+
+```yaml
+  python:
+    steps:
+      # ...
+      - run: uv run fastapi-viewsets openapi dump --app myproject.main:app --out vue/api/openapi.json --check
+  node:
+    steps:
+      # ...
+      - run: npm ci
+      - run: npx fastapi-viewsets-codegen --check
+```
+
+The dump needs no database: `app.openapi()` reads only the code.
 
 ## Configuration
 
@@ -62,7 +88,8 @@ export default defineCodegenConfig({
 | `stripPathPrefix` | Removed from every path the generated code sends (the part in the axios `baseURL`) |
 | `plugins` | See [Plugins](#plugins) |
 
-An operation the chosen transport does not route is left out with a warning. A viewset routed on muxws only has no
+An operation the chosen transport does not route is left out with a warning, and so is, on muxws, an operation with a
+multipart or binary body or a file answer: the muxws transport carries JSON only. A viewset routed on muxws only has no
 REST `/schema` operation and is refused.
 
 ## Output
@@ -109,8 +136,11 @@ export class ProfileEmailApiBase extends restViewSet<Email, LookupItem, EmailRec
 }
 ```
 
-- The mixins follow from the standard `x-viewset-action` values and `x-viewset.list_shapes`; a viewset without
-  `pk_field_name` uses the factory without a pk (`null`).
+- The mixins follow from the standard `x-viewset-action` values and `x-viewset.list_shapes`. A viewset without
+  `pk_field_name`, or without an item schema (custom actions only), uses the
+  [factory without a pk](../api/viewset-factory#viewset-without-a-pk-field); one serving `retrieve`, `update` or
+  `destroy` without them stops the generator. A pk field missing from the item schema stops it too: set
+  `route_viewset(..., pk_field_name=)` to a field of the schema.
 - A custom action is a method named `x-viewset-method`, or `x-viewset-action` in camelCase. Its arguments are the path
   parameters in path order, `body` (`FormData` for a multipart body), `query` and `options`. A file answer is a
   `FileDownload` (`responseType: 'blob'`); a 204 or `x-response: "void"` answer is `void`, an untyped JSON answer
@@ -140,9 +170,24 @@ export class Email extends EmailRecord {
 
 Generated clients type the schema's answers as the class and pass it as `record`, so the answers are materialized as
 instances; request bodies keep the generated types. `record-plans.ts` registers, for every registered class, its
-fields holding other registered classes (`defineRecordPlan`): nested objects, array elements, map values and
-discriminated unions. A registered class reached through an unregistered schema is materialized at run time but typed
+fields holding other registered classes (`registerRecordPlan`): nested objects, array elements, map values and
+discriminated unions. Every viewset file using a registered class imports `record-plans.ts`. A registered class reached through an unregistered schema is materialized at run time but typed
 as the generated class; the application class can narrow such a field with `declare`.
+
+### Input types
+
+The write actions take the generated input types, not the record class: `group.value` of a form or an object literal
+has no getters, so it is not an instance of `Email`. The factory's generics are `<T, L, TInput, TCreate>`:
+
+| Generic | Schema in `x-viewset` | Body of |
+| --- | --- | --- |
+| `T` | `item` (as the registered class) | answers |
+| `L` | `lookup_item` (`lookupPlugin()`) | `lookup()` answers |
+| `TInput` | `input.update` | `update()`, `partialUpdate()` (`Partial<TInput>`), bulk updates |
+| `TCreate` | `input.create` (`XNoPK` when the viewset has a pk field) | `create()`, `bulkCreate()` |
+
+`X-Input` schemas (pydantic's input variant of a model with different input and output types, such as `Decimal`) are
+the `XInput` interfaces; without one the input type is the generated `XRecord`.
 
 ## Plugins
 

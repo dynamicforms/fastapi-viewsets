@@ -1,6 +1,6 @@
 /**
  * Public types of the code generator: configuration, plugins and the intermediate model the `transform` stage edits.
- * Guide: docs/guide/vue-codegen.md.
+ * Guide: docs/guide/code-generation.md.
  */
 
 /** A JSON Schema object of an OpenAPI 3.1 document. */

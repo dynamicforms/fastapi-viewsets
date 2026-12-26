@@ -3,7 +3,8 @@
 The OpenAPI document of an application carries `x-` extensions that describe its viewsets: the routing of each
 viewset, the viewset and transports of each operation, the client method name of a custom action, void answers,
 enum member names and field labels. A client generator reads them from a JSON file that
-`fastapi-viewsets openapi dump` writes, so the frontend build needs no Python.
+`fastapi-viewsets openapi dump` writes, so the frontend build needs no Python. The npm package's generator reads them:
+see [Code Generation](./code-generation).
 
 ## The dump command
 

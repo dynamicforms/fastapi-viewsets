@@ -83,7 +83,7 @@ export default defineConfig({
             { text: 'Custom Endpoints', link: '/guide/vue-custom-endpoints' },
             { text: 'muxws client', link: '/guide/muxws#client' },
             { text: 'Events', link: '/guide/vue-events' },
-            { text: 'Code Generation', link: '/guide/vue-codegen' },
+            { text: 'Code Generation', link: '/guide/code-generation' },
             { text: 'route_rest (older form)', link: '/guide/route-rest' },
           ],
         },
