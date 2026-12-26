@@ -75,6 +75,9 @@ const STANDARD_ACTIONS: Record<string, string[]> = {
   schema: [],
 };
 
+/** BE mixin actions sending a record. */
+const WRITE_ACTIONS = ['create', 'bulk_create', 'update', 'partial_update', 'bulk_update', 'bulk_partial_update'];
+
 const LIST_SHAPE_ACTIONS: Record<string, string> = { plain: 'list', paginated: 'listPage', cursor: 'listCursor' };
 
 /** Mixins by the FE actions they declare, the composites first. */
@@ -290,6 +293,11 @@ export class Builder {
       Object.entries<any>(holder?.content ?? {})
         .filter(([media]) => isJsonMedia(media))
         .map(([, content]) => content?.schema);
+    const writing = new Set(
+      this.documentOperations()
+        .filter(({ operation }) => WRITE_ACTIONS.includes(operation['x-viewset-action']))
+        .map(({ operation }) => operation['x-viewset']),
+    );
     for (const { operation } of this.documentOperations()) {
       for (const response of Object.values<any>(operation.responses ?? {})) {
         reach(jsonSchemas(this.resolveComponent(response, 'responses')), this.answered);
@@ -298,8 +306,8 @@ export class Builder {
       const meta = operation['x-viewset'];
       if (!meta || typeof meta !== 'object') continue;
       reach([meta.item, meta.lookup_item], this.answered);
-      // without input.update the item schema is the update body
-      reach([meta.input, meta.input?.update ? null : meta.item], sent);
+      // without input.update the item schema is the update body of a viewset writing records
+      reach([meta.input, meta.input?.update || !writing.has(meta.name) ? null : meta.item], sent);
     }
 
     // a schema needs a Body type for an optional field or for a nested schema needing one, also through a cycle
@@ -774,7 +782,7 @@ export class Builder {
       lookupType: null,
       inputType: meta.input?.update
         ? this.typeFor(meta.input.update, 'input')
-        : item
+        : item && WRITE_ACTIONS.some((action) => actions.has(STANDARD_ACTIONS[action][0]))
           ? this.typeFor(item, 'input')
           : null,
       createType: meta.input?.create ? this.typeFor(meta.input.create, 'input') : null,

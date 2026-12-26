@@ -99,7 +99,22 @@ describe('records', () => {
   });
 
   it('requires every field of a record class in an answer and gives one also sent a Body type', async () => {
-    const records = await file('records.ts');
+    // AccountEmail and Account also update their items
+    const writing = (doc: any) => {
+      for (const [path, item] of [
+        ['/api/accounts/{account_pk}/email/{pk}', 'Email'],
+        ['/{pk}', 'Account'],
+      ]) {
+        const retrieve = doc.paths[path].get;
+        doc.paths[path].put = {
+          ...retrieve,
+          operationId: `${retrieve.operationId}_update`,
+          'x-viewset-action': 'update',
+          requestBody: { content: { 'application/json': { schema: { $ref: `#/components/schemas/${item}` } } } },
+        };
+      }
+    };
+    const records = await file('records.ts', {}, writing);
     expect(records).toContain('export class EmailRecord {\n  declare email: string;\n  declare verified: boolean;\n');
     expect(records).toContain('    verified: { nullable: false, required: false },');
     expect(records).toContain(
@@ -112,14 +127,17 @@ describe('records', () => {
     // a schema only sent keeps its optional fields and gets no Body type
     expect(records).toContain('export class ApprovalRecord {\n  declare comment?: string;');
     expect(records).not.toContain('ApprovalBody');
-    const email = await file('accounts/email.gen.ts');
+    const email = await file('accounts/email.gen.ts', {}, writing);
     expect(email).toContain('restViewSet<EmailRecord, LookupItem, EmailBody>()');
     expect(email).toContain("import { type EmailBody, EmailRecord } from '../records';");
-    expect(await file('records.ts', { answersRequired: false })).not.toContain('Body');
+    expect(await file('records.ts', { answersRequired: false }, writing)).not.toContain('Body');
+    // the item schema of a viewset sending no record is not sent
+    expect(await file('records.ts')).not.toContain('Body');
+    expect(await file('accounts/email.gen.ts')).toContain('restViewSet<EmailRecord>()');
   });
 
   it('types an alias in an answer with the record classes and a schema only sent with the Body types', async () => {
-    const records = await file('records.ts', {}, (doc) => {
+    const output = await files({}, (doc) => {
       const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
       const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
       doc.components.schemas.Contact = { anyOf: [ref('Account'), ref('Email')] };
@@ -136,8 +154,11 @@ describe('records', () => {
         },
       };
     });
+    const records = output.get('records.ts')!;
     expect(records).toContain('export type Contact = AccountRecord | EmailRecord;');
     expect(records).toContain('export class AccountBatchRecord {\n  declare accounts: AccountBody[];');
+    // a viewset sending no record takes no Body type of its item
+    expect(output.get('account.gen.ts')).toContain('restViewSet<AccountRecord>()');
   });
 
   it('gives every schema of a reference cycle a Body type when one of them needs it', async () => {
