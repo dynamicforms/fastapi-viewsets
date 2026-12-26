@@ -141,7 +141,8 @@ export class ProfileEmailApiBase extends restViewSet<Email, LookupItem, EmailRec
   [factory without a pk](../api/viewset-factory#viewset-without-a-pk-field); one serving `retrieve`, `update` or
   `destroy` without them stops the generator. A pk field missing from the item schema stops it too: set
   `route_viewset(..., pk_field_name=)` to a field of the schema.
-- A custom action is a method named `x-viewset-method`, or `x-viewset-action` in camelCase. Its arguments are the path
+- A custom action is a method named `x-viewset-method`, or `x-viewset-action` in camelCase. A mixin action keeps the
+  mixin's method; its `x-viewset-method` is ignored with a warning. Its arguments are the path
   parameters in path order (a path parameter named `body`, `query` or `options` gets a trailing `_`), `body`
   (`FormData` for a multipart body), `query` and `options`. A file answer is a
   `FileDownload` (`responseType: 'blob'`); a 204 or `x-response: "void"` answer is `void`, an untyped JSON answer

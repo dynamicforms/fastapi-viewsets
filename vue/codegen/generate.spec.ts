@@ -288,6 +288,19 @@ describe('viewset clients', () => {
     expect(renamed).toContain('  watchStats(options?: RequestOptions) {');
   });
 
+  it('keeps a mixin action with x-viewset-method in its mixin, with a warning', async () => {
+    const result = await generate(
+      document((doc) => {
+        doc.paths['/api/items/{pk}'].get['x-viewset-method'] = 'fetchOne';
+      }),
+      BASE,
+    );
+    const item = result.files.get('item.gen.ts')!;
+    expect(item).toContain("  'id',\n  [ViewSetMixin, PaginatedListMixin, LookupMixin],");
+    expect(item).not.toContain('fetchOne');
+    expect(result.warnings).toContain('Item: GET /api/items/{pk} is a mixin action; x-viewset-method ignored');
+  });
+
   it('renames a path parameter named like the body, query or options argument', async () => {
     const item = await file('item.gen.ts', {}, (doc) => {
       const operation = doc.paths['/api/items/{pk}/approve'].post;

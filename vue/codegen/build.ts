@@ -558,7 +558,8 @@ export class Builder {
       }
       if (!path.startsWith(documentBasePath))
         this.fail(`${name}: ${label} is outside the base path ${documentBasePath}`);
-      if (action && action in STANDARD_ACTIONS && !operation['x-viewset-method']) {
+      if (action && action in STANDARD_ACTIONS) {
+        if (operation['x-viewset-method']) this.warnings.push(`${name}: ${label} is a mixin action; x-viewset-method ignored`);
         const shapes: string[] = meta.list_shapes?.allowed ?? [meta.list_shapes?.default ?? 'plain'];
         const fe =
           action === 'list_items' ? shapes.map((shape) => LIST_SHAPE_ACTIONS[shape]) : STANDARD_ACTIONS[action];
