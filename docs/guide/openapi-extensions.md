@@ -73,7 +73,7 @@ The operation `GET {base_path}/schema` of each routing carries the routing as an
 | `parent` | The routing name of the viewset a sub-viewset is mounted under, and its path segment there |
 | `sub_viewsets` | The path segments of the viewsets mounted under this one |
 | `path_params` | The parameters of the router's `prefix` and `base_path` (a `{pk}` in `base_path` included); a prefix given to `include_router()` is part of the operation's path only |
-| `extra` | `route_viewset(openapi_extra=)` / `sub_viewset(openapi_extra=)`, copied as given |
+| `extra` | `route_viewset(openapi_extra=)` / `sub_viewset(openapi_extra=)`, copied as given; keys with a None value are left out at every depth, as everywhere in the document |
 
 `pk_field_name` (without `route_viewset(pk_field_name=)`) and `lookup_limit` are read from the singleton instance. For
 the other lifecycles `route_viewset` constructs the viewset once at routing to read them; when the constructor raises,
