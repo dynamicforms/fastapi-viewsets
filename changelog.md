@@ -34,7 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plans) and a client of the operations outside a viewset. `--check` compares with the files on disk and reports
   stale generated files. Configuration `viewsets.codegen.ts` typed by `defineCodegenConfig`. Plugins run in list
   order with the points `preprocess`, `transform` (the exported `CodegenModel`), `typeFor` and `format` chains with
-  `next()`, and `postprocess`; built-in `lookupPlugin()` and `eventsPlugin()`.
+  `next()`, and `postprocess`; built-in `lookupPlugin()` and `eventsPlugin()`. `answersRequired` (default `true`):
+  record classes of schemas in an answer declare every field required, and a schema also in a request body gets an
+  `XBody` type with the fields optional as declared for the write signatures.
 - TS record classes: the factory's third argument `{ record, lookupItem }` (`ViewSetFactoryOptions`) and
   `RequestOptions.record` make decoded answers instances of a class (`Object.setPrototypeOf`, no copy) or the result
   of a `(raw) => T` function, on both transports: lists and pages, `retrieve`, the write actions' answers, `lookup` /
