@@ -75,6 +75,10 @@ The operation `GET {base_path}/schema` of each routing carries the routing as an
 | `path_params` | The parameters of the router's `prefix` and `base_path` (a `{pk}` in `base_path` included); a prefix given to `include_router()` is part of the operation's path only |
 | `extra` | `route_viewset(openapi_extra=)` / `sub_viewset(openapi_extra=)`, copied as given |
 
+`pk_field_name` (without `route_viewset(pk_field_name=)`) and `lookup_limit` are read from the singleton instance. For
+the other lifecycles `route_viewset` constructs the viewset once at routing to read them; when the constructor raises,
+they are read from the class and a `UserWarning` names the error.
+
 A key without a value is left out. `item`, `input` and `lookup_item` name the components FastAPI generated, so they
 are filled in from the document's operations by `complete_viewset_document(document)`: the dump command and every
 viewset's own `/schema` answer apply it, `app.openapi()` (Swagger UI, ReDoc) does not. It raises `ValueError` for two

@@ -1,6 +1,7 @@
 import copy
 import inspect
 import re
+import warnings
 
 from dataclasses import dataclass
 from functools import wraps
@@ -841,19 +842,31 @@ class _Routing:
     openapi_extra: dict[str, Any] | None = None
 
 
-def _effective_pk_field_name(cls: type, instance: Any, pk_field_name: str | None) -> str | None:
+def _described_viewset(cls: type, instance: Any) -> Any:
+    """
+    The object `x-viewset` reads instance attributes from: `instance`, else a new instance (constructed once at
+    routing), else the class, with a warning, when the constructor raises.
+    """
+    if instance is not None:
+        return instance
+    try:
+        return cls()
+    except Exception as exc:
+        warnings.warn(
+            f"{cls.__name__}() raised {exc!r} at routing; x-viewset reads pk_field_name and lookup_limit from the "
+            "class.",
+            stacklevel=2,
+        )
+        return cls
+
+
+def _effective_pk_field_name(viewset: Any, pk_field_name: str | None) -> str | None:
     """
     The pk field name `ChangeEvents.pk_field_for` resolves: `pk_field_name`, else the viewset's `pk_field_name`,
-    else its `pk_field`. Read from `instance`, else from a new instance, else from the class.
+    else its `pk_field`.
     """
     if pk_field_name is not None:
         return pk_field_name
-    viewset = instance
-    if viewset is None:
-        try:
-            viewset = cls()
-        except Exception:
-            viewset = cls
     for attribute in ("pk_field_name", "pk_field"):
         try:
             value = getattr(viewset, attribute, None)
@@ -887,14 +900,15 @@ def _viewset_extension(
         default, allowed = cls.resolve_shapes()
         shapes = {"default": default, "allowed": list(allowed)}
     scope = scope_of(cls)
-    lookup_limit = None
-    if issubclass(cls, LookupMixin):
-        lookup_limit = getattr(cls if instance is None else instance, "lookup_limit", None)
+    has_lookup = issubclass(cls, LookupMixin)
+    viewset = cls
+    if has_lookup or (has_pk and pk_field_name is None):
+        viewset = _described_viewset(cls, instance)
     extension = {
         "name": name,
-        "pk_field_name": _effective_pk_field_name(cls, instance, pk_field_name) if has_pk else None,
+        "pk_field_name": _effective_pk_field_name(viewset, pk_field_name) if has_pk else None,
         "list_shapes": shapes,
-        "lookup_limit": lookup_limit,
+        "lookup_limit": getattr(viewset, "lookup_limit", None) if has_lookup else None,
         "transports": [],
         "events": {"scope": scope.name} if scope is not None else None,
         "parent": {"name": parent.name, "mount": parent.mount} if parent is not None else None,

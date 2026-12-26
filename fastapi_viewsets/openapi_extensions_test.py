@@ -141,6 +141,46 @@ def test_pk_field_name_falls_back_to_the_viewset_and_is_absent_without_pk_routes
     assert "pk_field_name" not in routing(doc, "/report")
 
 
+def test_per_request_viewset_is_constructed_at_routing_only_for_instance_attributes():
+    constructed = []
+
+    class CodeViewSet(CollectionViewSet[str, Hit], ViewSetMixin[str, Hit], LookupMixin):
+        def __init__(self):
+            constructed.append(type(self).__name__)
+            super().__init__(container={}, pk_field="address")
+            self.lookup_limit = 5
+
+        async def perform_lookup(self, _context) -> list[LookupItem]:
+            return []
+
+    class PlainViewSet(CollectionViewSet[str, Hit], ViewSetMixin[str, Hit]):
+        def __init__(self):
+            constructed.append(type(self).__name__)
+            super().__init__(container={}, pk_field="address")
+
+    router = APIRouter()
+    route_viewset(router, "/codes", lifecycle="per-request")(CodeViewSet)
+    route_viewset(router, "/plain", lifecycle="per-request", pk_field_name="address")(PlainViewSet)
+    doc = document(router)
+
+    assert constructed == ["CodeViewSet"]
+    assert (routing(doc, "/codes")["pk_field_name"], routing(doc, "/codes")["lookup_limit"]) == ("address", 5)
+
+
+def test_a_constructor_raising_at_routing_warns_and_reads_the_class():
+    class BrokenViewSet(CollectionViewSet[str, Hit], ViewSetMixin[str, Hit]):
+        pk_field_name = "address"
+
+        def __init__(self):
+            raise RuntimeError("no connection")
+
+    router = APIRouter()
+    with pytest.warns(UserWarning, match="no connection"):
+        route_viewset(router, "/broken", lifecycle="per-request")(BrokenViewSet)
+
+    assert routing(document(router), "/broken")["pk_field_name"] == "address"
+
+
 def test_a_class_routed_twice_needs_a_name_for_the_second_routing():
     cls = email_viewset()
     router = APIRouter()
