@@ -20,14 +20,16 @@ export type RecordSpec<T = unknown> = (abstract new (...args: any[]) => T) | ((r
  * - a `RecordSpec`: the value is that record;
  * - `{ values }`: an object used as a map (OpenAPI `additionalProperties`), each value materialized by `values`;
  * - `{ discriminator, mapping }`: a union, materialized by the plan `mapping` names for the value's discriminator
- *   field; a value with another discriminator is left as decoded.
+ *   field; a value with another discriminator is left as decoded;
+ * - `{ fields }`: an object without a record class of its own, its listed fields materialized by their plans.
  *
  * An array is materialized element by element with the same plan; `null` and primitives are left as they are.
  */
 export type MaterializePlan =
   | RecordSpec
   | { readonly values: MaterializePlan }
-  | { readonly discriminator: string; readonly mapping: Readonly<Record<string, MaterializePlan>> };
+  | { readonly discriminator: string; readonly mapping: Readonly<Record<string, MaterializePlan>> }
+  | { readonly fields: RecordFieldPlans };
 
 /** The nested fields of a record class: field name → plan. Fields not listed are left as decoded. */
 export type RecordFieldPlans = Readonly<Record<string, MaterializePlan>>;
@@ -89,6 +91,7 @@ function materializeValue(value: unknown, plan: MaterializePlan): unknown {
     for (const key of Object.keys(object)) object[key] = materializeValue(object[key], plan.values);
     return object;
   }
+  if ('fields' in plan) return materializeFields(object, plan.fields);
   const tag = object[plan.discriminator];
   const chosen = typeof tag === 'string' || typeof tag === 'number' ? plan.mapping[String(tag)] : undefined;
   return chosen ? materializeValue(object, chosen) : object;
@@ -98,12 +101,13 @@ function materializeRecord(object: object, spec: RecordSpec): unknown {
   if (!isRecordClass(spec)) return (spec as (raw: unknown) => unknown)(object);
   Object.setPrototypeOf(object, spec.prototype as object);
   const fields = planOf(spec);
-  if (fields) {
-    const record = object as Record<string, unknown>;
-    for (const field of Object.keys(fields)) {
-      if (Object.prototype.hasOwnProperty.call(record, field))
-        record[field] = materializeValue(record[field], fields[field]);
-    }
+  return fields ? materializeFields(object, fields) : object;
+}
+
+function materializeFields(object: object, fields: RecordFieldPlans): object {
+  const record = object as Record<string, unknown>;
+  for (const field of Object.keys(fields)) {
+    if (Object.prototype.hasOwnProperty.call(record, field)) record[field] = materializeValue(record[field], fields[field]);
   }
   return object;
 }

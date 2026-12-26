@@ -157,7 +157,7 @@ describe('recordClasses', () => {
 
   it('registers the plan of nested registered classes: arrays, nullable refs and maps (4d, 6n)', async () => {
     expect(await file('record-plans.ts')).toContain(
-      'defineRecordPlan(Item, { tags: { items: Tag }, main_tag: Tag, tags_by_group: { values: Tag } });',
+      'registerRecordPlan(Item, () => ({ tags: Tag, main_tag: Tag, tags_by_group: { values: Tag } }));',
     );
     expect(await file('item.gen.ts')).toContain("import './record-plans';");
   });
@@ -165,7 +165,7 @@ describe('recordClasses', () => {
   it('materializes an unregistered record holding registered classes through a plan function', async () => {
     const account = await file('account.gen.ts', { recordClasses: { Email: { import: '@/email', name: 'Email' } } });
     expect(account).toContain(
-      '{ record: (raw: unknown) => materialize(raw, { fields: { emails: { items: Email } } }) }',
+      '{ record: (raw: unknown) => materialize(raw, { fields: { emails: Email } }) }',
     );
   });
 
@@ -236,7 +236,7 @@ describe('viewset clients', () => {
   });
 
   it('builds a viewset without pk paths with the pk-less factory (6b)', async () => {
-    expect(await file('balance.gen.ts')).toContain('extends restViewSet<BalanceRowRecord>()(null, [ListMixin]) {');
+    expect(await file('balance.gen.ts')).toContain('extends restViewSet<BalanceRowRecord>()([ListMixin]) {');
   });
 
   it('puts base path parameters on static basePath(), not on the methods (6d)', async () => {
@@ -296,6 +296,11 @@ describe('viewset clients', () => {
     expect(item).toContain('extends muxwsViewSet<');
     expect(item).not.toContain('approve(');
     expect(result.warnings).toContain('Item: POST /api/items/{pk}/approve is not routed on muxws; left out');
+    expect(item).not.toContain("responseType: 'blob'");
+    expect(item).not.toContain('FormData');
+    expect(result.warnings).toContain(
+      'Item: GET /api/items/export sends or answers a file, which muxws does not carry; left out',
+    );
   });
 
   it('refuses a transport the viewset is not routed on', async () => {

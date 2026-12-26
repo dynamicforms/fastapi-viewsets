@@ -90,6 +90,17 @@ describe('materialize', () => {
     expect(Object.getPrototypeOf(account.contact)).toBe(Object.prototype);
   });
 
+  it('materializes the listed fields of an object without a class of its own, which stays a plain object', () => {
+    const raw = { owner: { email: 'a', primary: true }, contacts: [{ number: '05' }], note: { number: '06' } };
+    const page = materialize<{ owner: Email; contacts: Phone[]; note: object }>(raw, {
+      fields: { owner: Email, contacts: Phone },
+    });
+    expect(Object.getPrototypeOf(page)).toBe(Object.prototype);
+    expect(page.owner.isPrimary).toBe(true);
+    expect(page.contacts[0].dial).toBe('tel:05');
+    expect(Object.getPrototypeOf(page.note)).toBe(Object.prototype);
+  });
+
   it('materializes every element of an array, nested arrays included', () => {
     const rows = materialize<Email[][]>([[{ email: 'a', primary: true }], [{ email: 'b', primary: false }]], Email);
     expect(rows[0][0]).toBeInstanceOf(Email);

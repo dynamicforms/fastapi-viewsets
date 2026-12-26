@@ -11,7 +11,7 @@ export const LIBRARY_VALUES = [
   'restViewSet',
   'muxwsViewSet',
   'materialize',
-  'defineRecordPlan',
+  'registerRecordPlan',
   'BulkCreateMixin',
   'BulkDestroyMixin',
   'BulkOnlyCreateMixin',
@@ -41,11 +41,11 @@ export const LIBRARY_TYPES = [
   'RequestOptions',
 ] as const;
 
-/** The ViewSet factories by transport: `restViewSet<T, L, TInput, TCreate>()(pk, mixins, options)`. */
+/**
+ * The ViewSet factories by transport: `restViewSet<T, L, TInput, TCreate>()(pk, mixins, options)`; a viewset without
+ * pk paths leaves out the pk argument.
+ */
 export const FACTORY = { rest: 'restViewSet', muxws: 'muxwsViewSet' } as const;
-
-/** The pk argument of the factory for a viewset without pk paths. */
-export const NO_PK = 'null';
 
 /** Keys of the factory's third argument: the record class of the items and of the lookup items. */
 export const FACTORY_RECORD = 'record';
@@ -57,15 +57,18 @@ export const REQUEST_RECORD = 'record';
 /** `materialize(data, entry)`: applies a record plan entry to data from another source. */
 export const MATERIALIZE = 'materialize';
 
-/** `defineRecordPlan(Class, { field: entry })`: the record classes of a registered class's nested values. */
-export const DEFINE_RECORD_PLAN = 'defineRecordPlan';
+/**
+ * `registerRecordPlan(Class, () => ({ field: entry }))`: the record classes of a registered class's nested values; the
+ * function form lets a plan name classes of modules evaluated later.
+ */
+export const REGISTER_RECORD_PLAN = 'registerRecordPlan';
 
 /**
- * Plan entry expressions: a record class (`Email`), elements of an array, values of a map, a discriminated union and
- * an object without its own class whose fields hold record classes.
+ * Plan entry expressions: a record class (`Email`, also for the elements of an array: the runtime materializes arrays
+ * element by element), values of a map, a discriminated union and an object without its own class whose fields hold
+ * record classes.
  */
 export const planEntry = {
-  items: (entry: string) => `{ items: ${entry} }`,
   values: (entry: string) => `{ values: ${entry} }`,
   union: (propertyName: string, mapping: [string, string][]) =>
     `{ discriminator: ${quote(propertyName)}, mapping: { ${mapping.map(([k, v]) => `${key(k)}: ${v}`).join(', ')} } }`,
@@ -102,12 +105,14 @@ export const RESERVED_MEMBERS: ReadonlySet<string> = new Set([
   'listCursor',
   'listPage',
   'lookup',
+  'lookupItemOption',
   'lookupPage',
   'partialUpdate',
   'peer',
   'peerPromise',
   'peerSource',
   'pkFieldName',
+  'recordOption',
   'repeatOptions',
   'request',
   'requestList',

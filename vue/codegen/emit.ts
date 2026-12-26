@@ -2,7 +2,7 @@
 
 import { CodegenError, compare } from './build';
 import { dirname, join, relative } from './paths';
-import { DEFINE_RECORD_PLAN, FACTORY, key, LIBRARY_MODULE, NO_PK, quote, REQUEST_RECORD } from './runtime';
+import { FACTORY, key, LIBRARY_MODULE, quote, REGISTER_RECORD_PLAN, REQUEST_RECORD } from './runtime';
 import type { CodegenModel, MethodModel, ParamModel, RecordModel, ResolvedCodegenConfig, ViewSetModel } from './types';
 
 /** The first line of every generated file; `--check` and stale file removal recognise generated files by it. */
@@ -257,7 +257,7 @@ function viewSetClass(viewset: ViewSetModel): string {
   const factory = `${FACTORY[viewset.transport]}<${typeArguments(viewset)}>()`;
   const options = Object.entries(viewset.factoryOptions).map(([k, v]) => `${key(k)}: ${v}`);
   const args = [
-    viewset.pkFieldName === null ? NO_PK : quote(viewset.pkFieldName),
+    ...(viewset.pkFieldName === null ? [] : [quote(viewset.pkFieldName)]),
     `[${viewset.mixins.join(', ')}]`,
     ...(options.length ? [`{ ${options.join(', ')} }`] : []),
   ];
@@ -300,7 +300,7 @@ export function emit(model: CodegenModel, config: ResolvedCodegenConfig): Map<st
   );
   if (model.plans.length) {
     const body = model.plans
-      .map((plan) => `${DEFINE_RECORD_PLAN}(${plan.className}, { ${entriesOf(plan.entries)} });\n`)
+      .map((plan) => `${REGISTER_RECORD_PLAN}(${plan.className}, () => ({ ${entriesOf(plan.entries)} }));\n`)
       .join('');
     files.set(model.files.plans, file(body, model.files.plans, model, config));
   }

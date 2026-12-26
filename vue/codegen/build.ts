@@ -257,8 +257,7 @@ export class Builder {
     }
     if (Array.isArray(schema.allOf) && schema.allOf.length === 1) return this.planEntryOf(schema.allOf[0], visiting);
     if (schema.type === 'array' || schema.items) {
-      const items = schema.items ? this.planEntryOf(schema.items, visiting) : null;
-      return items && planEntry.items(items);
+      return schema.items ? this.planEntryOf(schema.items, visiting) : null;
     }
     const fields: [string, string][] = [];
     for (const [field, property] of Object.entries<JsonSchema>(schema.properties ?? {})) {
@@ -292,9 +291,7 @@ export class Builder {
   recordOf(schema: JsonSchema): string | null {
     const entry = this.planEntryOf(schema);
     if (entry === null) return null;
-    const items = /^\{ items: ([A-Za-z_$][A-Za-z0-9_$]*) \}$/.exec(entry);
     if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(entry)) return entry;
-    if (items) return items[1];
     return `(raw: unknown) => ${MATERIALIZE}(raw, ${entry})`;
   }
 
@@ -548,7 +545,13 @@ export class Builder {
         continue;
       }
       const methodName: string = operation['x-viewset-method'] ?? camelCase(action ?? operation.operationId ?? label);
-      methods.push(this.method(methodName, path, method, operation, documentBasePath));
+      const built = this.method(methodName, path, method, operation, documentBasePath);
+      // the muxws transport sends and answers JSON only
+      if (transport === 'muxws' && (built.response.kind === 'file' || (built.body && built.body.kind !== 'json'))) {
+        this.warnings.push(`${name}: ${label} sends or answers a file, which muxws does not carry; left out`);
+        continue;
+      }
+      methods.push(built);
     }
     this.checkMethodNames(name, methods);
 
