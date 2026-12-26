@@ -5,6 +5,7 @@
     "paths": {
       "@/*": ["./vue/*"],
       "~/*": ["./node_modules/*"],
+      "@dynamicforms/fastapi-viewsets": ["./vue/index.ts"],
     },
     "types": ["vitest/globals"],
     "skipLibCheck": true

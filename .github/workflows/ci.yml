@@ -50,6 +50,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      # the demo backend's OpenAPI document that demo/codegen generates from
+      - run: uv run fastapi-viewsets openapi dump --app demo.backend.main:app --out demo/codegen/openapi.json --check
       - run: uv build
 
   node:
@@ -64,6 +66,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # the clients generated from the demo backend's OpenAPI document
+      - run: node bin/fastapi-viewsets-codegen.js --check --config demo/codegen/viewsets.codegen.ts
       # the packed declarations, as every moduleResolution of an ES module consumer resolves them
       - run: npm run types:check
       - run: npm run docs:build

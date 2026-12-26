@@ -66,6 +66,8 @@ export default defineConfig({
     // The library's own specs only. demo/e2e is Playwright, which vitest would otherwise collect
     // and fail to run - two runners fighting over the same *.spec.ts glob.
     include: ['vue/**/*.spec.ts'],
+    // the generated clients of demo/codegen import the package by name
+    alias: [{ find: /^@dynamicforms\/fastapi-viewsets$/, replacement: resolve(import.meta.dirname, 'vue/index.ts') }],
     coverage: {
       provider: 'v8',
       include: [
