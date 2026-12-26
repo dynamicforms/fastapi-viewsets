@@ -126,6 +126,10 @@ from fastapi_viewsets.openapi_extensions import viewset_operation_id
 app = FastAPI(generate_unique_id_function=viewset_operation_id)
 ```
 
+FastAPI asks for one id per route, so an action served on several methods (`@__router.api_route("/x", methods=["GET",
+"PUT"])`) has the same id on each of its operations, and FastAPI warns of a duplicate operation id, as it does with
+its default ids. Such an action is declared once per method instead.
+
 ## Enums: `x-enum-varnames`
 
 A Python `Enum` with the `EnumVarNames` mixin lists its member names next to its values:

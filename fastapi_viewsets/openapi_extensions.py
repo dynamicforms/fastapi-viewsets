@@ -76,7 +76,8 @@ class EnumVarNames:
 def viewset_operation_id(route: APIRoute) -> str:
     """
     A `generate_unique_id_function` naming a viewset operation `<x-viewset name>_<action>`
-    (`ProfileEmail_resend_verification`); any other route keeps FastAPI's id.
+    (`ProfileEmail_resend_verification`); any other route keeps FastAPI's id. A route serving several methods has
+    one id for all of them.
     """
     extra = route.openapi_extra or {}
     viewset = extra.get(VIEWSET_EXTENSION)
