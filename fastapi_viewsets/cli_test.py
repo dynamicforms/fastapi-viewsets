@@ -1,0 +1,104 @@
+"""`fastapi-viewsets openapi dump` against an application module on disk."""
+
+import json
+import textwrap
+import uuid
+
+import pytest
+
+from fastapi_viewsets.cli import main
+
+APP = """
+from fastapi import APIRouter, FastAPI
+from pydantic import BaseModel
+
+from fastapi_viewsets.collection_viewset import CollectionViewSet
+from fastapi_viewsets.decorators import route_viewset
+from fastapi_viewsets.mixins import ViewSetMixin
+
+
+class Track(BaseModel):
+    id: int
+    title: str
+
+
+router = APIRouter()
+
+
+@route_viewset(router, "/tracks", register_muxws=False)
+class TrackViewSet(CollectionViewSet[int, Track], ViewSetMixin[int, Track]):
+    def __init__(self):
+        super().__init__(container={}, pk_field="id")
+
+
+app = FastAPI()
+app.include_router(router)
+plain = FastAPI()
+
+
+def stamp(document):
+    document["x-stamp"] = [document.get("x-stamp")]
+
+
+def wrap(document):
+    return {"x-wrapped": document["x-stamp"], **document}
+"""
+
+
+@pytest.fixture
+def module(tmp_path, monkeypatch):
+    """The name of an importable module holding `APP`, in the working directory."""
+    name = f"dump_app_{uuid.uuid4().hex}"
+    (tmp_path / f"{name}.py").write_text(textwrap.dedent(APP))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    return name
+
+
+def test_dump_writes_the_completed_document_and_check_compares_it(module, tmp_path, capsys):
+    out = tmp_path / "api" / "openapi.json"
+
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--out", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    document = json.loads(text)
+    assert text.startswith('{\n  "openapi": ')
+    assert list(document) == ["openapi", "info", "paths", "components"]
+    assert document["paths"]["/tracks/schema"]["get"]["x-viewset"]["item"] == {"$ref": "#/components/schemas/Track"}
+
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--out", str(out), "--check"]) == 0
+
+    out.write_text(text.replace('"Track"', '"Song"'), encoding="utf-8")
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--out", str(out), "--check"]) == 1
+    assert "differs" in capsys.readouterr().err
+    assert out.read_text(encoding="utf-8") != text
+
+
+def test_check_fails_for_a_missing_file(module, tmp_path):
+    out = tmp_path / "openapi.json"
+
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--out", str(out), "--check"]) == 1
+    assert not out.exists()
+
+
+def test_processors_run_in_order_before_the_document_is_written(module, tmp_path):
+    out = tmp_path / "openapi.json"
+    processors = ["--processor", f"{module}:stamp", "--processor", f"{module}:wrap"]
+
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--out", str(out), *processors]) == 0
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert document["x-wrapped"] == [None]
+    assert list(document)[0] == "x-wrapped"
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--out", str(out), "--check", *processors]) == 0
+
+
+def test_an_application_without_viewsets_is_refused(module, tmp_path, capsys):
+    out = tmp_path / "openapi.json"
+
+    assert main(["openapi", "dump", "--app", f"{module}:plain", "--out", str(out)]) == 2
+    assert "no x-viewset" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_an_unknown_app_attribute_is_reported(module, tmp_path):
+    with pytest.raises(SystemExit, match="has no attribute 'missing'"):
+        main(["openapi", "dump", "--app", f"{module}:missing", "--out", str(tmp_path / "openapi.json")])

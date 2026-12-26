@@ -32,6 +32,9 @@ dependencies = [
     "typing_extensions>=4.10",
 ]
 
+[project.scripts]
+fastapi-viewsets = "fastapi_viewsets.cli:main"
+
 [project.optional-dependencies]
 celery = ["celery>=5.3", "redis>=5.0"]
 muxws = ["muxws[starlette]>=0.4.2"]
