@@ -529,7 +529,13 @@ export class Builder {
       record.members = schema.enum.map((value: string | number, i: number) => ({ name: identifier(names[i]), value }));
       record.type = schema.enum.map(literal).join(' | ');
     } else if (kind === 'alias') {
-      record.type = this.typeFor(schema, 'input');
+      // an alias also in an answer names the record classes
+      this.bodyTypes = !this.answered.has(schemaName);
+      try {
+        record.type = this.typeFor(schema, 'input');
+      } finally {
+        this.bodyTypes = true;
+      }
     } else {
       const required = new Set<string>(schema.required ?? []);
       const allRequired = kind === 'class' && this.answered.has(schemaName);

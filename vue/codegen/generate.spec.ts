@@ -118,6 +118,27 @@ describe('records', () => {
     expect(await file('records.ts', { answersRequired: false })).not.toContain('Body');
   });
 
+  it('types an alias in an answer with the record classes', async () => {
+    const records = await file('records.ts', {}, (doc) => {
+      const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+      const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
+      doc.components.schemas.Contact = { anyOf: [ref('Account'), ref('Email')] };
+      doc.components.schemas.AccountBatch = {
+        type: 'object',
+        properties: { accounts: { type: 'array', items: ref('Account') } },
+        required: ['accounts'],
+      };
+      doc.paths['/api/batch'] = {
+        post: {
+          operationId: 'batch',
+          requestBody: json(ref('AccountBatch')),
+          responses: { '200': json(ref('Contact')) },
+        },
+      };
+    });
+    expect(records).toContain('export type Contact = AccountRecord | EmailRecord;');
+  });
+
   it('emits enums with x-enum-varnames as const objects, others and inline enums as unions (6l)', async () => {
     const records = await file('records.ts');
     expect(records).toContain('export const Status = {\n  DRAFT: 1,\n  PUBLISHED: 2,\n  ARCHIVED: 3,\n} as const;');
