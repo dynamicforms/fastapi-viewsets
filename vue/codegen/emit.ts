@@ -2,7 +2,7 @@
 
 import { CodegenError, compare } from './build';
 import { dirname, join, relative } from './paths';
-import { FACTORY, key, LIBRARY_MODULE, quote, REGISTER_RECORD_PLAN, REQUEST_RECORD } from './runtime';
+import { FACTORY, key, LIBRARY_MODULE, MATERIALIZE, quote, REGISTER_RECORD_PLAN, REQUEST_RECORD } from './runtime';
 import type { CodegenModel, MethodModel, ParamModel, RecordModel, ResolvedCodegenConfig, ViewSetModel } from './types';
 
 /** The first line of every generated file; `--check` and stale file removal recognise generated files by it. */
@@ -70,7 +70,7 @@ function moduleSpecifier(from: string, file: string): string {
 /** The import statements of `body`, a file at `file` relative to `out`. */
 function importsFor(body: string, file: string, model: CodegenModel, config: ResolvedCodegenConfig): string {
   const declared = new Set(
-    [...body.matchAll(/^export (?:class|interface|type|const) ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]),
+    [...body.matchAll(/^export (?:class|interface|type|const|function) ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]),
   );
   const outDir = join(config.root, config.out);
   const groups = new Map<string, { names: string[]; typeOnly: boolean[] }>();
@@ -298,22 +298,34 @@ export function emit(model: CodegenModel, config: ResolvedCodegenConfig): Map<st
       .filter(([, s]) => 'module' in s.from && !s.typeOnly && s.from.module !== LIBRARY_MODULE)
       .map(([n]) => n),
   );
-  if (model.plans.length) {
-    const body = model.plans
-      .map((plan) => `${REGISTER_RECORD_PLAN}(${plan.className}, () => ({ ${entriesOf(plan.entries)} }));\n`)
-      .join('');
+  const hasPlans = model.plans.length > 0 || model.planFunctions.length > 0;
+  if (hasPlans) {
+    const functions = model.planFunctions.map(
+      (plan) =>
+        `export function ${plan.name}<R>(raw: unknown): R {\n  return ${MATERIALIZE}<R>(raw, ${plan.entry});\n}\n`,
+    );
+    const registrations = model.plans.map(
+      (plan) => `${REGISTER_RECORD_PLAN}(${plan.className}, () => ({ ${entriesOf(plan.entries)} }));\n`,
+    );
+    const body = [...functions, ...(registrations.length ? [registrations.join('')] : [])].join('\n');
     files.set(model.files.plans, file(body, model.files.plans, model, config));
   }
+  /** The side-effect import of the plans file for a file using a registered class and importing nothing from it. */
+  const plansImport = (body: string, path: string): string => {
+    const used = [...usedIdentifiers(body)];
+    const importsPlans = used.some((name) => {
+      const from = model.symbols.get(name)?.from;
+      return from !== undefined && 'file' in from && from.file === model.files.plans;
+    });
+    return hasPlans && !importsPlans && used.some((name) => registered.has(name))
+      ? `import ${quote(moduleSpecifier(model.files.plans, path))};\n`
+      : '';
+  };
 
   for (const viewset of model.viewsets.filter((v) => !v.exclude)) {
     const body = viewSetClass(viewset);
-    const usesRegistered = [...usedIdentifiers(body)].some((name) => registered.has(name));
-    const plans =
-      model.plans.length && usesRegistered
-        ? `import ${quote(moduleSpecifier(model.files.plans, viewset.file))};\n`
-        : '';
     if (files.has(viewset.file)) throw new CodegenError(`two outputs are written to ${viewset.file}`);
-    files.set(viewset.file, file(body, viewset.file, model, config, plans));
+    files.set(viewset.file, file(body, viewset.file, model, config, plansImport(body, viewset.file)));
   }
 
   const operations = model.operations.filter((op) => !op.exclude);

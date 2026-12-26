@@ -173,7 +173,9 @@ export class Email extends EmailRecord {
 Generated clients type the schema's answers as the class and pass it as `record`, so the answers are materialized as
 instances; request bodies keep the generated types. `record-plans.ts` registers, for every registered class, its
 fields holding other registered classes (`registerRecordPlan`): nested objects, array elements, map values and
-discriminated unions. Every viewset file using a registered class imports `record-plans.ts`. A registered class
+discriminated unions, also through unregistered schemas; an unregistered schema containing itself (`children: Node[]`)
+gets a plan function there (`materializeNodeRecord`). Every viewset file using a registered class imports
+`record-plans.ts`. A registered class
 reached through an unregistered schema is materialized at run time but typed as the generated class; the application
 class can narrow such a field with `declare`.
 

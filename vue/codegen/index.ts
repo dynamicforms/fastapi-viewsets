@@ -18,6 +18,7 @@ export type {
   OpenAPIDocument,
   OutputFile,
   ParamModel,
+  PlanFunctionModel,
   RecordClassRef,
   RecordModel,
   RecordPlanModel,

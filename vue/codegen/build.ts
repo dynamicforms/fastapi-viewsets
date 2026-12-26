@@ -20,6 +20,7 @@ import type {
   MethodModel,
   OpenAPIDocument,
   ParamModel,
+  PlanFunctionModel,
   RecordClassRef,
   RecordModel,
   RecordPlanModel,
@@ -139,6 +140,13 @@ export class Builder {
   private readonly registered = new Map<string, RecordClassRef>();
   private readonly typeChain: CodegenPlugin[];
   private readonly contexts = new Map<CodegenPlugin | null, CodegenContext>();
+  /** The model's `planFunctions` and `symbols`; filled while plan entries are built, also by plugins' `recordOf`. */
+  private readonly planFunctions: PlanFunctionModel[] = [];
+  private readonly planFunctionNames = new Map<string, string>();
+  private symbols = new Map<string, SymbolModel>();
+  /** Schemas reached again while their plan entry is built; `lazy`: the second pass names their plan function. */
+  private readonly cyclic = new Set<string>();
+  private readonly lazy = new Set<string>();
 
   constructor(
     readonly document: OpenAPIDocument,
@@ -261,8 +269,15 @@ export class Builder {
     if (name) {
       const ref = this.registered.get(name);
       if (ref) return ref.name;
-      if (visiting.has(name) || !this.schemas[name]) return null;
-      return this.planEntryOf(this.schemas[name], new Set([...visiting, name]));
+      if (!this.schemas[name]) return null;
+      const known = this.planFunctionNames.get(name);
+      if (known) return known;
+      if (visiting.has(name)) {
+        if (this.lazy.has(name)) return this.planFunctionName(name);
+        this.cyclic.add(name);
+        return null;
+      }
+      return this.schemaPlanEntry(name, new Set([...visiting, name]));
     }
     const alternatives: JsonSchema[] | undefined = schema.anyOf ?? schema.oneOf;
     if (Array.isArray(alternatives)) {
@@ -289,6 +304,27 @@ export class Builder {
     const extra = schema.additionalProperties;
     const values = extra && typeof extra === 'object' ? this.planEntryOf(extra, visiting) : null;
     return values && planEntry.values(values);
+  }
+
+  /**
+   * The plan entry of an unregistered component schema. A schema containing itself (`children: Node[]`) gets a plan
+   * function in the plans file, which names itself for the nested values.
+   */
+  private schemaPlanEntry(name: string, visiting: Set<string>): string | null {
+    const entry = this.planEntryOf(this.schemas[name], visiting);
+    if (!this.cyclic.delete(name) || entry === null) return entry;
+    this.lazy.add(name);
+    const lazyEntry = this.planEntryOf(this.schemas[name], visiting)!;
+    this.lazy.delete(name);
+    const functionName = this.planFunctionName(name);
+    this.planFunctionNames.set(name, functionName);
+    this.planFunctions.push({ name: functionName, entry: lazyEntry });
+    this.symbols.set(functionName, { from: { file: this.config.records.plans }, typeOnly: false });
+    return functionName;
+  }
+
+  private planFunctionName(schemaName: string): string {
+    return `materialize${this.recordNames.get(schemaName) ?? identifier(schemaName)}`;
   }
 
   /** Discriminator value → plan entry (`'null'` for a member holding no registered class). */
@@ -324,6 +360,7 @@ export class Builder {
     const anchors = this.viewsetAnchors();
     const records = this.buildRecords(anchors);
     const symbols = this.buildSymbols(records);
+    this.symbols = symbols;
     const { viewsets, generic } = this.buildViewSets(anchors);
     const operations = this.buildOperations(generic);
     const plans = this.buildPlans();
@@ -334,7 +371,7 @@ export class Builder {
       plans: this.config.records.plans,
       operations: this.config.operations.file,
     };
-    return { records, viewsets, operations, plans, symbols, files };
+    return { records, viewsets, operations, plans, planFunctions: this.planFunctions, symbols, files };
   }
 
   private documentOperations(): DocumentOperation[] {

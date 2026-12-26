@@ -167,6 +167,29 @@ describe('recordClasses', () => {
     expect(account).toContain('{ record: (raw: unknown) => materialize(raw, { fields: { emails: Email } }) }');
   });
 
+  it('materializes an unregistered schema containing itself through a named plan function', async () => {
+    const output = await files({}, (doc) => {
+      doc.components.schemas.Node = {
+        type: 'object',
+        properties: {
+          tag: { $ref: '#/components/schemas/Tag' },
+          children: { type: 'array', items: { $ref: '#/components/schemas/Node' } },
+        },
+      };
+      doc.paths['/api/items/stats'].get.responses['200'].content['application/json'].schema = {
+        $ref: '#/components/schemas/Node',
+      };
+    });
+    expect(output.get('record-plans.ts')).toContain(
+      'export function materializeNodeRecord<R>(raw: unknown): R {\n' +
+        '  return materialize<R>(raw, { fields: { tag: Tag, children: materializeNodeRecord } });\n}',
+    );
+    const item = output.get('item.gen.ts')!;
+    expect(item).toContain("import { materializeNodeRecord } from './record-plans';");
+    expect(item).not.toContain("import './record-plans';");
+    expect(item).toContain('{ ...options, record: materializeNodeRecord }');
+  });
+
   it('materializes a discriminated union by its discriminator (6m)', async () => {
     const item = await file('item.gen.ts', {
       recordClasses: { ...BASE.recordClasses, CountMetric: { import: '@/metrics', name: 'CountMetric' } },

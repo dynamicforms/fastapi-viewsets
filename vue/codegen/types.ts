@@ -267,6 +267,16 @@ export interface RecordPlanModel {
   entries: [string, string][];
 }
 
+/**
+ * The plan function of an unregistered schema containing itself: `function <name><R>(raw: unknown): R` in the plans
+ * file, materializing by `entry`, which names the function for the nested values.
+ */
+export interface PlanFunctionModel {
+  name: string;
+  /** A plan entry expression. */
+  entry: string;
+}
+
 /** What the generator writes, built from the document; `transform` edits it in place. */
 export interface CodegenModel {
   /** In order of schema name. */
@@ -277,6 +287,8 @@ export interface CodegenModel {
   operations: MethodModel[];
   /** In order of class name. */
   plans: RecordPlanModel[];
+  /** In order of first use; also added while `transform` calls `ctx.recordOf`. */
+  planFunctions: PlanFunctionModel[];
   /** Importable names; a generated file imports those its code uses. */
   symbols: Map<string, SymbolModel>;
   /** The records, plans and operations files, relative to `out`. */
