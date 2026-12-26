@@ -102,7 +102,7 @@ Every operation of a routing, `/schema` excepted, carries:
 | `x-viewset-action` | The viewset method serving the operation (`resend_verification`) |
 | `x-transports` | `["rest"]`, `["muxws"]` or `["rest", "muxws"]` |
 | `x-viewset-method` | The `@endpoint_docs` key `client_name`, only when given |
-| `x-response` | `"void"` for an action annotated `-> None` (also `ViewSetResult[None]`), whose JSON answer has the schema `{}` |
+| `x-response` | `"void"` for an action annotated `-> None` (also `ViewSetResult[None]`) without its own `response_model`, whose JSON answer has the schema `{}` |
 
 `client_name` renames the client method of an endpoint, e.g. one whose camel-cased action name a client already
 uses for another method:

@@ -227,12 +227,14 @@ def build_schema(
 
             endpoint_wrapper, resolved_response_model = get_wrapper(route.endpoint, route.path, route.methods)
 
+            void = False
             if disable_response_model:
                 response_model = None
             else:
                 # A model still holding a TypeVar is the mixin's generic one; use what route_viewset resolved.
                 use_resolved = route.response_model is None or has_typevars(route.response_model)
                 response_model = resolved_response_model if use_resolved else route.response_model
+                void = use_resolved and resolved_response_model in (None, type(None))
                 # route.response_model is inferred from the original annotation, so unwrap ViewSetResult[X] too.
                 response_model = unwrap_viewset_result_type(response_model)
                 # A Response return type is served as is, as FastAPI does.
@@ -258,7 +260,7 @@ def build_schema(
                     action_openapi_extra(
                         action_name,
                         getattr(endpoint_wrapper, "__shape_openapi_extra__", None) or route.openapi_extra,
-                        void=resolved_response_model in (None, type(None)),
+                        void=void,
                     ),
                 ),
             }

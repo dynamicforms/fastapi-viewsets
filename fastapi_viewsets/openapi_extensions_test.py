@@ -113,6 +113,20 @@ def test_each_operation_names_its_routing_transports_and_client_method():
     assert ops[("get", "/emails/hits")]["x-transports"] == ["rest"]
 
 
+def test_an_action_with_its_own_response_model_is_not_void():
+    class PingViewSet(ViewSetMixin[int, Email]):
+        __router = ViewSetRouter()
+
+        @__router.post("/ping", response_model=Hit)
+        async def ping(self) -> None:
+            return None
+
+    router = APIRouter()
+    route_viewset(router, "/pings")(PingViewSet)
+
+    assert "x-response" not in operations(document(router))[("post", "/pings/ping")]
+
+
 def test_create_input_is_the_body_without_pk_when_pk_field_name_is_given():
     router = APIRouter()
     route_viewset(router, "/emails", pk_field_name="id")(email_viewset())
