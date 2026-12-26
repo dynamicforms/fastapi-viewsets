@@ -17,6 +17,7 @@ const steps = [
   ['markdownlint-cli2', ...fixArg, '**/*.md'],
   ['vue-tsc', '--noEmit'],
   ['tsc', '--noEmit', '-p', 'demo/e2e/tsconfig.json'],
+  ['tsc', '--noEmit', '-p', 'vue/codegen/tsconfig.node.json'],
 ]
 
 let failed = false

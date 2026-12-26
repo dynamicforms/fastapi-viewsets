@@ -1,0 +1,12 @@
+{
+  "extends": "../../node_modules/eslint-config-velis/tsconfig.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "types": ["node", "vitest/globals"],
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["cli.ts", "cli.spec.ts", "klubis.spec.ts"]
+}

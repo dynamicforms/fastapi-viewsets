@@ -11,6 +11,9 @@
   },
   "include": ["vue/**/*"],
   "exclude": [
+    "vue/codegen/cli.ts",
+    "vue/codegen/cli.spec.ts",
+    "vue/codegen/klubis.spec.ts",
     "dist",
     "coverage",
     "node_modules",
