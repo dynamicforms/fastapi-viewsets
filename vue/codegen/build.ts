@@ -38,6 +38,24 @@ export class CodegenError extends Error {
   }
 }
 
+/** Runs a plugin point; an error other than a `CodegenError` is rethrown as one prefixed with the plugin name. */
+export function inPlugin<R>(plugin: CodegenPlugin, run: () => R): R {
+  const wrap = (error: unknown): CodegenError =>
+    error instanceof CodegenError
+      ? error
+      : new CodegenError(`[${plugin.name}] ${error instanceof Error ? error.message : String(error)}`);
+  try {
+    const result = run();
+    return result instanceof Promise
+      ? (result.catch((error: unknown) => {
+          throw wrap(error);
+        }) as R)
+      : result;
+  } catch (error) {
+    throw wrap(error);
+  }
+}
+
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 /** BE mixin actions → the FE actions they serve. `list_items` is resolved through `list_shapes`. */
@@ -214,7 +232,7 @@ export class Builder {
         typeFor: (nested, nestedPosition = position) => this.typeFor(nested, nestedPosition),
       };
       if (!plugin) return builtinTypeFor(current, ctx, (name) => this.refType(name, position));
-      return plugin.typeFor!(current, ctx, (next) => step(index + 1, next));
+      return inPlugin(plugin, () => plugin.typeFor!(current, ctx, (next) => step(index + 1, next)));
     };
     return step(0, schema);
   }

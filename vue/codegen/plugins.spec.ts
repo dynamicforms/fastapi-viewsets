@@ -171,6 +171,22 @@ describe('ctx', () => {
     await expect(run(plugin({ limit: 2 }))).rejects.toThrow('[limits] more than 2 viewsets');
   });
 
+  it('an error a plugin throws stops the generator as a CodegenError naming the plugin, at every point', async () => {
+    const fail = (): never => {
+      throw new Error('plain');
+    };
+    const points: CodegenPlugin[] = [
+      { name: 'p', preprocess: fail },
+      { name: 't', transform: async () => fail() },
+      { name: 'y', typeFor: fail },
+      { name: 'o', postprocess: fail },
+      { name: 'f', format: fail },
+    ];
+    for (const plugin of points) {
+      await expect(run(plugin)).rejects.toMatchObject({ name: 'CodegenError', message: `[${plugin.name}] plain` });
+    }
+  });
+
   it('typeFor and recordOf are refused in preprocess, which runs before the document is read', async () => {
     await expect(run({ name: 'early', preprocess: (_d, ctx) => void ctx.typeFor({ type: 'string' }) })).rejects.toThrow(
       '[early] typeFor, resolve and recordOf are not available in preprocess',

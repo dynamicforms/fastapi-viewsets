@@ -1,6 +1,6 @@
 /** The generator pipeline in memory: preprocess → model → transform → files → postprocess → format. */
 
-import { Builder, CodegenError, compare } from './build';
+import { Builder, CodegenError, compare, inPlugin } from './build';
 import { resolveConfig } from './config';
 import { emit } from './emit';
 import { formatSource } from './format';
@@ -62,21 +62,26 @@ export async function generate(document: OpenAPIDocument, config: CodegenConfig,
   let current: OpenAPIDocument = structuredClone(document);
   for (const plugin of resolved.plugins) {
     if (!plugin.preprocess) continue;
-    current = (await plugin.preprocess(current, preprocessContext(plugin, resolved, current, warnings))) ?? current;
+    const ctx = preprocessContext(plugin, resolved, current, warnings);
+    current = (await inPlugin(plugin, () => plugin.preprocess!(current, ctx))) ?? current;
   }
 
   const builder = new Builder(current, resolved);
   const model = builder.build();
-  for (const plugin of resolved.plugins) await plugin.transform?.(model, builder.contextFor(plugin));
+  for (const plugin of resolved.plugins) {
+    if (plugin.transform) await inPlugin(plugin, () => plugin.transform!(model, builder.contextFor(plugin)));
+  }
 
   const emitted = emit(model, resolved);
-  for (const plugin of resolved.plugins) await plugin.postprocess?.(emitted, builder.contextFor(plugin));
+  for (const plugin of resolved.plugins) {
+    if (plugin.postprocess) await inPlugin(plugin, () => plugin.postprocess!(emitted, builder.contextFor(plugin)));
+  }
 
   const formatters = resolved.plugins.filter((plugin) => plugin.format);
   const format = async (index: number, file: OutputFile): Promise<string> => {
     const plugin = formatters[index];
     if (!plugin) return formatSource(file.content);
-    return plugin.format!(file, builder.contextFor(plugin), (next) => format(index + 1, next));
+    return inPlugin(plugin, () => plugin.format!(file, builder.contextFor(plugin), (next) => format(index + 1, next)));
   };
   const files = new Map<string, string>();
   const targets = new Map<string, string>();

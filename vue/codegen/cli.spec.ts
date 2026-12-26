@@ -91,13 +91,24 @@ describe('fastapi-viewsets-codegen', () => {
     expect(existsSync(join(dir, 'conf/src/generated/records.ts'))).toBe(true);
   });
 
-  it('exits 2 with the message for a missing configuration, a generator error and an unknown argument', async () => {
+  it('exits 2 with the message for a missing configuration or schema, a generator or plugin error and an unknown argument', async () => {
     expect(await run('--config=missing.ts')).toBe(2);
     expect(err.at(-1)).toMatch(/^error: no configuration file .*missing\.ts$/);
 
     writeFileSync(join(dir, 'viewsets.codegen.ts'), CONFIG.replace("Members: { transport: 'muxws' }", ''));
     expect(await run()).toBe(2);
     expect(err.at(-1)).toBe("error: viewsets missing from the configuration's viewsets (or exclude.viewsets): Members");
+
+    writeFileSync(
+      join(dir, 'throwing.ts'),
+      CONFIG.replace("transform: (_model, ctx) => ctx.warn('transformed')", "transform() { throw new Error('plain failure'); }"),
+    );
+    expect(await run('--check', '--config', 'throwing.ts')).toBe(2);
+    expect(err.at(-1)).toBe('error: [note] plain failure');
+
+    writeFileSync(join(dir, 'no-schema.ts'), CONFIG.replace("'api/openapi.json'", "'missing.json'"));
+    expect(await run('--check', '--config', 'no-schema.ts')).toBe(2);
+    expect(err.at(-1)).toMatch(/^error: ENOENT.*missing\.json/);
 
     expect(await run('--force')).toBe(2);
     expect(err.at(-1)).toMatch(/^unknown argument --force/);

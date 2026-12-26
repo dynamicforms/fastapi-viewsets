@@ -103,8 +103,7 @@ export async function main(argv: string[], io: CliIO = defaultIO): Promise<numbe
   try {
     return await run(argv, io);
   } catch (error) {
-    if (!(error instanceof CodegenError) && !(error instanceof SyntaxError)) throw error;
-    io.err(`error: ${error.message}`);
+    io.err(`error: ${error instanceof Error ? error.message : String(error)}`);
     return 2;
   }
 }
