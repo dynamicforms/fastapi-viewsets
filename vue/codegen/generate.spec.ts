@@ -294,6 +294,10 @@ describe('viewset clients', () => {
       doc.paths['/api/accounts/{account_pk}/email/schema'].get['x-viewset'].pk_field_name = 'id';
     });
     await expect(run).rejects.toThrow("viewset 'AccountEmail': pk field 'id' is not a field of its item schema");
+    await expect(run).rejects.toThrow(
+      'route_viewset(pk_field_name=) for a key the server assigns, the class attribute pk_field_name for a key the ' +
+        'client chooses',
+    );
   });
 
   it('refuses a method named like a ViewSet member or like another method (6a)', async () => {

@@ -579,7 +579,11 @@ export class Builder {
     if (pkFieldName && item) {
       const properties = this.resolve(item).properties ?? {};
       if (!(pkFieldName in properties)) {
-        this.fail(`viewset '${name}': pk field '${pkFieldName}' is not a field of its item schema ${item.$ref ?? ''}`);
+        this.fail(
+          `viewset '${name}': pk field '${pkFieldName}' is not a field of its item schema ${item.$ref ?? ''}. ` +
+            'Name a field of the schema: route_viewset(pk_field_name=) for a key the server assigns, the class ' +
+            'attribute pk_field_name for a key the client chooses',
+        );
       }
     }
 
