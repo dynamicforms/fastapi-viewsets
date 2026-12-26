@@ -68,11 +68,8 @@ Supporting types:
 /** A mixin class: the runtime `actions` the schema check reads, and the type naming those actions. */
 type ViewSetMixinClass = ViewSetMixinDeclaration & (abstract new (...args: any[]) => object);
 
-/** The fields of `T` that could be a primary key: writable, of type string or number (getters are readonly). */
-type PkFieldName<T> = Extract<
-  { [F in keyof T]-?: NonNullable<T[F]> extends KeyType ? (IsReadonly<T, F> extends true ? never : F) : never }[keyof T],
-  string
->;
+/** The fields of `T` that could be a primary key: of type string or number. */
+type PkFieldName<T> = Extract<{ [F in keyof T]-?: NonNullable<T[F]> extends KeyType ? F : never }[keyof T], string>;
 
 /** The pk type of the model's pk field. */
 type PkType<T, PK extends keyof T> = NonNullable<T[PK]> & KeyType;

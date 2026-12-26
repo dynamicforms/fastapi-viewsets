@@ -290,19 +290,13 @@ describe('factory without a pk field', () => {
     expect((await api.lookup())[0].title).toBe('one');
   });
 
-  it('types: pk-less actions only without a pk; getters are not pk candidates; inputs are separate', () => {
+  it('types: pk-less actions only without a pk; a readonly pk field; inputs are separate', () => {
     // @ts-expect-error -- retrieve needs a pk field
     class NoPkRetrieve extends restViewSet<Row>()([RetrieveMixin]) {}
     void NoPkRetrieve;
 
-    class Keyed {
-      declare id: number;
-      get code(): string {
-        return String(this.id);
-      }
-    }
-    // @ts-expect-error -- a getter is not a pk field
-    void restViewSet<Keyed>()('code', [RetrieveMixin]);
+    // A readonly pk field names the pk.
+    void restViewSet<Readonly<{ id: number; name: string }>>()('id', [RetrieveMixin]);
 
     class Api extends restViewSet<Email, LookupItem, EmailInput>()('id', [BulkViewSetMixin]) {}
     const api = new Api({ basePath: '/emails', validateSchema: false });

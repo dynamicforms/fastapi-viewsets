@@ -29,19 +29,8 @@ export type ViewSetMixinClass = ViewSetMixinDeclaration & (abstract new (...args
  */
 type ActionsOf<D> = D extends abstract new (...args: any[]) => infer I ? Extract<keyof I, ActionName> : never;
 
-/** Whether field `F` of `T` is readonly: a getter of a record class is. */
-type IsReadonly<T, F extends keyof T> =
-  (<V>() => V extends Pick<T, F> ? 1 : 2) extends <V>() => V extends { -readonly [Q in keyof Pick<T, F>]: T[Q] } ? 1 : 2
-    ? false
-    : true;
-
-/** The writable fields of `T` that could be a primary key; getters of a record class are left out. */
-export type PkFieldName<T> = Extract<
-  {
-    [F in keyof T]-?: NonNullable<T[F]> extends KeyType ? (IsReadonly<T, F> extends true ? never : F) : never;
-  }[keyof T],
-  string
->;
+/** The fields of `T` that could be a primary key: of type string or number. */
+export type PkFieldName<T> = Extract<{ [F in keyof T]-?: NonNullable<T[F]> extends KeyType ? F : never }[keyof T], string>;
 
 /** The factory's third argument: the record classes (or functions) of the ViewSet's records and lookup items. */
 export interface ViewSetFactoryOptions<T, L = LookupItem> {

@@ -43,8 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or function, `{ values }`, `{ discriminator, mapping }`, `{ fields }`; arrays element by element).
 - TS separate write bodies: `restViewSet<T, L, TInput, TCreate>()` and `muxwsViewSet` (new generics appended, defaults
   `TInput = T`, `TCreate` = `TInput` without the pk) type `create`, `bulkCreate`, `update`, `partialUpdate` and the
-  bulk updates by them; also on the mixins, `ViewSetClass` and `ActionSurface`. `PkFieldName<T>` leaves out readonly
-  fields (getters).
+  bulk updates by them; also on the mixins, `ViewSetClass` and `ActionSurface`.
 - TS factory without a pk field: `restViewSet<T>()([ListMixin, LookupMixin, CreateMixin])` declares the actions that
   need no pk (`PkLessAction`) and custom endpoints; no `pkFieldName`, no `watch()`.
 - TS schema check: a custom endpoint carrying `x-viewset-method` needs a method of exactly that name.
