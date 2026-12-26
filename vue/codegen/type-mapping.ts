@@ -35,7 +35,8 @@ function objectType(schema: JsonSchema, ctx: TypeContext): string {
 /** The TS type of `schema`; `refType` names a component schema. Nested schemas go through `ctx.typeFor`. */
 export function builtinTypeFor(schema: JsonSchema, ctx: TypeContext, refType: (schemaName: string) => string): string {
   if (schema === null || typeof schema !== 'object') return 'unknown';
-  if (typeof schema.$ref === 'string') {
+  // FastAPI writes an optional response model as `anyOf: [X, null]` with a sibling `$ref: X`; `anyOf` keeps the null
+  if (typeof schema.$ref === 'string' && !Array.isArray(schema.anyOf ?? schema.oneOf)) {
     const name = refSchemaName(schema.$ref);
     return name === null ? 'unknown' : refType(name);
   }

@@ -417,6 +417,28 @@ describe('operations outside a viewset (level 1)', () => {
     expect(operations).toContain("import './record-plans';");
   });
 
+  it('types an optional answer written as anyOf [X, null] with a sibling $ref as X | null', async () => {
+    const health = { $ref: '#/components/schemas/Health' };
+    const optional = (doc: any) => {
+      doc.paths['/api/health'].get.responses['200'].content['application/json'].schema = {
+        anyOf: [health, { type: 'null' }],
+        title: 'Response Health Check',
+        ...health,
+      };
+    };
+    expect(await file('operations.ts', {}, optional)).toContain(
+      '  healthCheck(options?: RequestOptions): Promise<HealthRecord | null> {',
+    );
+    const registered = await file(
+      'operations.ts',
+      { recordClasses: { ...BASE.recordClasses, Health: { import: '@/h', name: 'HealthCls' } } },
+      optional,
+    );
+    expect(registered).toContain(
+      "    return materialize<HealthCls | null>(await this.send('GET', '/health', options), HealthCls);",
+    );
+  });
+
   it('refuses two operations generating one method name', async () => {
     const run = files({}, (doc) => {
       doc.paths['/api/reports/{year}'].get.operationId = 'health-check';
