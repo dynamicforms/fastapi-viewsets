@@ -140,6 +140,27 @@ describe('records', () => {
     expect(records).toContain('export class AccountBatchRecord {\n  declare accounts: AccountBody[];');
   });
 
+  it('gives every schema of a reference cycle a Body type when one of them needs it', async () => {
+    const records = await file('records.ts', {}, (doc) => {
+      const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+      const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
+      Object.assign(doc.components.schemas, {
+        Folder: {
+          type: 'object',
+          properties: { child: ref('Subfolder'), meta: ref('Meta') },
+          required: ['child', 'meta'],
+        },
+        Subfolder: { type: 'object', properties: { folder: ref('Folder') }, required: ['folder'] },
+        Meta: { type: 'object', properties: { note: { type: 'string' } } },
+      });
+      doc.paths['/api/folders'] = {
+        post: { operationId: 'folder', requestBody: json(ref('Folder')), responses: { '200': json(ref('Folder')) } },
+      };
+    });
+    expect(records).toContain('export type FolderBody = {\n  child: SubfolderBody;\n  meta: MetaBody;\n};');
+    expect(records).toContain('export type SubfolderBody = {\n  folder: FolderBody;\n};');
+  });
+
   it('emits enums with x-enum-varnames as const objects, others and inline enums as unions (6l)', async () => {
     const records = await file('records.ts');
     expect(records).toContain('export const Status = {\n  DRAFT: 1,\n  PUBLISHED: 2,\n  ARCHIVED: 3,\n} as const;');

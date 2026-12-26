@@ -302,24 +302,28 @@ export class Builder {
       reach([meta.input, meta.input?.update ? null : meta.item], sent);
     }
 
-    const needed = new Map<string, boolean>();
-    const needsBody = (name: string, visiting: Set<string>): boolean => {
-      const known = needed.get(name);
-      if (known !== undefined) return known;
-      if (visiting.has(name) || !this.answered.has(name) || !sent.has(name) || this.recordKind(name) !== 'class') {
-        return false;
+    // a schema needs a Body type for an optional field or for a nested schema needing one, also through a cycle
+    const candidates = [...this.recordNames.keys()].filter(
+      (name) => this.answered.has(name) && sent.has(name) && this.recordKind(name) === 'class',
+    );
+    const needing = new Set(
+      candidates.filter((name) => {
+        const required = new Set<string>(this.schemas[name].required ?? []);
+        return Object.keys(this.schemas[name].properties).some((field) => !required.has(field));
+      }),
+    );
+    const nested = new Map(candidates.map((name) => [name, this.nestedClasses(this.schemas[name].properties)]));
+    let grown: boolean;
+    do {
+      grown = false;
+      for (const name of candidates) {
+        if (!needing.has(name) && [...nested.get(name)!].some((inner) => needing.has(inner))) {
+          needing.add(name);
+          grown = true;
+        }
       }
-      const schema = this.schemas[name];
-      const required = new Set<string>(schema.required ?? []);
-      const result =
-        Object.keys(schema.properties).some((field) => !required.has(field)) ||
-        [...this.nestedClasses(schema.properties)].some((nested) => needsBody(nested, new Set([...visiting, name])));
-      needed.set(name, result);
-      return result;
-    };
-    for (const name of [...this.recordNames.keys()].sort(compare)) {
-      if (needsBody(name, new Set())) this.bodyNames.set(name, `${baseName(name)}Body`);
-    }
+    } while (grown);
+    for (const name of needing) this.bodyNames.set(name, `${baseName(name)}Body`);
   }
 
   /** The object schemas with properties a value of `value` holds, also through other component schemas. */
