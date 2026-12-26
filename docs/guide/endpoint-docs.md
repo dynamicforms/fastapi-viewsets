@@ -84,6 +84,7 @@ omitted is left alone:
 | `replace_responses` | `responses` entries by status that replace the endpoint's entries of the same status; `None` removes one (see [Error responses](#error-responses)) |
 | `openapi_extra` | fields merged into the operation, e.g. `security` or full parameter objects under `parameters` |
 | `body` | the request body: `description`, and `name` of a body schema FastAPI generates (see [Request body](#request-body)) |
+| `client_name` | the client method name, published as [`x-viewset-method`](./openapi-extensions#operations); not under `'*'` |
 
 A key outside these raises `ValueError`.
 

@@ -6,6 +6,28 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-26
+
+### Added
+
+- OpenAPI extensions for client generators (docs guide *OpenAPI extensions and the dump command*): `x-viewset` on
+  each routing's `GET {base_path}/schema` operation (name, effective pk field, record, input and lookup item schemas,
+  list shapes, lookup limit, transports, event scope, parent and sub-viewsets, path parameters, `extra`), and
+  `x-viewset` (the routing's name), `x-transports` and, with the new `@endpoint_docs` key `client_name`,
+  `x-viewset-method` on each of its operations. `x-response: "void"` on an action annotated `-> None`.
+- `route_viewset(..., name=, openapi_extra=)` and `sub_viewset(..., name=, openapi_extra=)`: the routing's name in
+  `x-viewset` (default: the class name without `ViewSet`) and the application's metadata as `x-viewset.extra`. A
+  `name` that is not a name of letters, digits and `_` raises `ValueError`.
+- `fastapi_viewsets.openapi_extensions`: `complete_viewset_document(document)` fills in the schemas of `x-viewset` and
+  raises `ValueError` for two routings of one name; every viewset's `/schema` answer applies it.
+  `viewset_operation_id`, a `generate_unique_id_function` naming viewset operations `<name>_<action>`.
+  `EnumVarNames`, an `Enum` mixin publishing the member names as `x-enum-varnames`.
+- `fastapi-viewsets openapi dump --app module:attribute --out path [--check] [--processor module:function ...]`
+  (`[project.scripts]`): writes the completed OpenAPI document as JSON, or with `--check` exits with 1 when the file
+  differs; exits with 2 when the document has no `x-viewset`.
+- `DjangoORMViewSet` publishes `x-label` (`verbose_name`) and `x-blank` (`blank`) on each `schema` field named as a
+  concrete model field (`label_fields(schema, model)`); values the field sets in `json_schema_extra` are kept.
+
 ## [0.16.10] - 2026-12-16
 
 ### Added

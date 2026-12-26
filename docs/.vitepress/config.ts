@@ -53,6 +53,7 @@ export default defineConfig({
             { text: 'Nested Viewsets', link: '/guide/nested-viewsets' },
             { text: 'List Pipeline & Pagination', link: '/guide/list-pipeline' },
             { text: 'Documenting Endpoints', link: '/guide/endpoint-docs' },
+            { text: 'OpenAPI Extensions & Dump', link: '/guide/openapi-extensions' },
             { text: 'muxws Transport', link: '/guide/muxws' },
             { text: 'Context Processors', link: '/guide/context-processors' },
             { text: 'Command Middleware', link: '/guide/command-middleware' },
