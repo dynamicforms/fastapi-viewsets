@@ -100,7 +100,9 @@ REST `/schema` operation and is refused.
 `records.ts` holds the component schemas. An object schema becomes a record class, `-Input`, `NoPK` and `Partial`
 schemas become interfaces, an enum with `x-enum-varnames` an `as const` object with its union type, any other schema a
 type alias. `X-Output` is named as `X`, `X-Input` as `XInput`. A record class is named `<X>Record` (a name ending in
-`Record` is kept); two schemas producing one name stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
+`Record` is kept); the derived types use the schema's base name without that suffix: `XNoPK`, `XPartial`, `XInput`
+and `XBody` for the record class `XRecord` (`BillingRecordNoPK` for `BillingRecord`). Two schemas producing one name
+stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
 `CursorPage_X_` wrappers are not declared: they are `X[]`, `PaginatedList<X>` and `CursorPage<X>`.
 
 ```ts
