@@ -557,7 +557,9 @@ export class Builder {
 
     const needing = PK_ACTIONS.filter((action) => actions.has(action));
     if (needing.length && !pkFieldName) {
-      this.fail(`viewset '${name}' has no pk_field_name but serves ${needing.join(', ')}: set route_viewset(pk_field_name=)`);
+      this.fail(
+        `viewset '${name}' has no pk_field_name but serves ${needing.join(', ')}: set route_viewset(pk_field_name=)`,
+      );
     }
     if (needing.length && !item) this.fail(`viewset '${name}' serves ${needing.join(', ')} but has no item schema`);
     const mixins: string[] = [];

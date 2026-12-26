@@ -164,9 +164,7 @@ describe('recordClasses', () => {
 
   it('materializes an unregistered record holding registered classes through a plan function', async () => {
     const account = await file('account.gen.ts', { recordClasses: { Email: { import: '@/email', name: 'Email' } } });
-    expect(account).toContain(
-      '{ record: (raw: unknown) => materialize(raw, { fields: { emails: Email } }) }',
-    );
+    expect(account).toContain('{ record: (raw: unknown) => materialize(raw, { fields: { emails: Email } }) }');
   });
 
   it('materializes a discriminated union by its discriminator (6m)', async () => {

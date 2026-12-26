@@ -107,7 +107,8 @@ function materializeRecord(object: object, spec: RecordSpec): unknown {
 function materializeFields(object: object, fields: RecordFieldPlans): object {
   const record = object as Record<string, unknown>;
   for (const field of Object.keys(fields)) {
-    if (Object.prototype.hasOwnProperty.call(record, field)) record[field] = materializeValue(record[field], fields[field]);
+    if (Object.prototype.hasOwnProperty.call(record, field))
+      record[field] = materializeValue(record[field], fields[field]);
   }
   return object;
 }

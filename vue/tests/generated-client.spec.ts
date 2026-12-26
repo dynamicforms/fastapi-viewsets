@@ -96,12 +96,12 @@ describe.each(ANSWER_TIMINGS)('generated clients, answered %s', (timing) => {
 
   it('the REST client writes with the input types and answers the registered class', async () => {
     const api = restApi(timing);
-    const { id: _id, ...created } = track(5);
+    const { id, ...created } = track(5);
     expectTrack(await api.create(created), 5);
     expectTrack(await api.update(5, track(5)), 5);
     expectTrack(await api.partialUpdate(5, { favorite: true }), 5);
     // @ts-expect-error the create body is MusicTrackNoPK, without the pk
-    void (() => api.create({ ...created, id: 5 }));
+    void (() => api.create({ ...created, id }));
   });
 
   it('the muxws client answers cursor pages and retrieve with the registered class', async () => {
