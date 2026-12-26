@@ -97,6 +97,9 @@ const MIXINS: [string, string[]][] = [
   ['LookupMixin', ['lookup']],
 ];
 
+/** The arguments a generated method has besides its path parameters. */
+const METHOD_ARGUMENTS = ['body', 'query', 'options'];
+
 const PK_ACTIONS = ['retrieve', 'update', 'destroy', 'bulkUpdate', 'bulkDestroy'];
 
 interface DocumentOperation {
@@ -679,6 +682,8 @@ export class Builder {
           parameters.find((p) => p.in === 'path' && p.name === param),
         ),
       );
+    // the method's own arguments keep their names; a path parameter of the same name gets `_`
+    for (const param of pathParams) if (METHOD_ARGUMENTS.includes(param.identifier)) param.identifier += '_';
     const query = parameters.filter((p) => p.in === 'query').map((p) => this.param(p.name, p));
     return {
       name,

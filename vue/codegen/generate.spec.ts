@@ -288,6 +288,17 @@ describe('viewset clients', () => {
     expect(renamed).toContain('  watchStats(options?: RequestOptions) {');
   });
 
+  it('renames a path parameter named like the body, query or options argument', async () => {
+    const item = await file('item.gen.ts', {}, (doc) => {
+      const operation = doc.paths['/api/items/{pk}/approve'].post;
+      operation.parameters.push({ name: 'options', in: 'path', required: true, schema: { type: 'string' } });
+      doc.paths['/api/items/{pk}/approve/{options}'] = { post: operation };
+      delete doc.paths['/api/items/{pk}/approve'];
+    });
+    expect(item).toContain('  approve(pk: number, options_: string, body?: ApprovalRecord, options?: RequestOptions) {');
+    expect(item).toContain('`/${pk}/approve/${options_}`');
+  });
+
   it('uses the configured transport and leaves out operations it does not route, with a warning (5c)', async () => {
     const result = await generate(document(), { ...BASE, viewsets: { ...VIEWSETS, Item: { transport: 'muxws' } } });
     const item = result.files.get('item.gen.ts')!;
