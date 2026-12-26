@@ -95,7 +95,7 @@ describe('transform', () => {
     await expect(run(exclude)).rejects.toThrow("uses 'TagRecord', which records.ts does not declare");
   });
 
-  it('writes added members in name order and added records in schema name order, in any plugin order', async () => {
+  it('writes added members in the order plugins add them and added records in schema name order', async () => {
     const add = (member: string, record: string): CodegenPlugin => ({
       name: `add-${record}`,
       transform(model) {
@@ -105,15 +105,21 @@ describe('transform', () => {
         model.records.push({ ...tag, schemaName: record, name: record, fields: [], extraMembers: [] });
       },
     });
-    const zeta = add('/** Last. */\nstatic readonly zeta = 1;', 'Aaa');
-    const alpha = add('get alpha(): number {\n  return 1;\n}', 'Zzz');
+    const zeta = add('/** First. */\nstatic readonly zeta = 1;', 'Aaa');
+    const alpha = add('static readonly alpha = 2;', 'Zzz');
     const forward = (await run(zeta, alpha)).files;
-    expect([...(await run(alpha, zeta)).files]).toEqual([...forward]);
-    const item = forward.get('item.gen.ts')!;
-    expect(item.indexOf('get alpha()')).toBeLessThan(item.indexOf('static readonly zeta'));
-    const records = forward.get('records.ts')!;
-    expect(records.indexOf('class Aaa')).toBeLessThan(records.indexOf('class AccountRecord'));
-    expect(records.indexOf('class TagRecord')).toBeLessThan(records.indexOf('class Zzz'));
+    const backward = (await run(alpha, zeta)).files;
+    for (const [files, first, second] of [
+      [forward, 'zeta', 'alpha'],
+      [backward, 'alpha', 'zeta'],
+    ] as const) {
+      for (const content of [files.get('item.gen.ts')!, files.get('records.ts')!]) {
+        expect(content.indexOf(`static readonly ${first}`)).toBeLessThan(content.indexOf(`static readonly ${second}`));
+      }
+      const records = files.get('records.ts')!;
+      expect(records.indexOf('class Aaa')).toBeLessThan(records.indexOf('class AccountRecord'));
+      expect(records.indexOf('class TagRecord')).toBeLessThan(records.indexOf('class Zzz'));
+    }
   });
 
   it('checks method names again after transform', async () => {

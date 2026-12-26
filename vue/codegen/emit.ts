@@ -157,9 +157,8 @@ function recordSource(record: RecordModel): string {
         .join('');
       const meta = record.fields.map((f) => `    ${key(f.name)}: ${tsLiteral(f.meta)},\n`).join('');
       const statics = `  static readonly fields = {${meta ? `\n${meta}  ` : ''}} as const;\n`;
-      const extra = byMemberName(record.extraMembers)
-        .map((member) => `\n${indent(member, '  ')}\n`)
-        .join('');
+      // Plugin members in the order plugins add them: a static initialiser may read an earlier member.
+      const extra = record.extraMembers.map((member) => `\n${indent(member, '  ')}\n`).join('');
       const source = `${doc}export class ${record.name} {\n${fields}${fields ? '\n' : ''}${statics}${extra}}\n`;
       return record.body ? `${source}\n${bodySource(record.name, record.body)}` : source;
     }
@@ -173,19 +172,6 @@ function bodySource(className: string, body: NonNullable<RecordModel['body']>): 
     .join('');
   const doc = jsdoc(`\`${className}\` in a request body: the fields outside \`required\` may be left out.`);
   return `${doc}export type ${body.name} = {\n${fields}};\n`;
-}
-
-/** The name a class member's source declares: the first identifier after its JSDoc and modifiers. */
-function memberName(source: string): string {
-  const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').trim();
-  const words = code.match(/[A-Za-z_$#][\w$]*/g) ?? [];
-  const modifiers = /^(static|readonly|async|get|set|public|protected|private|declare|override|abstract|accessor)$/;
-  return words.find((word) => !modifiers.test(word)) ?? '';
-}
-
-/** Members plugins add, in name order whatever order the plugins add them in. */
-function byMemberName(members: string[]): string[] {
-  return [...members].sort((a, b) => compare(memberName(a), memberName(b)) || compare(a, b));
 }
 
 function indent(code: string, prefix: string): string {
@@ -322,7 +308,8 @@ function viewSetClass(viewset: ViewSetModel): string {
   const members = [
     `${indent(basePath, '  ')}\n`,
     ...viewset.methods.filter((m) => !m.exclude).map(viewSetMethod),
-    ...byMemberName(viewset.extraMembers).map((member) => `${indent(member, '  ')}\n`),
+    // Plugin members in the order plugins add them, as in `recordSource`.
+    ...viewset.extraMembers.map((member) => `${indent(member, '  ')}\n`),
   ];
   return `${jsdoc(viewset.doc)}${header}\n${members.join('\n')}}\n`;
 }
