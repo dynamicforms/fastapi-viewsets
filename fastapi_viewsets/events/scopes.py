@@ -20,6 +20,7 @@ from ..context import build_context, Context
 from ..error_responses import translating_errors
 from ..exceptions import EventScopeMissingError, EventTopicRefusedError
 from ..middleware import Middleware, run_command_chain, ViewSetResult
+from ..openapi_extensions import ROUTINGS_ATTRIBUTE
 from ..routing import GATE_RUN_SCOPE_KEY
 from .topics import _scope_key_text, _scope_name, is_viewset_topic, scoped_topic
 
@@ -104,6 +105,9 @@ def event_scope(resolver: ScopeResolver, *, name: str | None = None) -> Callable
                     f"mounting a class that declares it{hint}"
                 )
         cls.__event_scope__ = EventScope(scope_name, resolver)
+        # A class routed before it is decorated (decorator above `@route_viewset`) gets the scope in `x-viewset`.
+        for extension in cls.__dict__.get(ROUTINGS_ATTRIBUTE, ()):
+            extension["events"] = {"scope": scope_name}
         return cls
 
     return decorator
