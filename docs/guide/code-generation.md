@@ -176,9 +176,17 @@ types. `record-plans.ts` registers, for every registered class, its
 fields holding other registered classes (`registerRecordPlan`): nested objects, array elements, map values and
 discriminated unions, also through unregistered schemas; an unregistered schema containing itself (`children: Node[]`)
 gets a plan function there (`materializeNodeRecord`). Every file using a registered class imports
-`record-plans.ts`. A registered class
-reached through an unregistered schema is materialized at run time but typed as the generated class; the application
-class can narrow such a field with `declare`.
+`record-plans.ts`.
+
+Fields of the generated classes are typed with the generated classes (`declare tags: TagRecord[]`), also where the
+value is materialized as a registered class: the generated class is also the input type, which a form value or object
+literal without getters has to fit. The application class narrows such a field with `declare`:
+
+```ts
+export class Account extends AccountRecord {
+  declare emails: Email[];
+}
+```
 
 ### Input types
 
