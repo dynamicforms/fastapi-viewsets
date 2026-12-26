@@ -225,8 +225,12 @@ the generator, the message prefixed with the plugin name), `typeFor(schema, posi
 `recordOf(schema)`.
 
 The model (`CodegenModel`, exported with its parts) holds `records`, `viewsets` with their `methods`, `operations`,
-record `plans`, the output `files` and `symbols`: the names the generated files import. A file imports the symbols its
-code uses, so a plugin that writes a new name into a type or a member adds the name to `symbols`:
+record `plans` and `planFunctions`, the output `files` and `symbols`: the names the generated files import. A file
+imports the symbols its code uses, so a plugin that writes a new name into a type or a member adds the name to
+`symbols`. Types in the model are strings: renaming a record changes its declaration, and the plugin rewrites the types
+naming it (fields, `itemType`, `inputType`, method types); a file using a record name that the records file no longer
+declares (renamed or excluded) stops the generator. Method names are checked again after `transform`. Two plugins adding
+names:
 
 ```ts
 const labels: CodegenPlugin = {

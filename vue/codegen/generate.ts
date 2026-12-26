@@ -71,6 +71,7 @@ export async function generate(document: OpenAPIDocument, config: CodegenConfig,
   for (const plugin of resolved.plugins) {
     if (plugin.transform) await inPlugin(plugin, () => plugin.transform!(model, builder.contextFor(plugin)));
   }
+  builder.validate(model);
 
   const emitted = emit(model, resolved);
   for (const plugin of resolved.plugins) {

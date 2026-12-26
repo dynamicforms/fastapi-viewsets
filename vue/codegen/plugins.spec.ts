@@ -56,6 +56,7 @@ describe('transform', () => {
         model.symbols.set('Label', { from: { module: '@/labels' }, typeOnly: true });
         model.symbols.set('labelOf', { from: { module: '@/labels' }, typeOnly: false });
         model.records.find((r) => r.name === 'HealthRecord')!.exclude = true;
+        model.operations.find((op) => op.name === 'healthCheck')!.exclude = true;
         const tag = model.records.find((r) => r.name === 'TagRecord')!;
         tag.fields[0].meta.maxLength = 10;
       },
@@ -70,6 +71,36 @@ describe('transform', () => {
     const records = files.get('records.ts')!;
     expect(records).not.toContain('HealthRecord');
     expect(records).toContain('    id: { nullable: false, required: true, maxLength: 10 },');
+  });
+
+  it('stops when a type still names a renamed or excluded record, imports the new name once types use it', async () => {
+    const rename = (rewriteTypes: boolean): CodegenPlugin => ({
+      name: 'rename',
+      transform(model) {
+        model.records.find((r) => r.schemaName === 'Member')!.name = 'MemberRow';
+        const members = model.viewsets.find((v) => v.name === 'Members')!;
+        if (rewriteTypes) [members.itemType, members.inputType] = ['MemberRow', 'MemberRow'];
+      },
+    });
+    await expect(run(rename(false))).rejects.toThrow(
+      "members.gen.ts uses 'MemberRecord', which records.ts does not declare",
+    );
+    const { files } = await run(rename(true));
+    expect(files.get('members.gen.ts')).toContain("import { MemberRow } from './records';");
+
+    const exclude: CodegenPlugin = {
+      name: 'exclude',
+      transform: (model) => void (model.records.find((r) => r.name === 'TagRecord')!.exclude = true),
+    };
+    await expect(run(exclude)).rejects.toThrow("uses 'TagRecord', which records.ts does not declare");
+  });
+
+  it('checks method names again after transform', async () => {
+    const plugin: CodegenPlugin = {
+      name: 'names',
+      transform: (model) => void (model.viewsets.find((v) => v.name === 'Item')!.methods[0].name = 'list'),
+    };
+    await expect(run(plugin)).rejects.toThrow("method name 'list' is a ViewSet member");
   });
 
   it('receives ctx.typeFor and ctx.recordOf for schemas the model does not cover', async () => {

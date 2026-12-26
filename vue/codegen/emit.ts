@@ -62,12 +62,23 @@ function usedIdentifiers(code: string): Set<string> {
   return used;
 }
 
+/** The names a generated file declares that other files import: records and plan functions. */
+function declaredIn(model: CodegenModel, path: string): Set<string> {
+  const names = new Set<string>();
+  if (path === model.files.records) for (const r of model.records) if (!r.exclude) names.add(r.name);
+  if (path === model.files.plans) for (const plan of model.planFunctions) names.add(plan.name);
+  return names;
+}
+
 function moduleSpecifier(from: string, file: string): string {
   const path = relative(dirname(file), from).replace(/\.ts$/, '');
   return path.startsWith('.') ? path : `./${path}`;
 }
 
-/** The import statements of `body`, a file at `file` relative to `out`. */
+/**
+ * The import statements of `body`, a file at `file` relative to `out`. A name of a generated file that the file does
+ * not declare (a record renamed or excluded in `transform` whose name a type still holds) stops the generator.
+ */
 function importsFor(body: string, file: string, model: CodegenModel, config: ResolvedCodegenConfig): string {
   const declared = new Set(
     [...body.matchAll(/^export (?:class|interface|type|const|function) ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]),
@@ -79,7 +90,9 @@ function importsFor(body: string, file: string, model: CodegenModel, config: Res
     if (!symbol || declared.has(name)) continue;
     let specifier: string;
     if ('file' in symbol.from) {
-      if (symbol.from.file === file) continue;
+      if (symbol.from.file === file || !declaredIn(model, symbol.from.file).has(name)) {
+        throw new CodegenError(`${file} uses '${name}', which ${symbol.from.file} does not declare`);
+      }
       specifier = moduleSpecifier(symbol.from.file, file);
     } else if (symbol.from.module.startsWith('.')) {
       specifier = moduleSpecifier(relative(outDir, join(config.root, symbol.from.module)), file);
@@ -217,7 +230,8 @@ function operationMethod(method: MethodModel): string {
   const path = pathExpression(method.path, method.pathParams);
   const { type, record } = method.response;
   const call = `this.send(${quote(method.httpMethod)}, ${path}, ${callOptions(method, false)})`;
-  const head = `${methodDoc(method)}  ${record ? 'async ' : ''}${method.name}(${methodArguments(method)}): Promise<${type}>`;
+  const signature = `${record ? 'async ' : ''}${method.name}(${methodArguments(method)}): Promise<${type}>`;
+  const head = `${methodDoc(method)}  ${signature}`;
   const body = record ? `${MATERIALIZE}<${type}>(await ${call}, ${record})` : `${call} as Promise<${type}>`;
   return `${head} {\n    return ${body};\n  }\n`;
 }

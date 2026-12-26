@@ -596,7 +596,8 @@ export class Builder {
       if (!path.startsWith(documentBasePath))
         this.fail(`${name}: ${label} is outside the base path ${documentBasePath}`);
       if (action && action in STANDARD_ACTIONS) {
-        if (operation['x-viewset-method']) this.warnings.push(`${name}: ${label} is a mixin action; x-viewset-method ignored`);
+        if (operation['x-viewset-method'])
+          this.warnings.push(`${name}: ${label} is a mixin action; x-viewset-method ignored`);
         const shapes: string[] = meta.list_shapes?.allowed ?? [meta.list_shapes?.default ?? 'plain'];
         const fe =
           action === 'list_items' ? shapes.map((shape) => LIST_SHAPE_ACTIONS[shape]) : STANDARD_ACTIONS[action];
@@ -773,20 +774,54 @@ export class Builder {
 
   private buildOperations(entries: DocumentOperation[]): MethodModel[] {
     const operations: MethodModel[] = [];
-    const seen = new Map<string, string>();
     for (const { path, method, operation } of entries) {
       const viewset = typeof operation['x-viewset'] === 'string' ? operation['x-viewset'] : null;
       if (this.isExcluded(operation, viewset)) continue;
-      const label = `${method.toUpperCase()} ${path}`;
       const name = camelCase(operation.operationId ?? `${method}_${path}`);
+      operations.push(this.method(name, path, method, operation, ''));
+    }
+    this.checkOperationNames(operations);
+    return operations;
+  }
+
+  private checkOperationNames(operations: MethodModel[]): void {
+    const seen = new Map<string, string>();
+    for (const operation of operations) {
+      const { name } = operation;
+      const label = `${operation.httpMethod} ${operation.documentPath}`;
       const other = seen.get(name);
       if (other || name === 'send' || name === 'constructor') {
         this.fail(`${label}: operation name '${name}' is ${other ? `also generated for ${other}` : 'reserved'}`);
       }
       seen.set(name, label);
-      operations.push(this.method(name, path, method, operation, ''));
     }
-    return operations;
+  }
+
+  /**
+   * Checks the model after `transform`: method names as on build, and the symbols of records the transform renamed or
+   * whose file it moved.
+   */
+  validate(model: CodegenModel): void {
+    for (const viewset of model.viewsets.filter((v) => !v.exclude)) {
+      this.checkMethodNames(
+        viewset.name,
+        viewset.methods.filter((m) => !m.exclude),
+      );
+    }
+    this.checkOperationNames(model.operations.filter((op) => !op.exclude));
+    const moved: [string, string][] = [
+      [this.config.records.file, model.files.records],
+      [this.config.records.plans, model.files.plans],
+    ];
+    for (const symbol of model.symbols.values()) {
+      const target =
+        'file' in symbol.from ? moved.find(([from]) => from === (symbol.from as { file: string }).file) : null;
+      if (target) symbol.from = { file: target[1] };
+    }
+    for (const record of model.records.filter((r) => !r.exclude && !model.symbols.has(r.name))) {
+      const typeOnly = record.kind === 'interface' || record.kind === 'alias';
+      model.symbols.set(record.name, { from: { file: model.files.records }, typeOnly });
+    }
   }
 
   private buildPlans(): RecordPlanModel[] {
