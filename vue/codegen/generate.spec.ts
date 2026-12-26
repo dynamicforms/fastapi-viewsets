@@ -91,11 +91,31 @@ describe('records', () => {
   });
 
   it('keeps nullable and optional apart (6k)', async () => {
-    const records = await file('records.ts');
+    const records = await file('records.ts', { answersRequired: false });
     expect(records).toContain('  declare notes: string | null;');
     expect(records).toContain('  declare verified?: boolean;');
     expect(records).toContain('    verified: { nullable: false, required: false },');
     expect(records).toContain('    notes: { nullable: true, required: true },');
+  });
+
+  it('requires every field of a record class in an answer and gives one also sent a Body type', async () => {
+    const records = await file('records.ts');
+    expect(records).toContain('export class EmailRecord {\n  declare email: string;\n  declare verified: boolean;\n');
+    expect(records).toContain('    verified: { nullable: false, required: false },');
+    expect(records).toContain(
+      '/** `EmailRecord` in a request body: the fields outside `required` may be left out. */\n' +
+        'export type EmailBody = {\n  email: string;\n  verified?: boolean;\n};',
+    );
+    // record class fields name the record classes, Body fields the Body types of nested schemas
+    expect(records).toContain('  declare emails: EmailRecord[];\n  declare address: AddressRecord;');
+    expect(records).toContain('  emails: EmailBody[];\n  address?: AddressBody;');
+    // a schema only sent keeps its optional fields and gets no Body type
+    expect(records).toContain('export class ApprovalRecord {\n  declare comment?: string;');
+    expect(records).not.toContain('ApprovalBody');
+    const email = await file('accounts/email.gen.ts');
+    expect(email).toContain('restViewSet<EmailRecord, LookupItem, EmailBody>()');
+    expect(email).toContain("import { type EmailBody, EmailRecord } from '../records';");
+    expect(await file('records.ts', { answersRequired: false })).not.toContain('Body');
   });
 
   it('emits enums with x-enum-varnames as const objects, others and inline enums as unions (6l)', async () => {

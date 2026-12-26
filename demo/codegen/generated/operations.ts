@@ -2,7 +2,7 @@
 
 import type { HttpMethod, RequestOptions } from '@dynamicforms/fastapi-viewsets';
 import {
-  BenchmarkRunRequestRecord,
+  type BenchmarkRunRequestBody,
   BenchmarkRunResultRecord,
   BenchmarkStatusRecord,
   DemoBackendRecord,
@@ -42,7 +42,7 @@ export class Operations {
    *
    * `POST /benchmark/runs`
    */
-  runBenchmarkBenchmarkRunsPost(body: BenchmarkRunRequestRecord, options?: RequestOptions): Promise<BenchmarkRunResultRecord> {
+  runBenchmarkBenchmarkRunsPost(body: BenchmarkRunRequestBody, options?: RequestOptions): Promise<BenchmarkRunResultRecord> {
     return this.send('POST', '/benchmark/runs', { ...options, body }) as Promise<BenchmarkRunResultRecord>;
   }
 }

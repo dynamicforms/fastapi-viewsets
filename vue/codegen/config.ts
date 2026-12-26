@@ -27,6 +27,7 @@ export function resolveConfig(config: CodegenConfig, root = '.'): ResolvedCodege
     plugins: [...(config.plugins ?? [])],
     labelKeyPrefix: { ...config.labelKeyPrefix },
     unlisted: config.unlisted ?? 'error',
+    answersRequired: config.answersRequired ?? true,
     stripPathPrefix: (config.stripPathPrefix ?? '').replace(/\/$/, ''),
     root,
   };

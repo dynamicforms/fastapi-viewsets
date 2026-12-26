@@ -147,6 +147,12 @@ export class Builder {
   /** Schemas reached again while their plan entry is built; `lazy`: the second pass names their plan function. */
   private readonly cyclic = new Set<string>();
   private readonly lazy = new Set<string>();
+  /** Schemas in an answer; with `answersRequired` their record classes declare every field required. */
+  private readonly answered = new Set<string>();
+  /** `<Name>Body` types by schema name; `input` types name them while `bodyTypes` is set. */
+  private readonly bodyNames = new Map<string, string>();
+  /** Unset while the fields of a record class are typed: they name the record classes, not the `Body` types. */
+  private bodyTypes = true;
 
   constructor(
     readonly document: OpenAPIDocument,
@@ -156,6 +162,7 @@ export class Builder {
     this.typeChain = config.plugins.filter((plugin) => plugin.typeFor);
     this.registerRecordClasses();
     for (const name of Object.keys(this.schemas)) if (!wrapperKind(name)) this.recordNames.set(name, this.nameOf(name));
+    if (config.answersRequired) this.findAnswerSchemas();
   }
 
   /** The context of a plugin's points; `null` for the generator's own. */
@@ -230,7 +237,9 @@ export class Builder {
       return `${wrapper}<${results ? this.typeFor(results, position) : 'unknown'}>`;
     }
     const registered = position === 'output' ? this.registered.get(schemaName) : undefined;
-    return registered ? registered.name : this.recordNames.get(schemaName)!;
+    if (registered) return registered.name;
+    const body = position === 'input' && this.bodyTypes ? this.bodyNames.get(schemaName) : undefined;
+    return body ?? this.recordNames.get(schemaName)!;
   }
 
   /** The TS type of `schema`, through the plugins' `typeFor` chain. */
@@ -256,6 +265,81 @@ export class Builder {
   private resolveComponent<T>(value: any, section: string): T {
     const ref = typeof value?.$ref === 'string' ? new RegExp(`^#/components/${section}/(.+)$`).exec(value.$ref) : null;
     return ref ? this.document.components?.[section]?.[ref[1]] : value;
+  }
+
+  // -------------------------------------------------------------------------
+  // Answers and request bodies
+  // -------------------------------------------------------------------------
+
+  /** Fills `answered`, and `bodyNames` for the record classes in an answer and in a request body. */
+  private findAnswerSchemas(): void {
+    const sent = new Set<string>();
+    const reach = (value: unknown, into: Set<string>): void => {
+      if (Array.isArray(value)) for (const item of value) reach(item, into);
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+      for (const [key, nested] of Object.entries(value)) {
+        const name = key === '$ref' && typeof nested === 'string' ? refSchemaName(nested) : null;
+        if (name === null) reach(nested, into);
+        else if (this.schemas[name] && !into.has(name)) {
+          into.add(name);
+          reach(this.schemas[name], into);
+        }
+      }
+    };
+    const jsonSchemas = (holder: any) =>
+      Object.entries<any>(holder?.content ?? {})
+        .filter(([media]) => isJsonMedia(media))
+        .map(([, content]) => content?.schema);
+    for (const { operation } of this.documentOperations()) {
+      for (const response of Object.values<any>(operation.responses ?? {})) {
+        reach(jsonSchemas(this.resolveComponent(response, 'responses')), this.answered);
+      }
+      reach(jsonSchemas(this.resolveComponent(operation.requestBody, 'requestBodies')), sent);
+      const meta = operation['x-viewset'];
+      if (!meta || typeof meta !== 'object') continue;
+      reach([meta.item, meta.lookup_item], this.answered);
+      // without input.update the item schema is the update body
+      reach([meta.input, meta.input?.update ? null : meta.item], sent);
+    }
+
+    const needed = new Map<string, boolean>();
+    const needsBody = (name: string, visiting: Set<string>): boolean => {
+      const known = needed.get(name);
+      if (known !== undefined) return known;
+      if (visiting.has(name) || !this.answered.has(name) || !sent.has(name) || this.recordKind(name) !== 'class') {
+        return false;
+      }
+      const schema = this.schemas[name];
+      const required = new Set<string>(schema.required ?? []);
+      const result =
+        Object.keys(schema.properties).some((field) => !required.has(field)) ||
+        [...this.nestedClasses(schema.properties)].some((nested) => needsBody(nested, new Set([...visiting, name])));
+      needed.set(name, result);
+      return result;
+    };
+    for (const name of [...this.recordNames.keys()].sort(compare)) {
+      if (needsBody(name, new Set())) this.bodyNames.set(name, `${baseName(name)}Body`);
+    }
+  }
+
+  /** The object schemas with properties a value of `value` holds, also through other component schemas. */
+  private nestedClasses(value: unknown, seen: Set<string> = new Set()): Set<string> {
+    const found = new Set<string>();
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) for (const item of node) walk(item);
+      if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+      for (const [key, nested] of Object.entries(node)) {
+        const name = key === '$ref' && typeof nested === 'string' ? refSchemaName(nested) : null;
+        if (name === null) walk(nested);
+        else if (this.schemas[name] && !seen.has(name)) {
+          seen.add(name);
+          if (!wrapperKind(name) && this.recordKind(name) === 'class') found.add(name);
+          else walk(this.schemas[name]);
+        }
+      }
+    };
+    walk(value);
+    return found;
   }
 
   // -------------------------------------------------------------------------
@@ -411,11 +495,13 @@ export class Builder {
     const byName = new Map<string, string>();
     const records: RecordModel[] = [];
     for (const schemaName of [...this.recordNames.keys()].sort(compare)) {
-      const name = this.recordNames.get(schemaName)!;
-      const other = byName.get(name);
-      if (other) this.fail(`schemas '${other}' and '${schemaName}' both generate the name '${name}'`);
-      byName.set(name, schemaName);
-      records.push(this.buildRecord(schemaName, name, prefixes.get(schemaName)));
+      for (const name of [this.recordNames.get(schemaName)!, this.bodyNames.get(schemaName)]) {
+        if (!name) continue;
+        const other = byName.get(name);
+        if (other) this.fail(`schemas '${other}' and '${schemaName}' both generate the name '${name}'`);
+        byName.set(name, schemaName);
+      }
+      records.push(this.buildRecord(schemaName, this.recordNames.get(schemaName)!, prefixes.get(schemaName)));
     }
     return records;
   }
@@ -432,6 +518,7 @@ export class Builder {
       type: null,
       members: [],
       extraMembers: [],
+      body: null,
       registered: this.registered.get(schemaName) ?? null,
       exclude: false,
       schema,
@@ -445,6 +532,9 @@ export class Builder {
       record.type = this.typeFor(schema, 'input');
     } else {
       const required = new Set<string>(schema.required ?? []);
+      const allRequired = kind === 'class' && this.answered.has(schemaName);
+      const bodyName = this.bodyNames.get(schemaName);
+      if (bodyName) record.body = { name: bodyName, fields: [] };
       for (const [field, property] of Object.entries<JsonSchema>(schema.properties)) {
         const meta: Record<string, unknown> = {};
         const label = property['x-label'] ?? (labelPrefix ? `${labelPrefix}.${field}` : undefined);
@@ -452,14 +542,32 @@ export class Builder {
         if (property['x-blank'] !== undefined) meta.blank = property['x-blank'];
         meta.nullable = isNullable(property);
         meta.required = required.has(field);
-        record.fields.push({
-          name: field,
-          type: this.typeFor(property, 'input'),
-          optional: !required.has(field),
-          doc: property.description ?? null,
-          meta,
-          schema: property,
-        });
+        const doc = property.description ?? null;
+        this.bodyTypes = kind !== 'class';
+        try {
+          const type = this.typeFor(property, 'input');
+          record.fields.push({
+            name: field,
+            type,
+            optional: !allRequired && !required.has(field),
+            doc,
+            meta,
+            schema: property,
+          });
+        } finally {
+          this.bodyTypes = true;
+        }
+        if (record.body) {
+          const type = this.typeFor(property, 'input');
+          record.body.fields.push({
+            name: field,
+            type,
+            optional: !required.has(field),
+            doc,
+            meta: { ...meta },
+            schema: property,
+          });
+        }
       }
     }
     return record;
@@ -479,6 +587,7 @@ export class Builder {
     for (const record of records) {
       const typeOnly = record.kind === 'interface' || record.kind === 'alias';
       add(record.name, { from: { file: this.config.records.file }, typeOnly });
+      if (record.body) add(record.body.name, { from: { file: this.config.records.file }, typeOnly: true });
       if (record.registered)
         add(record.registered.name, { from: { module: record.registered.import }, typeOnly: false });
     }
@@ -822,9 +931,13 @@ export class Builder {
         'file' in symbol.from ? moved.find(([from]) => from === (symbol.from as { file: string }).file) : null;
       if (target) symbol.from = { file: target[1] };
     }
-    for (const record of model.records.filter((r) => !r.exclude && !model.symbols.has(r.name))) {
+    for (const record of model.records.filter((r) => !r.exclude)) {
       const typeOnly = record.kind === 'interface' || record.kind === 'alias';
-      model.symbols.set(record.name, { from: { file: model.files.records }, typeOnly });
+      if (!model.symbols.has(record.name))
+        model.symbols.set(record.name, { from: { file: model.files.records }, typeOnly });
+      if (record.body && !model.symbols.has(record.body.name)) {
+        model.symbols.set(record.body.name, { from: { file: model.files.records }, typeOnly: true });
+      }
     }
   }
 

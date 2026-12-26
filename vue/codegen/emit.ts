@@ -65,7 +65,12 @@ function usedIdentifiers(code: string): Set<string> {
 /** The names a generated file declares that other files import: records and plan functions. */
 function declaredIn(model: CodegenModel, path: string): Set<string> {
   const names = new Set<string>();
-  if (path === model.files.records) for (const r of model.records) if (!r.exclude) names.add(r.name);
+  if (path === model.files.records) {
+    for (const record of model.records.filter((r) => !r.exclude)) {
+      names.add(record.name);
+      if (record.body) names.add(record.body.name);
+    }
+  }
   if (path === model.files.plans) for (const plan of model.planFunctions) names.add(plan.name);
   return names;
 }
@@ -153,9 +158,19 @@ function recordSource(record: RecordModel): string {
       const meta = record.fields.map((f) => `    ${key(f.name)}: ${tsLiteral(f.meta)},\n`).join('');
       const statics = `  static readonly fields = {${meta ? `\n${meta}  ` : ''}} as const;\n`;
       const extra = record.extraMembers.map((member) => `\n${indent(member, '  ')}\n`).join('');
-      return `${doc}export class ${record.name} {\n${fields}${fields ? '\n' : ''}${statics}${extra}}\n`;
+      const source = `${doc}export class ${record.name} {\n${fields}${fields ? '\n' : ''}${statics}${extra}}\n`;
+      return record.body ? `${source}\n${bodySource(record.name, record.body)}` : source;
     }
   }
+}
+
+/** The `<Name>Body` type of a record class: the fields as a request body declares them. */
+function bodySource(className: string, body: NonNullable<RecordModel['body']>): string {
+  const fields = body.fields
+    .map((f) => `${jsdoc(f.doc, '  ')}  ${key(f.name)}${f.optional ? '?' : ''}: ${f.type};\n`)
+    .join('');
+  const doc = jsdoc(`\`${className}\` in a request body: the fields outside \`required\` may be left out.`);
+  return `${doc}export type ${body.name} = {\n${fields}};\n`;
 }
 
 function indent(code: string, prefix: string): string {

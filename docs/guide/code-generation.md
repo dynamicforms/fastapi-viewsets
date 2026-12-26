@@ -86,6 +86,7 @@ export default defineCodegenConfig({
 | `recordClasses` | An application class per component schema (`BillingRecord` names `BillingRecord-Output`) |
 | `labelKeyPrefix` | By viewset or schema name: a field without `x-label` gets `label: '<prefix>.<field>'` |
 | `stripPathPrefix` | Removed from every path the generated code sends (the part in the axios `baseURL`) |
+| `answersRequired` | Default `true`: every field of a record class in an answer is required; see [Answers and request bodies](#answers-and-request-bodies) |
 | `plugins` | See [Plugins](#plugins) |
 
 An operation the chosen transport does not route is left out with a warning, and so is, on muxws, an operation with a
@@ -103,7 +104,7 @@ type alias. `X-Output` is named as `X`, `X-Input` as `XInput`. A record class is
 ```ts
 export class EmailRecord {
   declare email: string;
-  declare verified?: boolean;
+  declare verified: boolean;
 
   static readonly fields = {
     email: { label: 'users.fields.email', nullable: false, required: true },
@@ -113,8 +114,9 @@ export class EmailRecord {
 ```
 
 Fields are `declare`d, so the class adds no own properties to a decoded object; a property missing from `required` is
-optional (`?`), `null` in `anyOf` is `| null`. `static fields` carries `x-label`, `x-blank`, `nullable` and `required`
-of each field as the schema states them. Dates and decimals stay strings.
+optional (`?`) unless the schema is in an answer (`answersRequired`), `null` in `anyOf` is `| null`. `static fields`
+carries `x-label`, `x-blank`, `nullable` and `required` of each field as the schema states them. Dates and decimals
+stay strings.
 
 Each viewset file exports `<Name>ApiBase`:
 
@@ -183,8 +185,8 @@ gets a plan function there (`materializeNodeRecord`). Every file using a registe
 `record-plans.ts`.
 
 Fields of the generated classes are typed with the generated classes (`declare tags: TagRecord[]`), also where the
-value is materialized as a registered class: the generated class is also the input type, which a form value or object
-literal without getters has to fit. The application class narrows such a field with `declare`:
+value is materialized as a registered class: a form value or object literal without getters has to fit the generated
+class where it is also the input type. The application class narrows such a field with `declare`:
 
 ```ts
 export class Account extends AccountRecord {
@@ -205,7 +207,33 @@ has no getters, so it is not an instance of `Email`. The factory's generics are 
 | `TCreate` | `input.create` (`XNoPK` when `route_viewset(pk_field_name=)` names the pk field) | `create()`, `bulkCreate()` |
 
 `X-Input` schemas (pydantic's input variant of a model with different input and output types, such as `Decimal`) are
-the `XInput` interfaces; without one the input type is the generated `XRecord`.
+the `XInput` interfaces; without one the input type is the generated `XRecord`, or `XBody` (below).
+
+### Answers and request bodies
+
+pydantic's serialization schema leaves a field with a default out of `required`, though every answer holds it. With
+`answersRequired: true` (the default) every field of a record class whose schema is in an answer (a response, or the
+`item` or `lookup_item` of a viewset, also nested) is required. A schema also in a request body (a request body, or an
+`input` schema of a viewset) whose fields are not all required, or that holds such a schema, gets a `<X>Body` type with
+the fields optional as declared; request bodies and the factory's `TInput` / `TCreate` use it:
+
+```ts
+export class EmailRecord {
+  declare email: string;
+  declare verified: boolean;
+  // static fields: verified is `required: false`, as the schema states it
+}
+
+/** `EmailRecord` in a request body: the fields outside `required` may be left out. */
+export type EmailBody = {
+  email: string;
+  verified?: boolean;
+};
+```
+
+`XBody` types the fields holding nested schemas with their `Body` types, the record class with their record classes.
+Set `answersRequired: false` for an application whose answers leave fields out (`response_model_exclude_unset`,
+`response_model_exclude_none`, `response_model_exclude_defaults`).
 
 ## Plugins
 

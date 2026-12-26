@@ -68,6 +68,12 @@ export interface CodegenConfig {
   unlisted?: 'error' | 'skip' | 'generic';
   /** Removed from the start of every path the generated code sends, e.g. the axios `baseURL` part `/api/v1`. */
   stripPathPrefix?: string;
+  /**
+   * Default `true`: every field of a record class whose schema is in an answer is required. pydantic's serialization
+   * schema leaves a field with a default out of `required`, though the answer always holds it. A schema also in a
+   * request body gets the `<Name>Body` type, its fields optional as declared, for the write signatures.
+   */
+  answersRequired?: boolean;
 }
 
 /** `CodegenConfig` with defaults applied. */
@@ -83,6 +89,7 @@ export interface ResolvedCodegenConfig {
   labelKeyPrefix: Record<string, string>;
   unlisted: 'error' | 'skip' | 'generic';
   stripPathPrefix: string;
+  answersRequired: boolean;
   /** The directory relative paths are resolved against: the configuration file's directory. */
   root: string;
 }
@@ -162,7 +169,7 @@ export interface FieldModel {
   name: string;
   /** The TS type. */
   type: string;
-  /** `?` on the declaration: the property is not in `required`. */
+  /** `?` on the declaration: the property is not in `required` (see `answersRequired` for record classes). */
   optional: boolean;
   doc: string | null;
   /** The entry in the class's `static fields`: `label`, `blank`, `nullable`, `required` and what plugins add. */
@@ -189,6 +196,11 @@ export interface RecordModel {
   members: { name: string; value: string | number }[];
   /** TS source added to the class body. */
   extraMembers: string[];
+  /**
+   * The `<Name>Body` type of a record class required by `answersRequired` whose schema is also in a request body: its
+   * fields optional as declared and typed with the `Body` types of nested schemas. Request bodies use it.
+   */
+  body: { name: string; fields: FieldModel[] } | null;
   /** The application class registered for the schema. */
   registered: RecordClassRef | null;
   exclude: boolean;

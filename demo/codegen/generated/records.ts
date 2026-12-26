@@ -57,13 +57,13 @@ export class BenchmarkRunRequestRecord {
   /** `django` (Django ORM) or `adorm`. */
   declare db_api: 'django' | 'adorm';
   /** `retrieve` one track by id, or `list` the first 50. */
-  declare operation?: 'retrieve' | 'list';
+  declare operation: 'retrieve' | 'list';
   /** Virtual users, each sending its next request on an answer. */
   declare concurrency: number;
   /** Measured seconds, after a 1 s warm-up that is not. */
-  declare duration_s?: number;
+  declare duration_s: number;
   /** Round-trip time the proxy adds, in ms; null keeps the current one. */
-  declare db_latency_ms?: number | null;
+  declare db_latency_ms: number | null;
 
   static readonly fields = {
     transport: { nullable: false, required: true },
@@ -75,6 +75,24 @@ export class BenchmarkRunRequestRecord {
     db_latency_ms: { nullable: true, required: false },
   } as const;
 }
+
+/** `BenchmarkRunRequestRecord` in a request body: the fields outside `required` may be left out. */
+export type BenchmarkRunRequestBody = {
+  /** `rest` (HTTP, a connection per virtual user) or `muxws` (one WebSocket per load generator process). */
+  transport: 'rest' | 'muxws';
+  /** Who runs the viewset's actions. */
+  executor: 'fastapi' | 'classic' | 'hybrid';
+  /** `django` (Django ORM) or `adorm`. */
+  db_api: 'django' | 'adorm';
+  /** `retrieve` one track by id, or `list` the first 50. */
+  operation?: 'retrieve' | 'list';
+  /** Virtual users, each sending its next request on an answer. */
+  concurrency: number;
+  /** Measured seconds, after a 1 s warm-up that is not. */
+  duration_s?: number;
+  /** Round-trip time the proxy adds, in ms; null keeps the current one. */
+  db_latency_ms?: number | null;
+};
 
 /** The measured result of a run, with the request it answers. */
 export class BenchmarkRunResultRecord {
@@ -133,7 +151,7 @@ export class BenchmarkStatusRecord {
   /** Whether any run can start: the demo has a PostgreSQL server. */
   declare available: boolean;
   /** Why the benchmark is not available; null when it is. */
-  declare reason?: string | null;
+  declare reason: string | null;
   /** Whether a run is in progress. */
   declare running: boolean;
   /** The PostgreSQL server and database the benchmark reads. */
@@ -145,7 +163,7 @@ export class BenchmarkStatusRecord {
   /** Whether the `adorm` DB API can run. */
   declare adorm_available: boolean;
   /** Why adorm cannot run; null when it can. */
-  declare adorm_reason?: string | null;
+  declare adorm_reason: string | null;
   /** The adorm pool size (`max_connections`) of each process. */
   declare adorm_pool: number;
   /** The adorm driver: `asyncpg` or `django`. */
@@ -204,7 +222,7 @@ export class DemoBackendRecord {
   /** Whether the viewset is routed. */
   declare available: boolean;
   /** Why it is not available; null when it is. */
-  declare reason?: string | null;
+  declare reason: string | null;
 
   static readonly fields = {
     name: { nullable: false, required: true },
@@ -224,7 +242,7 @@ export class ExecutorStatusRecord {
   /** Whether runs on it can start. */
   declare available: boolean;
   /** Why it is not available; null when it is. */
-  declare reason?: string | null;
+  declare reason: string | null;
   /** Its configured processes, e.g. `2 prefork + 2 async processes (aconcurrency 200)`. */
   declare description: string;
   /** Configured processes that run actions: prefork and async together. */
@@ -234,7 +252,7 @@ export class ExecutorStatusRecord {
   /** Configured processes running many actions at a time on an event loop. */
   declare async_processes: number;
   /** Actions at a time over all async processes (`--aconcurrency`); null without them. */
-  declare async_concurrency?: number | null;
+  declare async_concurrency: number | null;
   /** Processes the running worker reports (FastAPI: the benchmark's uvicorn processes that answer); 0 when none answers. */
   declare active_processes: number;
   /** Prefork processes of `active_processes`. */
@@ -283,13 +301,13 @@ export class LatencyStatsRecord {
 /** One choice of a lookup. */
 export class LookupItemRecord {
   /** Group the choice is listed under; null for an ungrouped choice. */
-  declare group?: string | number | null;
+  declare group: string | number | null;
   /** Primary key of the record. */
   declare pk: number | string;
   /** Text shown for the choice. */
   declare title: string;
   /** Icon shown with the choice; null for none. */
-  declare icon?: string | null;
+  declare icon: string | null;
 
   static readonly fields = {
     group: { nullable: true, required: false },
@@ -362,9 +380,9 @@ export class OpenAPIDocumentRecord {
   /** The endpoints, by path and HTTP method. */
   declare paths: Record<string, unknown>;
   /** Schemas the endpoints refer to. */
-  declare components?: Record<string, unknown> | null;
+  declare components: Record<string, unknown> | null;
   /** Names and descriptions of the endpoint groups. */
-  declare tags?: Record<string, unknown>[] | null;
+  declare tags: Record<string, unknown>[] | null;
 
   static readonly fields = {
     openapi: { nullable: false, required: true },
@@ -415,7 +433,7 @@ export class PolledEventRecord {
   /** The event's `event_version`: the version of the payload's shape. */
   declare version: number;
   /** The event's fields. */
-  declare payload?: unknown;
+  declare payload: unknown;
 
   static readonly fields = {
     rev: { nullable: false, required: true },
@@ -437,11 +455,11 @@ export class TopicAnswerRecord {
   /** The events after the cursor, oldest first; null when the log cannot answer the cursor or the topic is refused. */
   declare events: PolledEventRecord[] | null;
   /** Why the topic is refused or invalid. */
-  declare error?: ApiErrorBodyRecord | null;
+  declare error: ApiErrorBodyRecord | null;
   /** The HTTP status of the refusal; set on every answer with `error`. */
-  declare status?: number | null;
+  declare status: number | null;
   /** The scope key of a scoped viewset topic; absent for an unscoped topic. */
-  declare scope?: string | null;
+  declare scope: string | null;
 
   static readonly fields = {
     rev: { nullable: true, required: true },
