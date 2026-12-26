@@ -6,6 +6,8 @@ class attribute on `ListMixin`. Requires the `django` extra; every ORM call uses
 `sync_to_async`.
 """
 
+import inspect
+
 from typing import Any, ClassVar, Generic, TYPE_CHECKING
 
 from asgiref.sync import sync_to_async
@@ -376,38 +378,43 @@ def _merged_row_error(entry: dict, prefix: tuple) -> dict:
     return {**error, "loc": (*prefix, *entry["loc"])}
 
 
-_LABELLED = "__viewset_labelled_field__"
-
-
 def label_fields(schema: type[BaseModel], model: type["Model"]) -> None:
     """
     Adds `x-label` (`verbose_name`) and `x-blank` (`blank`) of the model field of the same name to the JSON schema
-    of each `schema` field named as a concrete field of `model`, rebuilding `schema` in place. Values the field's
-    own `json_schema_extra` sets are kept; the label is read when the JSON schema is generated.
+    of each `schema` field named as a concrete field of `model`. Values the schema already sets (field or model
+    `json_schema_extra`) are kept. The labels are set in `schema`'s own `model_config`, so subclasses and models
+    derived from its config carry them until labelled over another model; `schema` is not rebuilt.
     """
     columns = {field.name: field for field in _model_columns(model)}
-    changed = False
-    for name, info in schema.model_fields.items():
-        column = columns.get(name)
-        if column is None or getattr(info.json_schema_extra, _LABELLED, False):
-            continue
-        info.json_schema_extra = _labelled_extra(info.json_schema_extra, column)
-        changed = True
-    if changed:
-        schema.model_rebuild(force=True)
+    own = schema.model_config.get("json_schema_extra")
+    own = getattr(own, "own_extra", own)
+
+    def extra(json_schema: dict[str, Any], cls: type[Any]) -> None:
+        _apply_extra(own, json_schema, cls)
+        properties = json_schema.get("properties", {})
+        for name, info in cls.model_fields.items():
+            column = columns.get(name)
+            key = next((key for key in (info.alias, name) if key in properties), None)
+            if column is None or key is None:
+                continue
+            properties[key].setdefault(LABEL_EXTENSION, str(column.verbose_name))
+            properties[key].setdefault(BLANK_EXTENSION, bool(column.blank))
+
+    extra.own_extra = own
+    schema.model_config = {**schema.model_config, "json_schema_extra": extra}
 
 
-def _labelled_extra(own: Any, column: Any):
-    def extra(field_schema: dict[str, Any]) -> None:
-        if callable(own):
-            own(field_schema)
-        elif own:
-            field_schema.update(own)
-        field_schema.setdefault(LABEL_EXTENSION, str(column.verbose_name))
-        field_schema.setdefault(BLANK_EXTENSION, bool(column.blank))
-
-    setattr(extra, _LABELLED, True)
-    return extra
+def _apply_extra(own: Any, json_schema: dict[str, Any], cls: type[Any]) -> None:
+    """Applies a model `json_schema_extra` (dict or one- or two-argument callable) the way pydantic does."""
+    if isinstance(own, (staticmethod, classmethod)):
+        own = own.__get__(cls)
+    if isinstance(own, dict):
+        json_schema.update(own)
+    elif callable(own):
+        if len(inspect.signature(own).parameters) > 1:
+            own(json_schema, cls)
+        else:
+            own(json_schema)
 
 
 def _model_columns(model: type["Model"]) -> list:

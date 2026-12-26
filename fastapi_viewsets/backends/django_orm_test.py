@@ -1418,3 +1418,67 @@ def test_schema_fields_named_as_model_fields_get_label_and_blank():
     assert (fields["year"]["x-label"], fields["year"]["x-blank"]) == ("year", False)
     assert "x-label" not in fields["plays"]
     assert "x-blank" not in fields["plays"]
+
+
+class LabelledAlbum(models.Model):
+    title = models.CharField("Album title", max_length=200)
+
+    class Meta:
+        app_label = "backends"
+
+
+def test_schema_subclass_over_another_model_gets_that_models_labels():
+    from fastapi import APIRouter, FastAPI
+
+    from ..decorators import route_viewset
+    from ..mixins import UpdateMixin
+
+    class SongRow(BaseModel):
+        id: int
+        title: str
+
+    class AlbumRow(SongRow):
+        pass
+
+    router = APIRouter()
+
+    @route_viewset(router, "/albums", pk_field_name="id")
+    class AlbumViewSet(DjangoORMViewSet[int, AlbumRow], UpdateMixin[int, AlbumRow]):
+        model = LabelledAlbum
+        schema = AlbumRow
+
+    @route_viewset(router, "/songs", pk_field_name="id")
+    class SongViewSet(DjangoORMViewSet[int, SongRow], UpdateMixin[int, SongRow]):
+        model = LabelledModel
+        schema = SongRow
+
+    app = FastAPI()
+    app.include_router(router)
+    schemas = app.openapi()["components"]["schemas"]
+    labels = {
+        name: (schema["properties"]["title"]["x-label"], schema["properties"]["title"]["x-blank"])
+        for name, schema in schemas.items()
+        if "title" in schema.get("properties", {})
+    }
+    assert labels["SongRow"] == ("Song title", True)
+    assert labels["AlbumRow"] == ("Album title", False)
+    assert labels["AlbumRowPartial"] == ("Album title", False)
+
+
+def test_schema_with_unresolved_forward_reference_defines_its_viewset():
+    class TaggedRow(BaseModel):
+        id: int
+        title: str
+        tags: list["RowTag"] = []
+
+    class TaggedViewSet(DjangoORMViewSet[int, TaggedRow]):
+        model = LabelledModel
+        schema = TaggedRow
+
+    class RowTag(BaseModel):
+        name: str
+
+    TaggedRow.model_rebuild(_types_namespace={"RowTag": RowTag})
+    fields = TaggedRow.model_json_schema()["properties"]
+    assert fields["title"]["x-label"] == "Song title"
+    assert TaggedRow(id=1, title="a", tags=[{"name": "x"}]).tags == [RowTag(name="x")]

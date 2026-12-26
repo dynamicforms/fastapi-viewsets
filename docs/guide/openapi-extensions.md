@@ -148,5 +148,6 @@ class AttendanceState(EnumVarNames, IntEnum):
 
 `DjangoORMViewSet` sets both on each field of its `schema` named as a concrete field of its `model`: `x-label` is the
 model field's `verbose_name`, read when the JSON schema is generated, and `x-blank` its `blank`. Values the field sets
-itself are kept; fields of other names (annotations, renamed or computed fields) get neither. The `schema` model is
-rebuilt in place, so every viewset and operation using it carries them.
+itself are kept; fields of other names (annotations, renamed or computed fields) get neither. The labels are set in
+the `model_config` of `schema`, so every viewset and operation using it carries them, and so do its subclasses until a
+viewset labels them over another model.
