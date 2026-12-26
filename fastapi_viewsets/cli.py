@@ -20,7 +20,12 @@ def _load(reference: str, what: str) -> Any:
     module_name, _, attribute = reference.partition(":")
     if not module_name or not attribute:
         raise SystemExit(f"{what} {reference!r} is not of the form module:attribute")
-    target: Any = importlib.import_module(module_name)
+    try:
+        target: Any = importlib.import_module(module_name)
+    except ModuleNotFoundError as exc:
+        if exc.name is None or not f"{module_name}.".startswith(f"{exc.name}."):
+            raise
+        raise SystemExit(f"{what} {reference!r}: no module {exc.name!r}") from None
     for part in attribute.split("."):
         try:
             target = getattr(target, part)

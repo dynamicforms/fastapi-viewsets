@@ -102,3 +102,11 @@ def test_an_application_without_viewsets_is_refused(module, tmp_path, capsys):
 def test_an_unknown_app_attribute_is_reported(module, tmp_path):
     with pytest.raises(SystemExit, match="has no attribute 'missing'"):
         main(["openapi", "dump", "--app", f"{module}:missing", "--out", str(tmp_path / "openapi.json")])
+
+
+def test_an_unknown_module_is_reported(module, tmp_path):
+    out = str(tmp_path / "openapi.json")
+    with pytest.raises(SystemExit, match="no module 'nosuch_package'"):
+        main(["openapi", "dump", "--app", "nosuch_package.mod:app", "--out", out])
+    with pytest.raises(SystemExit, match="--processor 'nosuch_processors:run': no module 'nosuch_processors'"):
+        main(["openapi", "dump", "--app", f"{module}:app", "--processor", "nosuch_processors:run", "--out", out])
