@@ -118,7 +118,7 @@ describe('records', () => {
     expect(await file('records.ts', { answersRequired: false })).not.toContain('Body');
   });
 
-  it('types an alias in an answer with the record classes', async () => {
+  it('types an alias in an answer with the record classes and a schema only sent with the Body types', async () => {
     const records = await file('records.ts', {}, (doc) => {
       const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
       const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
@@ -137,6 +137,7 @@ describe('records', () => {
       };
     });
     expect(records).toContain('export type Contact = AccountRecord | EmailRecord;');
+    expect(records).toContain('export class AccountBatchRecord {\n  declare accounts: AccountBody[];');
   });
 
   it('emits enums with x-enum-varnames as const objects, others and inline enums as unions (6l)', async () => {

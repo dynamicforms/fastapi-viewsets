@@ -549,7 +549,8 @@ export class Builder {
         meta.nullable = isNullable(property);
         meta.required = required.has(field);
         const doc = property.description ?? null;
-        this.bodyTypes = kind !== 'class';
+        // a record class in an answer names the record classes, one only sent the Body types
+        this.bodyTypes = !allRequired;
         try {
           const type = this.typeFor(property, 'input');
           record.fields.push({
