@@ -14,7 +14,7 @@ import pytest
 # Django is configured once per session in the repo-root conftest.py.
 from django.db import connection, models
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from ..cursor import CursorPredicate, decode_cursor
 from ..decorators.celery_viewset.transport import ActionCodec
@@ -1392,3 +1392,29 @@ def test_a_sub_viewset_lists_annotated_rows_of_the_parent_s_model(note_rows):
     assert client.get(f"/owners/{note_rows[2].pk}").json() == {"id": note_rows[2].pk, "name": "Owner 3"}
     by_count = client.get("/owners/rows", params={"sort": "note_count:desc,id:asc", "note_count": 3}).json()
     assert [row["name"] for row in by_count["results"]] == ["Owner 1", "Owner 2", "Owner 3"]
+
+
+class LabelledModel(models.Model):
+    title = models.CharField("Song title", max_length=200, blank=True)
+    year = models.IntegerField()
+
+    class Meta:
+        app_label = "backends"
+
+
+def test_schema_fields_named_as_model_fields_get_label_and_blank():
+    class Labelled(BaseModel):
+        id: int
+        title: str = Field(json_schema_extra={"x-label": "tracks.fields.title"})
+        year: int
+        plays: int = 0
+
+    class LabelledViewSet(DjangoORMViewSet[int, Labelled]):
+        model = LabelledModel
+        schema = Labelled
+
+    fields = Labelled.model_json_schema()["properties"]
+    assert (fields["title"]["x-label"], fields["title"]["x-blank"]) == ("tracks.fields.title", True)
+    assert (fields["year"]["x-label"], fields["year"]["x-blank"]) == ("year", False)
+    assert "x-label" not in fields["plays"]
+    assert "x-blank" not in fields["plays"]

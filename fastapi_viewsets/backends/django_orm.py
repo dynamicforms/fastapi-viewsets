@@ -41,6 +41,7 @@ from ..filters import (
 )
 from ..list_query import ListQuery, ListRecords
 from ..mixins import filter_set_for, ImplMixin, SortDirection
+from ..openapi_extensions import BLANK_EXTENSION, LABEL_EXTENSION
 
 try:
     from django.db.models import CompositePrimaryKey
@@ -73,7 +74,8 @@ class DjangoORMViewSet(ImplMixin[K, T], Generic[K, T]):
     Viewset over `model`, converting rows into `schema`.
 
     A relation field appears in `schema` under its name and carries the related row's key (`owner: int`);
-    declaring the column name (`owner_id`) raises `TypeError` at class definition.
+    declaring the column name (`owner_id`) raises `TypeError` at class definition. The JSON schema of each `schema`
+    field named as a concrete model field gets `x-label` and `x-blank` from it (`label_fields`).
     """
 
     model: ClassVar[type["Model"]]
@@ -88,6 +90,7 @@ class DjangoORMViewSet(ImplMixin[K, T], Generic[K, T]):
         declared = getattr(getattr(cls, "schema", None), "model_fields", None)
         if model is None or declared is None:
             return
+        label_fields(cls.schema, model)
         columns = [field for field in _model_columns(model) if field.attname != field.name]
         for field in columns:
             if field.attname in declared:
@@ -371,6 +374,40 @@ def _merged_row_error(entry: dict, prefix: tuple) -> dict:
     if entry.get("input", ...) is None:
         error["input"] = None
     return {**error, "loc": (*prefix, *entry["loc"])}
+
+
+_LABELLED = "__viewset_labelled_field__"
+
+
+def label_fields(schema: type[BaseModel], model: type["Model"]) -> None:
+    """
+    Adds `x-label` (`verbose_name`) and `x-blank` (`blank`) of the model field of the same name to the JSON schema
+    of each `schema` field named as a concrete field of `model`, rebuilding `schema` in place. Values the field's
+    own `json_schema_extra` sets are kept; the label is read when the JSON schema is generated.
+    """
+    columns = {field.name: field for field in _model_columns(model)}
+    changed = False
+    for name, info in schema.model_fields.items():
+        column = columns.get(name)
+        if column is None or getattr(info.json_schema_extra, _LABELLED, False):
+            continue
+        info.json_schema_extra = _labelled_extra(info.json_schema_extra, column)
+        changed = True
+    if changed:
+        schema.model_rebuild(force=True)
+
+
+def _labelled_extra(own: Any, column: Any):
+    def extra(field_schema: dict[str, Any]) -> None:
+        if callable(own):
+            own(field_schema)
+        elif own:
+            field_schema.update(own)
+        field_schema.setdefault(LABEL_EXTENSION, str(column.verbose_name))
+        field_schema.setdefault(BLANK_EXTENSION, bool(column.blank))
+
+    setattr(extra, _LABELLED, True)
+    return extra
 
 
 def _model_columns(model: type["Model"]) -> list:
