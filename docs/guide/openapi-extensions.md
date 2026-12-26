@@ -79,6 +79,10 @@ The operation `GET {base_path}/schema` of each routing carries the routing as an
 the other lifecycles `route_viewset` constructs the viewset once at routing to read them; when the constructor raises,
 they are read from the class and a `UserWarning` names the error.
 
+`route_viewset(pk_field_name=)` also drops the pk field from the `create` body (`input.create` is `XNoPK`), for keys
+the server assigns. A key the client chooses (an e-mail address, a code) is declared with the class attribute
+`pk_field_name` instead: `x-viewset.pk_field_name` names it and the `create` body keeps it.
+
 A key without a value is left out. `item`, `input` and `lookup_item` name the components FastAPI generated, so they
 are filled in from the document's operations by `complete_viewset_document(document)`: the dump command and every
 viewset's own `/schema` answer apply it, `app.openapi()` (Swagger UI, ReDoc) does not. It raises `ValueError` for two

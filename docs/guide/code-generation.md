@@ -139,8 +139,9 @@ export class ProfileEmailApiBase extends restViewSet<Email, LookupItem, EmailRec
 - The mixins follow from the standard `x-viewset-action` values and `x-viewset.list_shapes`. A viewset without
   `pk_field_name`, or without an item schema (custom actions only), uses the
   [factory without a pk](../api/viewset-factory#viewset-without-a-pk-field); one serving `retrieve`, `update` or
-  `destroy` without them stops the generator. A pk field missing from the item schema stops it too: set
-  `route_viewset(..., pk_field_name=)` to a field of the schema.
+  `destroy` without them stops the generator. A pk field missing from the item schema stops it too: name a field of
+  the schema with `route_viewset(..., pk_field_name=)` for a key the server assigns, or with the class attribute
+  `pk_field_name` for a key the client chooses.
 - A viewset whose client chooses the key (an e-mail address, a code) declares it with the class attribute
   `pk_field_name`, not with `route_viewset(pk_field_name=)`: the routing argument drops the pk field from the `create`
   body (`XNoPK`), the class attribute keeps it there and still names it in `x-viewset.pk_field_name`.
