@@ -1,0 +1,386 @@
+import { HEADER } from './emit';
+import shop from './fixtures/shop.openapi.json';
+
+import { CodegenError, generate, lookupPlugin, eventsPlugin, type CodegenConfig, type OpenAPIDocument } from './index';
+
+const VIEWSETS = { Item: {}, Balance: {}, AccountEmail: { out: 'accounts/email.gen.ts' }, Account: {}, Members: {} };
+
+const BASE: CodegenConfig = {
+  schema: 'openapi.json',
+  out: 'src/api',
+  stripPathPrefix: '/api',
+  exclude: { operations: ['stripe_webhook'] },
+  viewsets: VIEWSETS,
+  recordClasses: {
+    Item: { import: '@/shop/item', name: 'Item' },
+    Tag: { import: './src/shop/tag', name: 'Tag' },
+  },
+};
+
+function document(edit?: (doc: any) => void): OpenAPIDocument {
+  const doc = structuredClone(shop) as any;
+  edit?.(doc);
+  return doc;
+}
+
+async function files(config: Partial<CodegenConfig> = {}, edit?: (doc: any) => void) {
+  return (await generate(document(edit), { ...BASE, ...config })).files;
+}
+
+async function file(path: string, config: Partial<CodegenConfig> = {}, edit?: (doc: any) => void) {
+  const content = (await files(config, edit)).get(path);
+  if (content === undefined) throw new Error(`no ${path}`);
+  return content;
+}
+
+describe('output files', () => {
+  it('writes records, plans, operations and one file per configured viewset, each with the header only', async () => {
+    const output = await files();
+    expect([...output.keys()]).toEqual([
+      'account.gen.ts',
+      'accounts/email.gen.ts',
+      'balance.gen.ts',
+      'item.gen.ts',
+      'members.gen.ts',
+      'operations.ts',
+      'record-plans.ts',
+      'records.ts',
+    ]);
+    for (const content of output.values()) {
+      expect(content.startsWith(`${HEADER}\n`)).toBe(true);
+      expect(content).not.toMatch(/\d{4}-\d{2}-\d{2}|0\.1\d\.\d/);
+      expect(content.endsWith('\n')).toBe(true);
+    }
+  });
+
+  it('is identical for the same input', async () => {
+    expect([...(await files())]).toEqual([...(await files())]);
+  });
+
+  it('does not change the document it is given', async () => {
+    const doc = document();
+    const before = JSON.stringify(doc);
+    await generate(doc, {
+      ...BASE,
+      plugins: [{ name: 'edit', preprocess: (d) => void d.components!.schemas!.Color.enum.push('blue') }],
+    });
+    expect(JSON.stringify(doc)).toBe(before);
+  });
+});
+
+describe('records', () => {
+  it('declares a record class with declare fields and static fields metadata', async () => {
+    const records = await file('records.ts');
+    expect(records).toContain('/** An item for sale. */\nexport class ItemRecord {');
+    expect(records).toContain("  /** The item's id. */\n  declare id: number;");
+    expect(records).toContain(
+      "    name: { label: 'shop.fields.name', blank: false, nullable: false, required: true },",
+    );
+    expect(records).not.toMatch(/constructor/);
+  });
+
+  it('names -Output schemas as their base and -Input schemas as XInput interfaces (6j)', async () => {
+    const records = await file('records.ts');
+    expect(records).toContain('export class ItemRecord {');
+    expect(records).toContain('  declare price: string;');
+    expect(records).toContain(
+      'export interface ItemInput {\n  id: number;\n  name: string;\n  price: number | string;',
+    );
+    expect(records).toContain('export interface ItemNoPK {');
+    expect(records).toContain('export interface ItemPartial {\n  name?: string;');
+  });
+
+  it('keeps nullable and optional apart (6k)', async () => {
+    const records = await file('records.ts');
+    expect(records).toContain('  declare notes: string | null;');
+    expect(records).toContain('  declare verified?: boolean;');
+    expect(records).toContain('    verified: { nullable: false, required: false },');
+    expect(records).toContain('    notes: { nullable: true, required: true },');
+  });
+
+  it('emits enums with x-enum-varnames as const objects, others and inline enums as unions (6l)', async () => {
+    const records = await file('records.ts');
+    expect(records).toContain('export const Status = {\n  DRAFT: 1,\n  PUBLISHED: 2,\n  ARCHIVED: 3,\n} as const;');
+    expect(records).toContain('export type Status = (typeof Status)[keyof typeof Status];');
+    expect(records).toContain("export type Color = 'red' | 'green';");
+    expect(records).toContain("  declare size: 's' | 'm' | 'l';");
+    expect(records).toContain("  declare kind: 'item';");
+  });
+
+  it('types additionalProperties as Record (6n) and wrappers as library generics, never as classes', async () => {
+    const records = await file('records.ts');
+    expect(records).toContain('  declare tags_by_group: Record<string, TagRecord>;');
+    expect(records).not.toMatch(/ListOf|CursorPage_/);
+    expect(await file('account.gen.ts')).toContain('[CursorListMixin, RetrieveMixin]');
+  });
+
+  it('names generated classes in records and never imports application classes there', async () => {
+    const records = await file('records.ts');
+    expect(records).toContain('  declare tags: TagRecord[];');
+    expect(records).not.toMatch(/^import/m);
+  });
+
+  it('labels the fields of a viewset item schema with labelKeyPrefix unless x-label names them', async () => {
+    const records = await file('records.ts', { labelKeyPrefix: { Members: 'members.fields', Item: 'items.fields' } });
+    expect(records).toContain(
+      "    first_name: { label: 'members.fields.first_name', nullable: false, required: true },",
+    );
+    expect(records).toContain(
+      "    name: { label: 'shop.fields.name', blank: false, nullable: false, required: true },",
+    );
+    expect(records).toContain("    id: { label: 'items.fields.id', nullable: false, required: true },");
+  });
+
+  it('refuses two schemas generating one name', async () => {
+    const run = files({}, (doc) => {
+      doc.components.schemas.EmailRecord = { type: 'object', properties: { a: { type: 'string' } } };
+    });
+    await expect(run).rejects.toThrow("schemas 'Email' and 'EmailRecord' both generate the name 'EmailRecord'");
+  });
+});
+
+describe('recordClasses', () => {
+  it('types outputs as the registered class, inputs as the generated types (4g)', async () => {
+    const item = await file('item.gen.ts');
+    expect(item).toContain("import { Item } from '@/shop/item';");
+    expect(item).toContain('extends restViewSet<Item, LookupItem, ItemInput, ItemNoPK>()(');
+    expect(item).toContain('  { record: Item },');
+  });
+
+  it('imports a relative class path from the generated file, relative to the configuration', async () => {
+    const plans = await file('record-plans.ts');
+    expect(plans).toContain("import { Tag } from '../shop/tag';");
+    expect(
+      await file('accounts/email.gen.ts', { recordClasses: { Email: { import: './lib/email', name: 'Email' } } }),
+    ).toContain("import { Email } from '../../../lib/email';");
+  });
+
+  it('registers the plan of nested registered classes: arrays, nullable refs and maps (4d, 6n)', async () => {
+    expect(await file('record-plans.ts')).toContain(
+      'defineRecordPlan(Item, { tags: { items: Tag }, main_tag: Tag, tags_by_group: { values: Tag } });',
+    );
+    expect(await file('item.gen.ts')).toContain("import './record-plans';");
+  });
+
+  it('materializes an unregistered record holding registered classes through a plan function', async () => {
+    const account = await file('account.gen.ts', { recordClasses: { Email: { import: '@/email', name: 'Email' } } });
+    expect(account).toContain(
+      '{ record: (raw: unknown) => materialize(raw, { fields: { emails: { items: Email } } }) }',
+    );
+  });
+
+  it('materializes a discriminated union by its discriminator (6m)', async () => {
+    const item = await file('item.gen.ts', {
+      recordClasses: { ...BASE.recordClasses, CountMetric: { import: '@/metrics', name: 'CountMetric' } },
+    });
+    expect(item).toContain(
+      "record: (raw: unknown) => materialize(raw, { discriminator: 'key', mapping: { count: CountMetric } })",
+    );
+    expect(item).toContain('this.request<CountMetric | RateMetricRecord>(');
+  });
+
+  it('refuses an unknown schema and an input-only schema', async () => {
+    await expect(files({ recordClasses: { Nope: { import: 'x', name: 'Nope' } } })).rejects.toThrow(
+      "recordClasses.Nope: no component schema 'Nope'",
+    );
+    await expect(files({ recordClasses: { 'Item-Input': { import: 'x', name: 'X' } } })).rejects.toThrow(
+      'is an input schema',
+    );
+  });
+
+  it('refuses a class name imported from two modules', async () => {
+    const run = files({ recordClasses: { Item: { import: 'a', name: 'TagRecord' } } });
+    await expect(run).rejects.toThrow("the name 'TagRecord' is imported from two modules");
+  });
+});
+
+describe('viewset clients', () => {
+  it('derives the mixins from the standard actions and list shapes', async () => {
+    expect(await file('item.gen.ts')).toContain("  'id',\n  [ViewSetMixin, PaginatedListMixin, LookupMixin],");
+    expect(await file('members.gen.ts')).toContain("restViewSet<MemberRecord>()('id', [ListMixin])");
+  });
+
+  it('types custom actions: path and query parameters, body, response and its record', async () => {
+    const item = await file('item.gen.ts');
+    expect(item).toContain(
+      '  topRated(query?: { limit?: number }, options?: RequestOptions) {\n' +
+        "    return this.request<Item[]>('GET', '/top-rated', { ...options, query, record: Item });",
+    );
+    expect(item).toContain('   * The best rated items\n   *\n   * `GET /api/items/top-rated`');
+    expect(item).toContain("  compute(pk: number, query: { period: 'week' | 'month' }, options?: RequestOptions) {");
+    expect(item).toContain('  approve(pk: number, body?: ApprovalRecord, options?: RequestOptions) {');
+  });
+
+  it('sends FormData bodies and downloads files as blobs', async () => {
+    const item = await file('item.gen.ts');
+    expect(item).toContain('  uploadPicture(pk: number, body: FormData, options?: RequestOptions) {');
+    expect(item).toContain("    return this.request('GET', '/export', { ...options, responseType: 'blob' });");
+  });
+
+  it('answers void for 204 and x-response void, unknown for an untyped JSON body (2e, 6i)', async () => {
+    const item = await file('item.gen.ts');
+    expect(item).toContain("this.request<void>('POST', `/${pk}/approve`");
+    expect(item).toContain("this.request<void>('POST', '/dismiss', options)");
+    expect(item).toContain("this.request<unknown>('GET', '/stats', options)");
+  });
+
+  it('leaves out text/html operations and configured exclusions (6h)', async () => {
+    const item = await file('item.gen.ts');
+    expect(item).not.toContain('page(');
+    expect(item).not.toMatch(/stripe/i);
+  });
+
+  it('leaves out the library viewsets by default (6g)', async () => {
+    const output = await files();
+    expect([...output.values()].join('')).not.toMatch(/Events|poll/);
+  });
+
+  it('builds a viewset without pk paths with the pk-less factory (6b)', async () => {
+    expect(await file('balance.gen.ts')).toContain('extends restViewSet<BalanceRowRecord>()(null, [ListMixin]) {');
+  });
+
+  it('puts base path parameters on static basePath(), not on the methods (6d)', async () => {
+    const email = await file('accounts/email.gen.ts');
+    expect(email).toContain(
+      '  static basePath(params: { account_pk: number }): string {\n    return `/accounts/${params.account_pk}/email`;',
+    );
+    expect(email).toContain(
+      "  resend(pk: string, options?: RequestOptions) {\n    return this.request<EmailRecord>('POST', `/${pk}/resend`",
+    );
+  });
+
+  it('refuses {pk} in the base path of a viewset with pk paths (6d)', async () => {
+    const run = files({}, (doc) => {
+      const op = doc.paths['/api/accounts/{account_pk}/email/schema'];
+      delete doc.paths['/api/accounts/{account_pk}/email/schema'];
+      doc.paths['/api/accounts/{pk}/email/schema'] = op;
+    });
+    await expect(run).rejects.toThrow('has the parameter {pk}, as does its record path');
+  });
+
+  it('assigns operations by x-viewset, not by path prefix (6e, 6f)', async () => {
+    const account = await file('account.gen.ts');
+    expect(account).toContain("    return '';");
+    expect(account).not.toContain('members');
+    const members = await file('members.gen.ts');
+    expect(members).toContain('/** Mounted at `members` of the `Account` viewset. */');
+    expect(members).toContain("    return '/members';");
+  });
+
+  it('refuses a pk field missing from the item schema (6c)', async () => {
+    const run = files({}, (doc) => {
+      doc.paths['/api/accounts/{account_pk}/email/schema'].get['x-viewset'].pk_field_name = 'id';
+    });
+    await expect(run).rejects.toThrow("viewset 'AccountEmail': pk field 'id' is not a field of its item schema");
+  });
+
+  it('refuses a method named like a ViewSet member or like another method (6a)', async () => {
+    const watch = files({}, (doc) => {
+      doc.paths['/api/items/stats'].get['x-viewset-action'] = 'watch';
+    });
+    await expect(watch).rejects.toThrow(/item_stats\): method name 'watch' is a ViewSet member.*client_name/);
+    const twin = files({}, (doc) => {
+      doc.paths['/api/items/stats'].get['x-viewset-action'] = 'topRated';
+    });
+    await expect(twin).rejects.toThrow("method name 'topRated' is also generated for GET /api/items/top-rated");
+    const renamed = await file('item.gen.ts', {}, (doc) => {
+      doc.paths['/api/items/stats'].get['x-viewset-action'] = 'watch';
+      doc.paths['/api/items/stats'].get['x-viewset-method'] = 'watchStats';
+    });
+    expect(renamed).toContain('  watchStats(options?: RequestOptions) {');
+  });
+
+  it('uses the configured transport and leaves out operations it does not route, with a warning (5c)', async () => {
+    const result = await generate(document(), { ...BASE, viewsets: { ...VIEWSETS, Item: { transport: 'muxws' } } });
+    const item = result.files.get('item.gen.ts')!;
+    expect(item).toContain('extends muxwsViewSet<');
+    expect(item).not.toContain('approve(');
+    expect(result.warnings).toContain('Item: POST /api/items/{pk}/approve is not routed on muxws; left out');
+  });
+
+  it('refuses a transport the viewset is not routed on', async () => {
+    await expect(files({ viewsets: { ...VIEWSETS, Balance: { transport: 'muxws' } } })).rejects.toThrow(
+      "viewsets.Balance: transport 'muxws' is not one of rest",
+    );
+  });
+
+  it('refuses a viewset tag without its x-viewset object (muxws-only, 6q)', async () => {
+    const run = files({}, (doc) => {
+      delete doc.paths['/members/schema'];
+    });
+    await expect(run).rejects.toThrow("viewset 'Members' has no x-viewset object on a REST /schema operation");
+  });
+});
+
+describe('unlisted viewsets', () => {
+  const listed = { Item: {}, Balance: {}, AccountEmail: {}, Account: {} };
+
+  it("stops on a viewset missing from the configuration with 'error'", async () => {
+    await expect(files({ viewsets: listed })).rejects.toThrow(
+      "viewsets missing from the configuration's viewsets (or exclude.viewsets): Members",
+    );
+  });
+
+  it("leaves it out with 'skip' and emits its operations without a viewset with 'generic'", async () => {
+    const skipped = await files({ viewsets: listed, unlisted: 'skip' });
+    expect(skipped.has('members.gen.ts')).toBe(false);
+    expect(skipped.get('operations.ts')).not.toContain('members');
+    const generic = await file('operations.ts', { viewsets: listed, unlisted: 'generic' });
+    expect(generic).toContain('  membersListItems(options?: RequestOptions): Promise<MemberRecord[]> {');
+  });
+
+  it('refuses a configured viewset the document does not have', async () => {
+    await expect(files({ viewsets: { ...VIEWSETS, Gone: {} } })).rejects.toThrow(
+      'viewsets.Gone: the document has no viewset',
+    );
+  });
+});
+
+describe('operations outside a viewset (level 1)', () => {
+  it('generates a method per operation over an application send function', async () => {
+    const operations = await file('operations.ts');
+    expect(operations).toContain('export class Operations {');
+    expect(operations).toContain(
+      '  healthCheck(options?: RequestOptions): Promise<HealthRecord> {\n' +
+        "    return this.send('GET', '/health', options)",
+    );
+    expect(operations).toContain(
+      '  reportDownload(year: number, query: { format: string }, options?: RequestOptions): Promise<FileDownload> {',
+    );
+  });
+
+  it('refuses two operations generating one method name', async () => {
+    const run = files({}, (doc) => {
+      doc.paths['/api/reports/{year}'].get.operationId = 'health-check';
+    });
+    await expect(run).rejects.toThrow("operation name 'healthCheck' is also generated for GET /api/health");
+  });
+});
+
+describe('built-in plugins', () => {
+  it('lookup types lookup() with x-viewset.lookup_item and materializes registered items', async () => {
+    const without = await file('item.gen.ts');
+    expect(without).toContain('restViewSet<Item, LookupItem, ItemInput, ItemNoPK>');
+    const item = await file('item.gen.ts', {
+      plugins: [lookupPlugin()],
+      recordClasses: { ...BASE.recordClasses, TagLookup: { import: '@/tags', name: 'TagLookup' } },
+    });
+    expect(item).toContain('restViewSet<Item, TagLookup, ItemInput, ItemNoPK>');
+    expect(item).toContain('{ record: Item, lookupItem: TagLookup }');
+  });
+
+  it('events adds static topic() to viewsets publishing change events', async () => {
+    const item = await file('item.gen.ts', { plugins: [eventsPlugin()] });
+    expect(item).toContain(
+      '  /** The change events topic of the viewset (scope `shop`): `/api/items`. */\n' +
+        "  static topic(): string {\n    return '/api/items';\n  }",
+    );
+    expect(await file('balance.gen.ts', { plugins: [eventsPlugin()] })).not.toContain('topic');
+  });
+});
+
+describe('output paths', () => {
+  it('refuses a file outside the output directory', async () => {
+    await expect(files({ viewsets: { ...VIEWSETS, Item: { out: '../item.ts' } } })).rejects.toThrow(CodegenError);
+  });
+});

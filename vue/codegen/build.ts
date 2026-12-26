@@ -1,0 +1,741 @@
+/** Builds the intermediate model from an OpenAPI document. */
+
+import {
+  baseName,
+  camelCase,
+  identifier,
+  isInputSchemaName,
+  kebabCase,
+  recordClassName,
+  refSchemaName,
+  wrapperKind,
+} from './naming';
+import { LIBRARY_MODULE, LIBRARY_TYPES, LIBRARY_VALUES, MATERIALIZE, planEntry, RESERVED_MEMBERS } from './runtime';
+import { builtinTypeFor, literal } from './type-mapping';
+import type {
+  CodegenContext,
+  CodegenModel,
+  CodegenPlugin,
+  JsonSchema,
+  MethodModel,
+  OpenAPIDocument,
+  ParamModel,
+  RecordClassRef,
+  RecordModel,
+  RecordPlanModel,
+  ResolvedCodegenConfig,
+  SymbolModel,
+  TypeContext,
+  TypePosition,
+  ViewSetModel,
+} from './types';
+
+/** A generator failure; the message names the plugin when a plugin raised it. */
+export class CodegenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CodegenError';
+  }
+}
+
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
+
+/** BE mixin actions → the FE actions they serve. `list_items` is resolved through `list_shapes`. */
+const STANDARD_ACTIONS: Record<string, string[]> = {
+  create: ['create'],
+  bulk_create: ['bulkCreate'],
+  retrieve: ['retrieve'],
+  update: ['update'],
+  partial_update: ['update'],
+  bulk_update: ['bulkUpdate'],
+  bulk_partial_update: ['bulkUpdate'],
+  destroy: ['destroy'],
+  bulk_destroy: ['bulkDestroy'],
+  lookup: ['lookup'],
+  list_items: [],
+  schema: [],
+};
+
+const LIST_SHAPE_ACTIONS: Record<string, string> = { plain: 'list', paginated: 'listPage', cursor: 'listCursor' };
+
+/** Mixins by the FE actions they declare, the composites first. */
+const MIXINS: [string, string[]][] = [
+  ['BulkViewSetMixin', ['list', 'retrieve', 'create', 'update', 'destroy', 'bulkCreate', 'bulkUpdate', 'bulkDestroy']],
+  ['ViewSetMixin', ['list', 'retrieve', 'create', 'update', 'destroy']],
+  ['ReadOnlyViewSetMixin', ['list', 'retrieve']],
+  ['BulkCreateMixin', ['create', 'bulkCreate']],
+  ['BulkUpdateMixin', ['update', 'bulkUpdate']],
+  ['BulkDestroyMixin', ['destroy', 'bulkDestroy']],
+  ['ListMixin', ['list']],
+  ['PaginatedListMixin', ['listPage']],
+  ['CursorListMixin', ['listCursor']],
+  ['RetrieveMixin', ['retrieve']],
+  ['CreateMixin', ['create']],
+  ['BulkOnlyCreateMixin', ['bulkCreate']],
+  ['UpdateMixin', ['update']],
+  ['BulkOnlyUpdateMixin', ['bulkUpdate']],
+  ['DestroyMixin', ['destroy']],
+  ['BulkOnlyDestroyMixin', ['bulkDestroy']],
+  ['LookupMixin', ['lookup']],
+];
+
+const PK_ACTIONS = ['retrieve', 'update', 'destroy', 'bulkUpdate', 'bulkDestroy'];
+
+interface DocumentOperation {
+  path: string;
+  method: (typeof HTTP_METHODS)[number];
+  operation: Record<string, any>;
+}
+
+function isJsonMedia(media: string): boolean {
+  return media === 'application/json' || /\+json$/.test(media);
+}
+
+function isEmptySchema(schema: JsonSchema | undefined): boolean {
+  return !schema || Object.keys(schema).filter((k) => !['title', 'description'].includes(k)).length === 0;
+}
+
+function isNullSchema(schema: JsonSchema): boolean {
+  return schema?.type === 'null';
+}
+
+function isNullable(schema: JsonSchema): boolean {
+  if (schema.nullable === true) return true;
+  if (Array.isArray(schema.type)) return schema.type.includes('null');
+  const alternatives = schema.anyOf ?? schema.oneOf;
+  return Array.isArray(alternatives) && alternatives.some(isNullSchema);
+}
+
+function placeholders(path: string): string[] {
+  return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]);
+}
+
+/** The model builder; one instance per `generate()` run. */
+export class Builder {
+  readonly warnings: string[] = [];
+  readonly schemas: Record<string, JsonSchema>;
+  private readonly recordNames = new Map<string, string>();
+  private readonly registered = new Map<string, RecordClassRef>();
+  private readonly typeChain: CodegenPlugin[];
+  private readonly contexts = new Map<CodegenPlugin | null, CodegenContext>();
+
+  constructor(
+    readonly document: OpenAPIDocument,
+    readonly config: ResolvedCodegenConfig,
+  ) {
+    this.schemas = document.components?.schemas ?? {};
+    this.typeChain = config.plugins.filter((plugin) => plugin.typeFor);
+    this.registerRecordClasses();
+    for (const name of Object.keys(this.schemas)) if (!wrapperKind(name)) this.recordNames.set(name, this.nameOf(name));
+  }
+
+  /** The context of a plugin's points; `null` for the generator's own. */
+  contextFor(plugin: CodegenPlugin | null): CodegenContext {
+    let ctx = this.contexts.get(plugin);
+    if (ctx) return ctx;
+    const prefix = plugin ? `[${plugin.name}] ` : '';
+    ctx = {
+      config: this.config,
+      options: plugin?.options,
+      document: this.document,
+      warn: (message) => this.warnings.push(prefix + message),
+      error: (message) => {
+        throw new CodegenError(prefix + message);
+      },
+      typeFor: (schema, position = 'output') => this.typeFor(schema, position),
+      resolve: (schema) => this.resolve(schema),
+      recordOf: (schema) => this.recordOf(schema),
+    };
+    this.contexts.set(plugin, ctx);
+    return ctx;
+  }
+
+  private fail(message: string): never {
+    throw new CodegenError(message);
+  }
+
+  // -------------------------------------------------------------------------
+  // Names and types
+  // -------------------------------------------------------------------------
+
+  private nameOf(schemaName: string): string {
+    return this.recordKind(schemaName) === 'class' ? recordClassName(schemaName) : baseName(schemaName);
+  }
+
+  private recordKind(schemaName: string): RecordModel['kind'] {
+    const schema = this.schemas[schemaName];
+    if (Array.isArray(schema['x-enum-varnames']) && Array.isArray(schema.enum)) return 'enum';
+    const isObject = (schema.type === 'object' || schema.type === undefined) && schema.properties;
+    if (isObject && !schema.allOf && !schema.anyOf && !schema.oneOf) {
+      return isInputSchemaName(schemaName) ? 'interface' : 'class';
+    }
+    return 'alias';
+  }
+
+  private registerRecordClasses(): void {
+    for (const [key, ref] of Object.entries(this.config.recordClasses)) {
+      const schemaName = key in this.schemas && !/-Input$/.test(key) ? key : `${key}-Output`;
+      if (!(schemaName in this.schemas)) {
+        const inputOnly = key in this.schemas || `${key}-Input` in this.schemas;
+        this.fail(
+          inputOnly
+            ? `recordClasses.${key}: '${key}' is an input schema; register the record schema`
+            : `recordClasses.${key}: no component schema '${key}'`,
+        );
+      }
+      if (this.recordKind(schemaName) !== 'class') {
+        this.fail(`recordClasses.${key}: schema '${schemaName}' is not an object schema with properties`);
+      }
+      this.registered.set(schemaName, ref);
+    }
+  }
+
+  /** The TS name of a component schema at `position`. */
+  refType(schemaName: string, position: TypePosition): string {
+    const schema = this.schemas[schemaName];
+    if (!schema) this.fail(`$ref to a missing component schema '${schemaName}'`);
+    const wrapper = wrapperKind(schemaName);
+    if (wrapper === 'ListOf') return this.typeFor(schema, position);
+    if (wrapper) {
+      const results = schema.properties?.results?.items;
+      return `${wrapper}<${results ? this.typeFor(results, position) : 'unknown'}>`;
+    }
+    const registered = position === 'output' ? this.registered.get(schemaName) : undefined;
+    return registered ? registered.name : this.recordNames.get(schemaName)!;
+  }
+
+  /** The TS type of `schema`, through the plugins' `typeFor` chain. */
+  typeFor(schema: JsonSchema, position: TypePosition): string {
+    const step = (index: number, current: JsonSchema): string => {
+      const plugin = this.typeChain[index];
+      const ctx: TypeContext = {
+        ...this.contextFor(plugin ?? null),
+        position,
+        typeFor: (nested, nestedPosition = position) => this.typeFor(nested, nestedPosition),
+      };
+      if (!plugin) return builtinTypeFor(current, ctx, (name) => this.refType(name, position));
+      return plugin.typeFor!(current, ctx, (next) => step(index + 1, next));
+    };
+    return step(0, schema);
+  }
+
+  resolve(schema: JsonSchema): JsonSchema {
+    const name = typeof schema?.$ref === 'string' ? refSchemaName(schema.$ref) : null;
+    return name && this.schemas[name] ? this.resolve(this.schemas[name]) : schema;
+  }
+
+  private resolveComponent<T>(value: any, section: string): T {
+    const ref = typeof value?.$ref === 'string' ? new RegExp(`^#/components/${section}/(.+)$`).exec(value.$ref) : null;
+    return ref ? this.document.components?.[section]?.[ref[1]] : value;
+  }
+
+  // -------------------------------------------------------------------------
+  // Materialization
+  // -------------------------------------------------------------------------
+
+  /** The plan entry of a value of `schema`, or null when it holds no registered class. */
+  planEntryOf(schema: JsonSchema, visiting: Set<string> = new Set()): string | null {
+    if (!schema || typeof schema !== 'object') return null;
+    const name = typeof schema.$ref === 'string' ? refSchemaName(schema.$ref) : null;
+    if (name) {
+      const ref = this.registered.get(name);
+      if (ref) return ref.name;
+      if (visiting.has(name) || !this.schemas[name]) return null;
+      return this.planEntryOf(this.schemas[name], new Set([...visiting, name]));
+    }
+    const alternatives: JsonSchema[] | undefined = schema.anyOf ?? schema.oneOf;
+    if (Array.isArray(alternatives)) {
+      const values = alternatives.filter((s) => !isNullSchema(s));
+      if (values.length === 1) return this.planEntryOf(values[0], visiting);
+      const propertyName: string | undefined = schema.discriminator?.propertyName;
+      const mapping = propertyName ? this.discriminatorMapping(schema, values, propertyName, visiting) : [];
+      if (!mapping.some(([, entry]) => entry !== 'null')) return null;
+      return planEntry.union(
+        propertyName!,
+        mapping.filter(([, entry]) => entry !== 'null'),
+      );
+    }
+    if (Array.isArray(schema.allOf) && schema.allOf.length === 1) return this.planEntryOf(schema.allOf[0], visiting);
+    if (schema.type === 'array' || schema.items) {
+      const items = schema.items ? this.planEntryOf(schema.items, visiting) : null;
+      return items && planEntry.items(items);
+    }
+    const fields: [string, string][] = [];
+    for (const [field, property] of Object.entries<JsonSchema>(schema.properties ?? {})) {
+      const entry = this.planEntryOf(property, visiting);
+      if (entry) fields.push([field, entry]);
+    }
+    if (fields.length) return planEntry.fields(fields);
+    const extra = schema.additionalProperties;
+    const values = extra && typeof extra === 'object' ? this.planEntryOf(extra, visiting) : null;
+    return values && planEntry.values(values);
+  }
+
+  /** Discriminator value → plan entry (`'null'` for a member holding no registered class). */
+  private discriminatorMapping(
+    schema: JsonSchema,
+    members: JsonSchema[],
+    propertyName: string,
+    visiting: Set<string>,
+  ): [string, string][] {
+    const declared: Record<string, string> | undefined = schema.discriminator?.mapping;
+    const pairs: [string, JsonSchema][] = declared
+      ? Object.entries(declared).map(([value, ref]) => [value, { $ref: ref }])
+      : members.flatMap((member): [string, JsonSchema][] => {
+          const value = this.resolve(member).properties?.[propertyName]?.const;
+          return value === undefined ? [] : [[String(value), member]];
+        });
+    return pairs.map(([value, member]) => [value, this.planEntryOf(member, visiting) ?? 'null']);
+  }
+
+  /** The `record` option for a value of `schema`: a class name, a `(raw) => …` function, or null. */
+  recordOf(schema: JsonSchema): string | null {
+    const entry = this.planEntryOf(schema);
+    if (entry === null) return null;
+    const items = /^\{ items: ([A-Za-z_$][A-Za-z0-9_$]*) \}$/.exec(entry);
+    if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(entry)) return entry;
+    if (items) return items[1];
+    return `(raw: unknown) => ${MATERIALIZE}(raw, ${entry})`;
+  }
+
+  // -------------------------------------------------------------------------
+  // The model
+  // -------------------------------------------------------------------------
+
+  build(): CodegenModel {
+    const anchors = this.viewsetAnchors();
+    const records = this.buildRecords(anchors);
+    const symbols = this.buildSymbols(records);
+    const { viewsets, generic } = this.buildViewSets(anchors);
+    const operations = this.buildOperations(generic);
+    const plans = this.buildPlans();
+    const reserved = new Set(['Operations', 'OperationSend', ...viewsets.map((v) => v.className)]);
+    for (const name of reserved) if (symbols.has(name)) this.fail(`generated name '${name}' is also a schema name`);
+    const files = {
+      records: this.config.records.file,
+      plans: this.config.records.plans,
+      operations: this.config.operations.file,
+    };
+    return { records, viewsets, operations, plans, symbols, files };
+  }
+
+  private documentOperations(): DocumentOperation[] {
+    const result: DocumentOperation[] = [];
+    for (const [path, item] of Object.entries(this.document.paths ?? {})) {
+      for (const [method, operation] of Object.entries(item ?? {})) {
+        if ((HTTP_METHODS as readonly string[]).includes(method)) {
+          result.push({ path, method: method as DocumentOperation['method'], operation });
+        }
+      }
+    }
+    return result;
+  }
+
+  /** `x-viewset` objects by name, with the path of their `/schema` operation. */
+  private viewsetAnchors(): Map<string, { meta: Record<string, any>; path: string; operation: Record<string, any> }> {
+    const anchors = new Map<string, { meta: Record<string, any>; path: string; operation: Record<string, any> }>();
+    for (const { path, operation } of this.documentOperations()) {
+      const meta = operation['x-viewset'];
+      if (!meta || typeof meta !== 'object') continue;
+      if (typeof meta.name !== 'string') this.fail(`x-viewset at ${path} has no name`);
+      if (anchors.has(meta.name)) this.fail(`two viewsets are named '${meta.name}'`);
+      if (!path.endsWith('/schema')) this.fail(`x-viewset '${meta.name}' is not on a /schema operation (${path})`);
+      anchors.set(meta.name, { meta, path, operation });
+    }
+    return anchors;
+  }
+
+  private buildRecords(anchors: Map<string, { meta: Record<string, any> }>): RecordModel[] {
+    const prefixes = new Map<string, string>();
+    for (const [name, prefix] of Object.entries(this.config.labelKeyPrefix)) {
+      const item = anchors.get(name)?.meta.item?.$ref;
+      const schemaName = item ? refSchemaName(item) : name in this.schemas ? name : null;
+      if (!schemaName) this.fail(`labelKeyPrefix.${name}: no viewset or schema '${name}'`);
+      prefixes.set(schemaName, prefix);
+    }
+    const byName = new Map<string, string>();
+    const records: RecordModel[] = [];
+    for (const schemaName of [...this.recordNames.keys()].sort(compare)) {
+      const name = this.recordNames.get(schemaName)!;
+      const other = byName.get(name);
+      if (other) this.fail(`schemas '${other}' and '${schemaName}' both generate the name '${name}'`);
+      byName.set(name, schemaName);
+      records.push(this.buildRecord(schemaName, name, prefixes.get(schemaName)));
+    }
+    return records;
+  }
+
+  private buildRecord(schemaName: string, name: string, labelPrefix: string | undefined): RecordModel {
+    const schema = this.schemas[schemaName];
+    const kind = this.recordKind(schemaName);
+    const record: RecordModel = {
+      schemaName,
+      name,
+      kind,
+      doc: schema.description ?? null,
+      fields: [],
+      type: null,
+      members: [],
+      extraMembers: [],
+      registered: this.registered.get(schemaName) ?? null,
+      exclude: false,
+      schema,
+    };
+    if (kind === 'enum') {
+      const names: string[] = schema['x-enum-varnames'];
+      if (names.length !== schema.enum.length) this.fail(`${schemaName}: x-enum-varnames and enum differ in length`);
+      record.members = schema.enum.map((value: string | number, i: number) => ({ name: identifier(names[i]), value }));
+      record.type = schema.enum.map(literal).join(' | ');
+    } else if (kind === 'alias') {
+      record.type = this.typeFor(schema, 'input');
+    } else {
+      const required = new Set<string>(schema.required ?? []);
+      for (const [field, property] of Object.entries<JsonSchema>(schema.properties)) {
+        const meta: Record<string, unknown> = {};
+        const label = property['x-label'] ?? (labelPrefix ? `${labelPrefix}.${field}` : undefined);
+        if (label !== undefined) meta.label = label;
+        if (property['x-blank'] !== undefined) meta.blank = property['x-blank'];
+        meta.nullable = isNullable(property);
+        meta.required = required.has(field);
+        record.fields.push({
+          name: field,
+          type: this.typeFor(property, 'input'),
+          optional: !required.has(field),
+          doc: property.description ?? null,
+          meta,
+          schema: property,
+        });
+      }
+    }
+    return record;
+  }
+
+  private buildSymbols(records: RecordModel[]): Map<string, SymbolModel> {
+    const symbols = new Map<string, SymbolModel>();
+    const add = (name: string, symbol: SymbolModel) => {
+      const existing = symbols.get(name);
+      if (existing && JSON.stringify(existing.from) !== JSON.stringify(symbol.from)) {
+        this.fail(`the name '${name}' is imported from two modules; rename a record class or a schema`);
+      }
+      symbols.set(name, symbol);
+    };
+    for (const name of LIBRARY_VALUES) add(name, { from: { module: LIBRARY_MODULE }, typeOnly: false });
+    for (const name of LIBRARY_TYPES) add(name, { from: { module: LIBRARY_MODULE }, typeOnly: true });
+    for (const record of records) {
+      const typeOnly = record.kind === 'interface' || record.kind === 'alias';
+      add(record.name, { from: { file: this.config.records.file }, typeOnly });
+      if (record.registered)
+        add(record.registered.name, { from: { module: record.registered.import }, typeOnly: false });
+    }
+    return symbols;
+  }
+
+  private isExcluded(operation: Record<string, any>, viewset: string | null): boolean {
+    const action = operation['x-viewset-action'];
+    const names = [operation.operationId, action, viewset && action ? `${viewset}.${action}` : undefined];
+    if (names.some((name) => name && this.config.exclude.operations.includes(name))) return true;
+    const media = Object.entries<any>(operation.responses ?? {})
+      .filter(([status]) => /^2/.test(status))
+      .flatMap(([, response]) => Object.keys(this.resolveComponent<any>(response, 'responses')?.content ?? {}));
+    return media.length > 0 && media.every((type) => this.config.exclude.contentTypes.includes(type));
+  }
+
+  private buildViewSets(anchors: ReturnType<Builder['viewsetAnchors']>): {
+    viewsets: ViewSetModel[];
+    generic: DocumentOperation[];
+  } {
+    const byViewSet = new Map<string, DocumentOperation[]>();
+    const generic: DocumentOperation[] = [];
+    for (const entry of this.documentOperations()) {
+      const tag = entry.operation['x-viewset'];
+      const name = typeof tag === 'string' ? tag : tag?.name;
+      if (typeof name !== 'string') {
+        generic.push(entry);
+        continue;
+      }
+      if (!anchors.has(name)) {
+        this.fail(
+          `${entry.method.toUpperCase()} ${entry.path}: viewset '${name}' has no x-viewset object on a REST /schema ` +
+            'operation (muxws-only viewsets are not supported)',
+        );
+      }
+      byViewSet.set(name, [...(byViewSet.get(name) ?? []), entry]);
+    }
+
+    const viewsets: ViewSetModel[] = [];
+    const unlisted: string[] = [];
+    for (const name of [...anchors.keys()].sort(compare)) {
+      if (this.config.exclude.viewsets.includes(name)) continue;
+      const settings = this.config.viewsets[name];
+      if (!settings) {
+        if (this.config.unlisted === 'error') unlisted.push(name);
+        else if (this.config.unlisted === 'generic') generic.push(...(byViewSet.get(name) ?? []));
+        continue;
+      }
+      viewsets.push(this.buildViewSet(name, anchors.get(name)!, byViewSet.get(name) ?? []));
+    }
+    if (unlisted.length) {
+      this.fail(`viewsets missing from the configuration's viewsets (or exclude.viewsets): ${unlisted.join(', ')}`);
+    }
+    for (const name of Object.keys(this.config.viewsets)) {
+      if (!anchors.has(name)) this.fail(`viewsets.${name}: the document has no viewset '${name}'`);
+    }
+    generic.sort((a, b) => this.documentOrder(a) - this.documentOrder(b));
+    return { viewsets, generic };
+  }
+
+  private order?: Map<Record<string, any>, number>;
+
+  private documentOrder(entry: DocumentOperation): number {
+    this.order ??= new Map(this.documentOperations().map((op, i) => [op.operation, i]));
+    return this.order.get(entry.operation) ?? 0;
+  }
+
+  private stripPrefix(path: string): string {
+    const prefix = this.config.stripPathPrefix;
+    return prefix && (path === prefix || path.startsWith(`${prefix}/`)) ? path.slice(prefix.length) : path;
+  }
+
+  private buildViewSet(
+    name: string,
+    anchor: { meta: Record<string, any>; path: string; operation: Record<string, any> },
+    operations: DocumentOperation[],
+  ): ViewSetModel {
+    const { meta } = anchor;
+    const settings = this.config.viewsets[name];
+    const transports: string[] = meta.transports ?? ['rest'];
+    const transport = settings.transport ?? (transports.includes('rest') ? 'rest' : null);
+    if (!transport || !transports.includes(transport)) {
+      this.fail(`viewsets.${name}: transport '${transport ?? 'rest'}' is not one of ${transports.join(', ')}`);
+    }
+
+    const documentBasePath = anchor.path.slice(0, -'/schema'.length);
+    const pkFieldName: string | null = meta.pk_field_name ?? null;
+    const basePathParams = placeholders(documentBasePath).map((param) =>
+      this.param(
+        param,
+        this.parameters(anchor.operation).find((p) => p.in === 'path' && p.name === param),
+      ),
+    );
+    if (pkFieldName && basePathParams.some((param) => param.name === 'pk')) {
+      this.fail(`viewset '${name}': base path ${documentBasePath} has the parameter {pk}, as does its record path`);
+    }
+    const item: JsonSchema | null = meta.item ?? null;
+    if (pkFieldName && item) {
+      const properties = this.resolve(item).properties ?? {};
+      if (!(pkFieldName in properties)) {
+        this.fail(`viewset '${name}': pk field '${pkFieldName}' is not a field of its item schema ${item.$ref ?? ''}`);
+      }
+    }
+
+    const actions = new Set<string>();
+    const methods: MethodModel[] = [];
+    for (const { path, method, operation } of operations) {
+      if (operation === anchor.operation || this.isExcluded(operation, name)) continue;
+      const action: string | undefined = operation['x-viewset-action'];
+      const label = `${method.toUpperCase()} ${path}`;
+      if (!(operation['x-transports'] ?? transports).includes(transport)) {
+        this.warnings.push(`${name}: ${label} is not routed on ${transport}; left out`);
+        continue;
+      }
+      if (!path.startsWith(documentBasePath))
+        this.fail(`${name}: ${label} is outside the base path ${documentBasePath}`);
+      if (action && action in STANDARD_ACTIONS && !operation['x-viewset-method']) {
+        const shapes: string[] = meta.list_shapes?.allowed ?? [meta.list_shapes?.default ?? 'plain'];
+        const fe =
+          action === 'list_items' ? shapes.map((shape) => LIST_SHAPE_ACTIONS[shape]) : STANDARD_ACTIONS[action];
+        for (const a of fe) actions.add(a);
+        continue;
+      }
+      const methodName: string = operation['x-viewset-method'] ?? camelCase(action ?? operation.operationId ?? label);
+      methods.push(this.method(methodName, path, method, operation, documentBasePath));
+    }
+    this.checkMethodNames(name, methods);
+
+    if (!pkFieldName) {
+      const needing = PK_ACTIONS.filter((action) => actions.has(action));
+      if (needing.length) this.fail(`viewset '${name}' has no pk_field_name but serves ${needing.join(', ')}`);
+    }
+    const mixins: string[] = [];
+    const remaining = new Set(actions);
+    for (const [mixin, served] of MIXINS) {
+      if (served.every((action) => remaining.has(action))) {
+        mixins.push(mixin);
+        for (const action of served) remaining.delete(action);
+      }
+    }
+
+    const itemType = item ? this.typeFor(item, 'output') : 'unknown';
+    const factoryOptions: Record<string, string> = {};
+    const itemRecord = item ? this.recordOf(item) : null;
+    if (itemRecord) factoryOptions.record = itemRecord;
+    const parent = meta.parent;
+    return {
+      name,
+      className: `${identifier(name)}ApiBase`,
+      file: settings.out ?? `${kebabCase(name)}.gen.ts`,
+      transport,
+      basePath: this.stripPrefix(documentBasePath),
+      documentBasePath,
+      basePathParams,
+      pkFieldName,
+      itemType,
+      lookupType: null,
+      inputType: meta.input?.update
+        ? this.typeFor(meta.input.update, 'input')
+        : item
+          ? this.typeFor(item, 'input')
+          : null,
+      createType: meta.input?.create ? this.typeFor(meta.input.create, 'input') : null,
+      mixins,
+      factoryOptions,
+      methods,
+      extraMembers: [],
+      doc: parent ? `Mounted at \`${parent.mount}\` of the \`${parent.name}\` viewset.` : null,
+      exclude: false,
+      meta,
+    };
+  }
+
+  private checkMethodNames(viewset: string, methods: MethodModel[]): void {
+    const problems: string[] = [];
+    const seen = new Map<string, MethodModel>();
+    for (const method of methods) {
+      const where = `${method.httpMethod} ${method.documentPath} (${method.operationId ?? method.action})`;
+      const other = seen.get(method.name);
+      if (RESERVED_MEMBERS.has(method.name)) {
+        problems.push(`${where}: method name '${method.name}' is a ViewSet member`);
+      } else if (other) {
+        problems.push(
+          `${where}: method name '${method.name}' is also generated for ${other.httpMethod} ${other.documentPath}`,
+        );
+      }
+      seen.set(method.name, method);
+    }
+    if (problems.length) {
+      this.fail(`viewset '${viewset}': ${problems.join('; ')}. Name the method with client_name in @endpoint_docs`);
+    }
+  }
+
+  private parameters(operation: Record<string, any>): Record<string, any>[] {
+    return (operation.parameters ?? []).map((p: any) => {
+      const parameter = this.resolveComponent<Record<string, any> | undefined>(p, 'parameters');
+      if (!parameter) this.fail(`${operation.operationId ?? 'an operation'}: unresolved parameter ${p?.$ref}`);
+      return parameter;
+    });
+  }
+
+  private param(name: string, parameter: Record<string, any> | undefined): ParamModel {
+    return {
+      name,
+      identifier: identifier(name),
+      type: parameter?.schema ? this.typeFor(parameter.schema, 'input') : 'string | number',
+      required: parameter?.required ?? true,
+      doc: parameter?.description ?? parameter?.schema?.description ?? null,
+    };
+  }
+
+  /** A method for one operation; `basePath` is the viewset's document base path, `''` for an operation outside one. */
+  private method(
+    name: string,
+    path: string,
+    httpMethod: DocumentOperation['method'],
+    operation: Record<string, any>,
+    basePath: string,
+  ): MethodModel {
+    const parameters = this.parameters(operation);
+    const relative = path.slice(basePath.length);
+    const basePlaceholders = new Set(placeholders(basePath));
+    const pathParams = placeholders(relative)
+      .filter((param) => !basePlaceholders.has(param))
+      .map((param) =>
+        this.param(
+          param,
+          parameters.find((p) => p.in === 'path' && p.name === param),
+        ),
+      );
+    const query = parameters.filter((p) => p.in === 'query').map((p) => this.param(p.name, p));
+    return {
+      name,
+      httpMethod: httpMethod.toUpperCase() as MethodModel['httpMethod'],
+      path: basePath ? relative : this.stripPrefix(path),
+      documentPath: path,
+      pathParams,
+      query,
+      body: this.body(operation),
+      response: this.response(operation),
+      doc: operation.summary ?? null,
+      operationId: operation.operationId ?? null,
+      action: operation['x-viewset-action'] ?? null,
+      exclude: false,
+      operation,
+    };
+  }
+
+  private body(operation: Record<string, any>): MethodModel['body'] {
+    const body = this.resolveComponent<Record<string, any> | undefined>(operation.requestBody, 'requestBodies');
+    const content: Record<string, any> = body?.content ?? {};
+    const media = Object.keys(content);
+    if (!media.length) return null;
+    const required = body?.required === true;
+    const json = media.find(isJsonMedia);
+    if (json) return { type: this.typeFor(content[json].schema ?? {}, 'input'), kind: 'json', required };
+    if (media.some((m) => m === 'multipart/form-data' || m === 'application/x-www-form-urlencoded')) {
+      return { type: 'FormData', kind: 'form', required };
+    }
+    return { type: 'Blob', kind: 'blob', required };
+  }
+
+  private response(operation: Record<string, any>): MethodModel['response'] {
+    const status = Object.keys(operation.responses ?? {})
+      .filter((s) => /^2/.test(s))
+      .sort(compare)[0];
+    if (!status) return { kind: 'json', type: 'unknown', record: null };
+    const response = this.resolveComponent<Record<string, any>>(operation.responses[status], 'responses');
+    const content: Record<string, any> = response?.content ?? {};
+    const media = Object.keys(content).filter((m) => !this.config.exclude.contentTypes.includes(m));
+    const declaredVoid = operation['x-response'] === 'void' || response?.['x-response'] === 'void';
+    if (!media.length || declaredVoid) return { kind: 'void', type: 'void', record: null };
+    const json = media.find(isJsonMedia);
+    if (!json) return { kind: 'file', type: 'FileDownload', record: null };
+    const schema = content[json].schema;
+    if (isEmptySchema(schema)) return { kind: 'json', type: 'unknown', record: null };
+    return { kind: 'json', type: this.typeFor(schema, 'output'), record: this.recordOf(schema) };
+  }
+
+  private buildOperations(entries: DocumentOperation[]): MethodModel[] {
+    const operations: MethodModel[] = [];
+    const seen = new Map<string, string>();
+    for (const { path, method, operation } of entries) {
+      const viewset = typeof operation['x-viewset'] === 'string' ? operation['x-viewset'] : null;
+      if (this.isExcluded(operation, viewset)) continue;
+      const label = `${method.toUpperCase()} ${path}`;
+      const name = camelCase(operation.operationId ?? `${method}_${path}`);
+      const other = seen.get(name);
+      if (other || name === 'send' || name === 'constructor') {
+        this.fail(`${label}: operation name '${name}' is ${other ? `also generated for ${other}` : 'reserved'}`);
+      }
+      seen.set(name, label);
+      operations.push(this.method(name, path, method, operation, ''));
+    }
+    return operations;
+  }
+
+  private buildPlans(): RecordPlanModel[] {
+    const plans: RecordPlanModel[] = [];
+    for (const [schemaName, ref] of this.registered) {
+      const entries: [string, string][] = [];
+      for (const [field, property] of Object.entries<JsonSchema>(this.schemas[schemaName].properties ?? {})) {
+        const entry = this.planEntryOf(property, new Set([schemaName]));
+        if (entry) entries.push([field, entry]);
+      }
+      if (entries.length) plans.push({ className: ref.name, entries });
+    }
+    return plans.sort((a, b) => compare(a.className, b.className));
+  }
+}
+
+/** Code point order, independent of the locale. */
+export function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
