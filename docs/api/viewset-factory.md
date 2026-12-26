@@ -31,18 +31,36 @@ it types them, and it is handed to the proxy so the schema check can compare it 
 ## Signatures
 
 ```ts
-function restViewSet<T, L = LookupItem>(): <
-  PK extends PkFieldName<T> & keyof T,
-  D extends readonly ViewSetMixinClass[],
->(pkFieldName: PK, declares: D) => ViewSetClass<T, PK, D, RestProxyOptions, L>
+function restViewSet<T, L = LookupItem, TInput = T, TCreate = never>(): ViewSetFactory<T, L, TInput, TCreate, RestProxyOptions>;
+function muxwsViewSet<T, L = LookupItem, TInput = T, TCreate = never>(): ViewSetFactory<T, L, TInput, TCreate, MuxwsProxyOptions>;
 
-function muxwsViewSet<T, L = LookupItem>(): <
-  PK extends PkFieldName<T> & keyof T,
-  D extends readonly ViewSetMixinClass[],
->(pkFieldName: PK, declares: D) => ViewSetClass<T, PK, D, MuxwsProxyOptions, L>
+interface ViewSetFactory<T, L, TInput, TCreate, O extends ProxyBaseOptions> {
+  <PK extends PkFieldName<T> & keyof T, D extends readonly ViewSetMixinClass[]>(
+    pkFieldName: PK,
+    declares: D,
+    options?: ViewSetFactoryOptions<T, L>,
+  ): ViewSetClass<T, PK, D, O, L, TInput, CreateInput<TCreate, TInput, PK>>;
+  <D extends readonly ViewSetMixinClass[]>(
+    declares: D,
+    options?: ViewSetFactoryOptions<T, L>,
+  ): ViewSetClassWithoutPk<T, D, O, L>;
+}
+
+interface ViewSetFactoryOptions<T, L = LookupItem> {
+  record?: RecordSpec<T>;
+  lookupItem?: RecordSpec<L>;
+}
+
+/** `TCreate`, or `TInput` without the pk when `TCreate` is left at `never`. */
+type CreateInput<TCreate, TInput, PK extends PropertyKey> = [TCreate] extends [never] ? Omit<TInput, PK> : TCreate;
 ```
 
-`L` is the item type `lookup()` answers with, the BE viewset's `TLookupItem`.
+- `L` is the item type `lookup()` answers with, the BE viewset's `TLookupItem`.
+- `TInput` is the body of `update()`, `partialUpdate()` (`Partial<TInput>`) and the bulk updates; `TCreate` the body of
+  `create()` and `bulkCreate()`, by default `TInput` without the pk field. A [record class](#record-classes) with
+  getters needs `TInput`: `Omit<T, PK>` of a class keeps the getters as required properties.
+- The third argument names the [record classes](#record-classes) of the records and the lookup items.
+- Without the pk field, the [ViewSet has list actions only](#viewset-without-a-pk-field).
 
 Supporting types:
 
@@ -50,9 +68,9 @@ Supporting types:
 /** A mixin class: the runtime `actions` the schema check reads, and the type naming those actions. */
 type ViewSetMixinClass = ViewSetMixinDeclaration & (abstract new (...args: any[]) => object);
 
-/** The fields of `T` that could be a primary key — those whose type is string or number. */
+/** The fields of `T` that could be a primary key: writable, of type string or number (getters are readonly). */
 type PkFieldName<T> = Extract<
-  { [F in keyof T]-?: NonNullable<T[F]> extends KeyType ? F : never }[keyof T],
+  { [F in keyof T]-?: NonNullable<T[F]> extends KeyType ? (IsReadonly<T, F> extends true ? never : F) : never }[keyof T],
   string
 >;
 
@@ -65,18 +83,20 @@ type ViewSetClass<
   D extends readonly ViewSetMixinClass[],
   O extends ProxyBaseOptions,
   L = LookupItem,
+  TInput = T,
+  TCreate = Omit<TInput, PK>,
 > =
   // `[]` builds a ViewSet with no standard action; a list whose mixins name no action resolves to
   // its own error message, see TS2507 below.
   [D[number]] extends [never]
-    ? ViewSetClassOf<T, PK, D, O, L>
+    ? ViewSetClassOf<T, PK, D, O, L, TInput, TCreate>
     : [ActionsOf<D[number]>] extends [never]
       ? 'declares must name at least one action: pass the mixin classes themselves, unannotated'
-      : ViewSetClassOf<T, PK, D, O, L>;
+      : ViewSetClassOf<T, PK, D, O, L, TInput, TCreate>;
 
-type ViewSetClassOf<T, PK extends keyof T, D extends readonly ViewSetMixinClass[], O extends ProxyBaseOptions, L> = {
-  new (options: Omit<O, 'pkFieldName' | 'declares'>): ViewSetInternals &
-    ActionSurface<PkType<T, PK>, T, PK, ActionsOf<D[number]>, L> &
+type ViewSetClassOf<T, PK, D, O, L, TInput, TCreate> = {
+  new (options: Omit<O, 'pkFieldName' | 'declares' | 'record' | 'lookupItem'>): ViewSetInternals &
+    ActionSurface<PkType<T, PK>, T, PK, ActionsOf<D[number]>, L, TInput, TCreate> &
     ViewSetWatch<T, PkType<T, PK>> & { readonly pkFieldName: PK };
   readonly declares: FactoryDeclares<D>;
 };
@@ -84,6 +104,81 @@ type ViewSetClassOf<T, PK extends keyof T, D extends readonly ViewSetMixinClass[
 /** The factory's `declares`, branded so a subclass restating it fails on one line (TS2417). */
 type FactoryDeclares<D extends readonly ViewSetMixinClass[]> = { readonly [FACTORY_BUILT]: D };
 ```
+
+## Record classes
+
+A record class gives the records a ViewSet answers getters and methods. It has no constructor and no own fields: a
+decoded record gets its prototype (`Object.setPrototypeOf`), without a copy, so `JSON.stringify` and the record's own
+keys stay as decoded, `instanceof` holds, and a Vue `ref` or `reactive` keeps the instance.
+
+```ts
+import { materialize, registerRecordPlan, restViewSet, ViewSetMixin, type LookupItem } from '@dynamicforms/fastapi-viewsets';
+
+class EmailRecord {
+  declare id: number;
+  declare email: string;
+  declare primary: boolean;
+}
+class Email extends EmailRecord {
+  get isPrimary(): boolean {
+    return this.primary;
+  }
+}
+interface EmailInput { id: number; email: string; primary: boolean }
+
+class EmailApi extends restViewSet<Email, LookupItem, EmailInput>()('id', [ViewSetMixin], { record: Email }) {
+  resend(pk: number) {
+    return this.request<Email>('POST', `/${pk}/resend`, { record: Email });
+  }
+}
+```
+
+- Fields are `declare`d: under `useDefineForClassFields` a field written `email!: string` would never be assigned, and
+  a class field initialiser does not run. `#private` members throw through a Vue proxy (`TypeError`).
+- `record` and `lookupItem` materialize the answers of `list()`, `listPage()` and `listCursor()` (`results`),
+  `retrieve()`, `create()`, `bulkCreate()`, `update()`, `partialUpdate()`, `bulkUpdate()`, `bulkPartialUpdate()`,
+  `lookup()` and `lookupPage()` (`items`), on either transport. `watch()` with `fetch: true` reads through `retrieve()`,
+  a `FetchRows` function through the ViewSet it calls.
+- A custom endpoint passes `record` in its `RequestOptions`; a `request()` without it answers plain objects.
+  `responseType: 'blob'` takes no `record`.
+- `null`, `undefined` and primitives are left as they are; an array is materialized element by element.
+- `RecordSpec<T>` is a class (declared with `class`; its prototype is set) or a function `(raw) => T` (called per
+  object, its result replaces the object).
+- `materialize(data, plan)` does the same for data from another source (a cache, a copy). A copy made with `{ ...row }`,
+  `structuredClone()` or a JSON round trip loses the prototype.
+
+### Nested records
+
+`registerRecordPlan(cls, fields)` names the nested fields of a class; a function as `fields` is called on the first
+materialization, so the plan may name classes declared after it. A subclass without its own plan uses its nearest
+ancestor's.
+
+```ts
+type MaterializePlan =
+  | RecordSpec                                               // the value is that record
+  | { readonly values: MaterializePlan }                     // a map (additionalProperties): each value
+  | { readonly discriminator: string; readonly mapping: Readonly<Record<string, MaterializePlan>> };  // a union
+
+registerRecordPlan(Account, () => ({
+  emails: Email,                                   // Email[]: an array is materialized element by element
+  phones: { values: Phone },                       // Record<string, Phone>
+  contact: { discriminator: 'kind', mapping: { email: Email, phone: Phone } },
+}));
+```
+
+A union member with a discriminator value `mapping` does not name is left as decoded. One decoded object materialized
+by two plans keeps the class of the last one.
+
+## ViewSet without a pk field
+
+```ts
+class BalanceApi extends restViewSet<Balance>()([ListMixin], { record: Balance }) {}
+```
+
+Without the pk field the class declares list mixins (`ListMixin`, `PaginatedListMixin`, `CursorListMixin`) and custom
+endpoints only; any other mixin resolves to
+`'a ViewSet without a pk field declares list actions only: pass the pk field name first'` (TS2507). It has no
+`pkFieldName` and no `watch()`; `watch()` called anyway throws.
 
 ## Why the call is curried
 
@@ -106,7 +201,8 @@ way to have both.
 
 ## Constructor options
 
-The returned class binds `pkFieldName` and `declares` itself, so its constructor takes what is left:
+The returned class binds `pkFieldName`, `declares`, `record` and `lookupItem` itself, so its constructor takes what is
+left:
 
 ```ts
 // restViewSet
@@ -148,7 +244,7 @@ interface Options {
 
 ## watch()
 
-Every class the factory builds has `watch(options)`, whatever `declares` holds, typed as
+Every class the factory builds with a pk field has `watch(options)`, whatever `declares` holds, typed as
 `ViewSetWatch<T, PkType<T, PK>>`: `onChange` receives `RecordsChanged<T, PkType<T, PK>>`. It
 subscribes `basePath` to `records_changed` on the `events` client of the options; without one, a
 `muxwsViewSet` class uses the client registered for its peer, and a `restViewSet` class throws. With
@@ -221,7 +317,7 @@ class ItemDbApi extends restViewSet<Item>()('id', [CursorListMixin, RetrieveMixi
 | `TS2339` | `api.create(...)` on a ViewSet that did not declare `create` | *Property 'create' does not exist on type 'ItemApi'.* The action is not in the declaration, so it is not on the type — caught at compile time rather than as a 404 at runtime. |
 | `TS2339` | `this.http` in a factory-built class body | *Property 'http' does not exist on type 'ItemApi'.* Extend `RestProxyImpl` for direct axios access. |
 | `TS2345` | `restViewSet<Item>()('nope', [...])` | *Argument of type '"nope"' is not assignable to parameter of type '"name" \| "id"'.* The pk field must exist on the model and be a `string` or `number` field — a `string[]` field is rejected the same way. |
-| `TS2353` | `new ItemApi({ basePath: '/items', pkFieldName: 'id' })` | *'pkFieldName' does not exist in type `Omit<RestProxyOptions, "pkFieldName" \| "declares">`.* Both are bound by the factory; passing them again is an error. The same applies to `declares`. |
+| `TS2353` | `new ItemApi({ basePath: '/items', pkFieldName: 'id' })` | *'pkFieldName' does not exist in type ….* The factory binds `pkFieldName`, `declares`, `record` and `lookupItem`; passing them to the constructor is an error. |
 | `TS2417` | `static declares = [...]` on a subclass of a factory-built class | *Class static side incorrectly extends base class static side.* `declares` is pinned to the tuple the factory was given. Call the factory again with the smaller list instead of restating it. |
 | `TS2507` | `declares` is an array annotated `ViewSetMixinClass[]`, which erases which mixins are in it | *Type `'declares must name at least one action: pass the mixin classes themselves, unannotated'` is not a constructor function type.* The message is the return type: a ViewSet with no actions would otherwise be built without complaint. An empty literal, `[]`, is accepted: it builds a ViewSet with custom endpoints only. |
 | `TS2558` | `restViewSet<Item, 'id', [...]>(...)` | *Expected 1 type arguments, but got 3.* The call is curried; see [above](#why-the-call-is-curried). |

@@ -97,8 +97,19 @@ export {
   ViewSetRequestError,
 } from './proxy-base';
 
-export type { PkFieldName, ViewSetClass, ViewSetMixinClass } from './viewset';
+export type {
+  CreateInput,
+  PkFieldName,
+  ViewSetClass,
+  ViewSetClassWithoutPk,
+  ViewSetFactory,
+  ViewSetFactoryOptions,
+  ViewSetMixinClass,
+} from './viewset';
 export { muxwsViewSet, restViewSet } from './viewset';
+
+export type { MaterializePlan, RecordFieldPlans, RecordSpec } from './record';
+export { materialize, registerRecordPlan } from './record';
 
 export type { RestProxy, RestProxyOptions } from './rest-proxy';
 export { route_rest, RestProxyImpl } from './rest-proxy';

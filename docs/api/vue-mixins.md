@@ -115,10 +115,12 @@ interface RequestOptions {
   onUploadProgress?: (loaded: number, total: number | undefined) => void;
   /** Default 'json'. With 'blob' (REST only) the call resolves to a FileDownload. */
   responseType?: 'json' | 'blob';
+  /** The decoded body is materialized by this plan before the call resolves; see Record classes. */
+  record?: MaterializePlan;
 }
 
-/** The options of a call that answers with a file. */
-type BlobRequestOptions = RequestOptions & { responseType: 'blob' };
+/** The options of a call that answers with a file; it takes no `record`. */
+type BlobRequestOptions = Omit<RequestOptions, 'record'> & { responseType: 'blob'; record?: never };
 
 /** The response shapes of `GET {basePath}`, as the BE names them in `X-List-Shape`. */
 type ListShape = 'plain' | 'paginated' | 'cursor';

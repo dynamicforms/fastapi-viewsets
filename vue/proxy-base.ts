@@ -31,6 +31,7 @@ import type {
   PaginatedListMixin,
   ListDefaultSort,
 } from './mixins';
+import { materialize, type MaterializePlan, type RecordSpec } from './record';
 import { parseSort, type SortState } from './sort';
 
 export { ViewSetRequestError } from './errors';
@@ -42,7 +43,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type QueryParams = Record<string, string | number | boolean | null | undefined | Array<string | number>>;
 
 /** Options of a `request()` call that downloads a file. */
-export type BlobRequestOptions = RequestOptions & { responseType: 'blob' };
+export type BlobRequestOptions = Omit<RequestOptions, 'record'> & { responseType: 'blob'; record?: never };
 
 /** Options of one `request()` call. */
 export interface RequestOptions {
@@ -78,6 +79,8 @@ export interface RequestOptions {
    * listener that follows the work behind a call (e.g. a server-side operation) leaves the call out. Default true.
    */
   tracked?: boolean;
+  /** The decoded body is materialized by this plan before the call resolves; see record.ts. Not for `'blob'`. */
+  record?: MaterializePlan;
 }
 
 /** The response shapes of `GET {basePath}`, as the BE names them in `X-List-Shape`. */
@@ -284,6 +287,10 @@ export interface ProxyBaseOptions {
    * Mount prefix. Default `basePath`.
    */
   topic?: string;
+  /** The record class (or function) of the ViewSet's records: list, retrieve and write answers become records. */
+  record?: RecordSpec;
+  /** The same for `lookup()` items. */
+  lookupItem?: RecordSpec;
 }
 
 /**
@@ -348,6 +355,12 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   /** `ProxyBaseOptions.topic`. */
   protected readonly topicOption?: string;
 
+  /** `ProxyBaseOptions.record`. */
+  protected readonly recordOption?: RecordSpec;
+
+  /** `ProxyBaseOptions.lookupItem`. */
+  protected readonly lookupItemOption?: RecordSpec;
+
   /** The BE schema, once fetched; see `schemaDocument()`. */
   private schemaRequest?: Promise<SchemaDocument>;
 
@@ -356,8 +369,8 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
   /**
    * Binds every method of the class chain, subclass included, to put its call's `key` on the returned
-   * promise, and wraps the transport's `request()` method to start the schema check on the first call. A
-   * `request` class field replaces the wrapper.
+   * promise, and wraps the transport's `request()` method to start the schema check on the first call and to
+   * materialize the body by `RequestOptions.record`. A `request` class field replaces the wrapper.
    */
   protected constructor(options: ProxyBaseOptions) {
     super(options.basePath);
@@ -367,12 +380,21 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
     this.repeatOptions = options.repeat;
     this.eventClientOption = options.events;
     this.topicOption = options.topic;
+    this.recordOption = options.record;
+    this.lookupItemOption = options.lookupItem;
     bindCallKeys(this, Object.prototype);
     const send = this.request;
     Object.defineProperty(this, 'request', {
       value: function <R>(this: ViewSetProxyBase<K, T, PK>, ...args: Parameters<typeof send>): ViewSetCall<R> {
         void this.ensureSchemaCheck();
-        return send.apply(this, args) as ViewSetCall<R>;
+        const call = send.apply(this, args) as ViewSetCall<R>;
+        const options = args[2] as RequestOptions | undefined;
+        const plan = options?.responseType === 'blob' ? undefined : options?.record;
+        if (!plan) return call;
+        return Object.assign(
+          call.then((body) => materialize<R>(body, plan)),
+          { key: call.key },
+        );
       },
       writable: true,
       configurable: true,
@@ -558,6 +580,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
    * `fetch` function, as background calls.
    */
   watch(options: WatchOptions<T, K>): EventSubscription {
+    if (!this.pkFieldName) throw new Error(`[ViewSet ${this.basePath}] watch() needs the ViewSet's pk field`);
     const client = this.eventClient();
     void this.ensureSchemaCheck();
     return watchRecords<T, K>(
@@ -572,11 +595,11 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   create(data: Omit<T, PK>): ViewSetActionCall<T> {
-    return this.request<T>('POST', '', { body: data });
+    return this.request<T>('POST', '', { body: data, record: this.recordOption });
   }
 
   bulkCreate(data: Omit<T, PK>[]): ViewSetActionCall<T[]> {
-    return this.request<T[]>('POST', '/bulk', { body: data });
+    return this.request<T[]>('POST', '/bulk', { body: data, record: this.recordOption });
   }
 
   /**
@@ -587,6 +610,8 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
     const body = await this.request<unknown>('GET', '', { query, headers: { 'X-List-Shape': shape } });
     const received = listShapeOf(body);
     if (received !== shape) throw new ListShapeMismatchError(shape, received);
+    if (this.recordOption)
+      materialize(shape === 'plain' ? body : (body as { results: unknown[] }).results, this.recordOption);
     return body as R;
   }
 
@@ -640,23 +665,23 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   retrieve(pk: K): ViewSetActionCall<T> {
-    return this.request<T>('GET', `/${pk}`);
+    return this.request<T>('GET', `/${pk}`, { record: this.recordOption });
   }
 
   update(pk: K, data: T): ViewSetActionCall<T> {
-    return this.request<T>('PUT', `/${pk}`, { body: data });
+    return this.request<T>('PUT', `/${pk}`, { body: data, record: this.recordOption });
   }
 
   partialUpdate(pk: K, data: Partial<T>): ViewSetActionCall<T> {
-    return this.request<T>('PATCH', `/${pk}`, { body: data });
+    return this.request<T>('PATCH', `/${pk}`, { body: data, record: this.recordOption });
   }
 
   bulkUpdate(records: Record<K, T>): ViewSetActionCall<T[]> {
-    return this.request<T[]>('PUT', '/bulk', { body: records });
+    return this.request<T[]>('PUT', '/bulk', { body: records, record: this.recordOption });
   }
 
   bulkPartialUpdate(records: Record<K, Partial<T>>): ViewSetActionCall<T[]> {
-    return this.request<T[]>('PATCH', '/bulk', { body: records });
+    return this.request<T[]>('PATCH', '/bulk', { body: records, record: this.recordOption });
   }
 
   destroy(pk: K): ViewSetActionCall<DestroyReturnData<K>> {
@@ -669,7 +694,11 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
   /** `I` is the BE viewset's lookup item type; a factory-built ViewSet takes it from `restViewSet<T, L>()`. */
   lookup<I = LookupItem>(params?: LookupParams, options?: LookupOptions): ViewSetActionCall<I[]> {
-    return this.request<I[]>('GET', '/lookup', { query: params, onResponseHeaders: options?.onResponseHeaders });
+    return this.request<I[]>('GET', '/lookup', {
+      query: params,
+      onResponseHeaders: options?.onResponseHeaders,
+      record: this.lookupItemOption,
+    });
   }
 
   /**
