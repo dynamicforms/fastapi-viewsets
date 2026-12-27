@@ -109,7 +109,7 @@ export type {
 } from './viewset';
 export { muxwsViewSet, restViewSet } from './viewset';
 
-export type { MaterializePlan, RecordFieldPlans, RecordSpec } from './record';
+export type { BodyOf, MaterializePlan, RecordFieldPlans, RecordSpec } from './record';
 export { materialize, registerRecordPlan } from './record';
 
 export type { RestProxy, RestProxyOptions } from './rest-proxy';

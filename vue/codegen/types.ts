@@ -198,7 +198,8 @@ export interface RecordModel {
   name: string;
   /**
    * `class`: record class with `declare` fields (and `static fields` with `fieldMeta`); `interface`: `-Input`, `NoPK`
-   * and `Partial` schemas; `enum`: `as const` object and union (`x-enum-varnames`); `alias`: `type X = …`.
+   * and `Partial` schemas, derived from the record class with `BodyOf`; `enum`: `as const` object and union
+   * (`x-enum-varnames`); `alias`: `type X = …`.
    */
   kind: 'class' | 'interface' | 'enum' | 'alias';
   doc: string | null;

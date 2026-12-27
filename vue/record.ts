@@ -34,6 +34,16 @@ export type MaterializePlan =
 /** The nested fields of a record class: field name → plan. Fields not listed are left as decoded. */
 export type RecordFieldPlans = Readonly<Record<string, MaterializePlan>>;
 
+/**
+ * The fields of the record type `R` as a request body sends them: the keys `Required` as `R` declares them, every
+ * other key optional, the keys `Omitted` left out. The code generator declares the `Body`, `NoPK` and `Partial` types
+ * with it; the fields keep the documentation of `R`.
+ */
+export type BodyOf<R, Required extends keyof R = never, Omitted extends keyof R = never> = Partial<
+  Omit<R, Required | Omitted>
+> &
+  Pick<R, Exclude<Required, Omitted>>;
+
 type ClassLike = abstract new (...args: never[]) => unknown;
 
 const registeredPlans = new WeakMap<object, RecordFieldPlans | (() => RecordFieldPlans)>();

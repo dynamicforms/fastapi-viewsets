@@ -112,11 +112,11 @@ REST `/schema` operation and is refused.
 ## Output
 
 `records.ts` holds the component schemas. An object schema becomes a record class, `-Input`, `NoPK` and `Partial`
-schemas become interfaces, an enum with `x-enum-varnames` an `as const` object with its union type, any other schema a
-type alias. `X-Output` is named as `X`, `X-Input` as `XInput`. A record class is named `<X>Record` (a name ending in
-`Record` is kept); the derived types use the schema's base name without that suffix: `XNoPK`, `XPartial`, `XInput`
-and `XBody` for the record class `XRecord` (`BillingRecordNoPK` for `BillingRecord`). Two schemas producing one name
-stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
+schemas become types ([Derived types](#derived-types)), an enum with `x-enum-varnames` an `as const` object with its
+union type, any other schema a type alias. `X-Output` is named as `X`, `X-Input` as `XInput`. A record class is named
+`<X>Record` (a name ending in `Record` is kept); the derived types use the schema's base name without that suffix:
+`XNoPK`, `XPartial`, `XInput` and `XBody` for the record class `XRecord` (`BillingRecordNoPK` for `BillingRecord`).
+Two schemas producing one name stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
 `CursorPage_X_` wrappers are not declared: they are `X[]`, `PaginatedList<X>` and `CursorPage<X>`.
 
 ```ts
@@ -226,7 +226,7 @@ has no getters, so it is not an instance of `Email`. The factory's generics are 
 | `TCreate` | `input.create` (`XNoPK` when `route_viewset(pk_field_name=)` names the pk field) | `create()`, `bulkCreate()` |
 
 `X-Input` schemas (pydantic's input variant of a model with different input and output types, such as `Decimal`) are
-the `XInput` interfaces; without one the input type is the generated `XRecord`, or `XBody` (below).
+the `XInput` types; without one the input type is the generated `XRecord`, or `XBody` (below).
 
 ### Answers and request bodies
 
@@ -245,16 +245,31 @@ export class EmailRecord {
 }
 
 /** `EmailRecord` in a request body: the fields outside `required` may be left out. */
-export type EmailBody = {
-  email: string;
-  verified?: boolean;
-};
+export type EmailBody = BodyOf<EmailRecord, 'email'>;
 ```
 
 `XBody` types the fields holding nested schemas with their `Body` types, the record class with their record classes
 and the registered classes.
 Set `answersRequired: false` for an application whose answers leave fields out (`response_model_exclude_unset`,
 `response_model_exclude_none`, `response_model_exclude_defaults`).
+
+### Derived types
+
+`XBody`, `XNoPK`, `XPartial` and `XInput` are declared with the library type
+[`BodyOf<R, Required, Omitted>`](../api/viewset-factory#bodyof): the fields of `R` with the keys `Required` as `R` declares
+them, every other key optional and the keys `Omitted` left out. `XBody` derives from `XRecord`; `XNoPK`, `XPartial` and
+`XInput` from `XBody`, or from `XRecord` without one. A field typed or documented otherwise than in `R`, or required
+where `R` has it optional, is omitted and declared after `&`; the fields keep the documentation of `R`:
+
+```ts
+export type AccountBody = BodyOf<AccountRecord, 'name', 'emails'> & {
+  emails: EmailBody[];
+};
+export type AccountNoPK = BodyOf<AccountBody, 'name', 'id'>;
+```
+
+A type with a field `R` does not have, a type that would have more lines derived than with every field written out,
+and the `XBody` of a class a plugin added members to are written out in full.
 
 ## Plugins
 

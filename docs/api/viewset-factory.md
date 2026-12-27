@@ -169,6 +169,18 @@ registerRecordPlan(Account, () => ({
 A union member with a discriminator value `mapping` does not name is left as decoded. One decoded object materialized
 by two plans keeps the class of the last one.
 
+### BodyOf
+
+```ts
+type BodyOf<R, Required extends keyof R = never, Omitted extends keyof R = never> =
+  Partial<Omit<R, Required | Omitted>> & Pick<R, Exclude<Required, Omitted>>;
+```
+
+The fields of the record type `R` as a request body sends them: the keys `Required` as `R` declares them, every other
+key optional, the keys `Omitted` left out; the fields keep the documentation of `R`. The code generator declares the
+`XBody`, `XNoPK`, `XPartial` and `XInput` types with it ([Derived types](../guide/code-generation#derived-types)).
+`R` is a type with fields only: on a class with getters or methods they become optional keys of the body.
+
 ## ViewSet without a pk field
 
 ```ts

@@ -69,7 +69,7 @@ describe('klubis document, level 1', () => {
     expect(undeclared).toEqual([]);
     expect(records).not.toMatch(/ListOf|PaginatedList_|CursorPage_/);
     expect(records).toContain('export class BillingRecord {');
-    expect(records).toContain('export interface BillingRecordInput {');
+    expect(records).toContain('export type BillingRecordInput = BodyOf<');
     expect(records).toContain('export type AttendanceState = 1 | 2 | 3;');
   });
 

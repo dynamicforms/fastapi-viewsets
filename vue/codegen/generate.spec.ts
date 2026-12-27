@@ -157,11 +157,14 @@ describe('records', () => {
     expect(records).toContain('export class EmailRecord {\n  declare email: string;\n  declare verified: boolean;\n');
     expect(records).toContain(
       '/** `EmailRecord` in a request body: the fields outside `required` may be left out. */\n' +
-        'export type EmailBody = {\n  email: string;\n  verified?: boolean;\n};',
+        "export type EmailBody = BodyOf<EmailRecord, 'email'>;",
     );
     // record class fields name the record classes, Body fields the Body types of nested schemas
     expect(records).toContain('  declare emails: EmailRecord[];\n  declare address: AddressRecord;');
-    expect(records).toContain('  emails: EmailBody[];\n  address?: AddressBody;');
+    expect(records).toContain(
+      "export type AccountBody = BodyOf<AccountRecord, 'id' | 'name', 'emails' | 'address'> & {\n" +
+        '  emails: EmailBody[];\n  address?: AddressBody;\n};',
+    );
     // a schema only sent keeps its optional fields and gets no Body type
     expect(records).toContain('export class ApprovalRecord {\n  declare comment?: string;');
     expect(records).not.toContain('ApprovalBody');
@@ -171,11 +174,14 @@ describe('records', () => {
     // with answersRequired: false only a schema holding a registered class gets a Body type
     const optional = await file('records.ts', { answersRequired: false }, writing);
     expect(optional).not.toContain('EmailBody');
-    expect(optional).toContain('export type AddressBody = {\n  street?: string;\n  tag?: TagRecord;\n};');
+    expect(optional).toContain(
+      "export type AddressBody = BodyOf<AddressRecord, never, 'tag'> & {\n  tag?: TagRecord;\n};",
+    );
     // the item schema of a viewset sending no record is not sent
     expect(await file('records.ts')).not.toContain('Body');
     expect(await file('accounts/email.gen.ts')).toContain('restViewSet<EmailRecord>()');
-  });
+    expect(diagnosticsOf(await files({ recordClasses: {} }, writing))).toEqual([]);
+  }, 60_000);
 
   it('types an alias in an answer with the record classes and a schema only sent with the Body types', async () => {
     const output = await files({}, (doc) => {
@@ -222,6 +228,52 @@ describe('records', () => {
     expect(records).toContain('export type FolderBody = {\n  child: SubfolderBody;\n  meta: MetaBody;\n};');
     expect(records).toContain('export type SubfolderBody = {\n  folder: FolderBody;\n};');
   });
+
+  it('derives NoPK and Partial types from the Body type, Body types from the record class', async () => {
+    const output = await files({ recordClasses: {} }, (doc) => {
+      const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+      const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
+      const fields = {
+        name: { type: 'string', description: 'The name.' },
+        note: { anyOf: [{ type: 'string' }, { type: 'null' }], description: 'A note.' },
+        size: { type: 'integer', description: 'The size.' },
+      };
+      Object.assign(doc.components.schemas, {
+        Widget: {
+          type: 'object',
+          properties: { id: { type: 'integer', description: "The widget's id." }, ...fields },
+          required: ['id', 'name'],
+        },
+        WidgetNoPK: { type: 'object', properties: fields, required: ['name'] },
+        WidgetPartial: { type: 'object', properties: fields },
+      });
+      const write = (operationId: string, body: string) => ({
+        operationId,
+        requestBody: json(ref(body)),
+        responses: { '200': json(ref('Widget')) },
+      });
+      doc.paths['/api/widgets'] = { post: write('create_widget', 'WidgetNoPK') };
+      doc.paths['/api/widgets/{id}'] = {
+        put: write('update_widget', 'Widget'),
+        patch: write('patch_widget', 'WidgetPartial'),
+      };
+    });
+    const records = output.get('records.ts')!;
+    expect(records).toContain("export type WidgetBody = BodyOf<WidgetRecord, 'id' | 'name'>;");
+    expect(records).toContain("export type WidgetNoPK = BodyOf<WidgetBody, 'name', 'id'>;");
+    expect(records).toContain("export type WidgetPartial = BodyOf<WidgetBody, never, 'id'>;");
+    expect(records).toContain("import type { BodyOf } from '@dynamicforms/fastapi-viewsets';");
+    const use = [
+      "import type { WidgetNoPK, WidgetPartial } from './records';",
+      "export const created: WidgetNoPK = { name: 'a', note: null };",
+      'export const patched: WidgetPartial = { size: 2 };',
+      '// @ts-expect-error the create body has no id',
+      "export const withId: WidgetNoPK = { id: 1, name: 'a' };",
+      '// @ts-expect-error name is required',
+      'export const nameless: WidgetNoPK = {};',
+    ].join('\n');
+    expect(diagnosticsOf(new Map([...output, ['use.ts', use]]))).toEqual([]);
+  }, 60_000);
 
   it('emits enums with x-enum-varnames as const objects, others and inline enums as unions (6l)', async () => {
     const records = await file('records.ts');

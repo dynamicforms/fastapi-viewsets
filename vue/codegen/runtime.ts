@@ -33,6 +33,7 @@ export const LIBRARY_VALUES = [
 
 /** Library exports the generated code imports as types. */
 export const LIBRARY_TYPES = [
+  'BodyOf',
   'CursorPage',
   'FileDownload',
   'HttpMethod',
@@ -53,6 +54,9 @@ export const FACTORY_LOOKUP_ITEM = 'lookupItem';
 
 /** The `RequestOptions` key that materializes a response: a class or a `(raw) => T` function. */
 export const REQUEST_RECORD = 'record';
+
+/** `BodyOf<R, Required, Omitted>`: the generated `Body`, `NoPK` and `Partial` types derived from a record class. */
+export const BODY_OF = 'BodyOf';
 
 /** `materialize(data, entry)`: applies a record plan entry to data from another source. */
 export const MATERIALIZE = 'materialize';
