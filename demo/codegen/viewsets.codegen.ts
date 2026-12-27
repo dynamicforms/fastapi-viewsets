@@ -1,9 +1,8 @@
-// The generator configuration of the demo backend's OpenAPI document; CI checks that openapi.json and generated/
-// are up to date.
+// The generator configuration of the demo backend; CI checks that generated/ is up to date.
 import { defineCodegenConfig, eventsPlugin, lookupPlugin } from '@dynamicforms/fastapi-viewsets/codegen';
 
 export default defineCodegenConfig({
-  schema: 'openapi.json',
+  schema: { command: 'uv run fastapi-viewsets openapi dump --app demo.backend.main:app', cwd: '../..' },
   out: 'generated',
   viewsets: {
     MusicTrack: { out: 'music-track.gen.ts', transport: 'rest' },

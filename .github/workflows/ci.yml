@@ -50,8 +50,6 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
-      # the demo backend's OpenAPI document that demo/codegen generates from
-      - run: uv run fastapi-viewsets openapi dump --app demo.backend.main:app --out demo/codegen/openapi.json --check
       - run: uv build
 
   node:
@@ -62,6 +60,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      # demo/codegen runs the demo backend's `fastapi-viewsets openapi dump`
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
       - run: npm ci
       - run: npm run lint
       - run: npm test
