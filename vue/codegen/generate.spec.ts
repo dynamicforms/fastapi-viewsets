@@ -336,7 +336,7 @@ describe('viewset clients', () => {
 
   it('answers void for 204 and x-response void, unknown for an untyped JSON body (2e, 6i)', async () => {
     const item = await file('item.gen.ts');
-    expect(item).toContain("this.request<void>('POST', `/${pk}/approve`");
+    expect(item).toContain("this.request<void>('POST', `/${encodeURIComponent(pk)}/approve`");
     expect(item).toContain("this.request<void>('POST', '/dismiss', options)");
     expect(item).toContain("this.request<unknown>('GET', '/stats', options)");
   });
@@ -359,10 +359,12 @@ describe('viewset clients', () => {
   it('puts base path parameters on static basePath(), not on the methods (6d)', async () => {
     const email = await file('accounts/email.gen.ts');
     expect(email).toContain(
-      '  static basePath(params: { account_pk: number }): string {\n    return `/accounts/${params.account_pk}/email`;',
+      '  static basePath(params: { account_pk: number }): string {\n' +
+        '    return `/accounts/${encodeURIComponent(params.account_pk)}/email`;',
     );
     expect(email).toContain(
-      "  resend(pk: string, options?: RequestOptions) {\n    return this.request<EmailRecord>('POST', `/${pk}/resend`",
+      '  resend(pk: string, options?: RequestOptions) {\n' +
+        "    return this.request<EmailRecord>('POST', `/${encodeURIComponent(pk)}/resend`",
     );
   });
 
@@ -434,7 +436,7 @@ describe('viewset clients', () => {
     expect(item).toContain(
       '  approve(pk: number, options_: string, body?: ApprovalRecord, options?: RequestOptions) {',
     );
-    expect(item).toContain('`/${pk}/approve/${options_}`');
+    expect(item).toContain('`/${encodeURIComponent(pk)}/approve/${encodeURIComponent(options_)}`');
   });
 
   it('uses the configured transport and leaves out operations it does not route, with a warning (5c)', async () => {
@@ -561,6 +563,11 @@ describe('built-in plugins', () => {
         "  static topic(): string {\n    return '/api/items';\n  }",
     );
     expect(await file('balance.gen.ts', { plugins: [eventsPlugin()] })).not.toContain('topic');
+    // the BE compares the topic with the decoded request path: its parameters are not percent-encoded
+    const email = await file('accounts/email.gen.ts', { plugins: [eventsPlugin()] }, (doc) => {
+      doc.paths['/api/accounts/{account_pk}/email/schema'].get['x-viewset'].events = {};
+    });
+    expect(email).toContain('    return `/api/accounts/${params.account_pk}/email`;');
   });
 });
 

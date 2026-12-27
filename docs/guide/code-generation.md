@@ -154,15 +154,16 @@ export class ProfileEmailApiBase extends restViewSet<Email, LookupItem, EmailBod
   body (`XNoPK`), the class attribute keeps it there and still names it in `x-viewset.pk_field_name`.
 - A custom action is a method named `x-viewset-method`, or `x-viewset-action` in camelCase. A mixin action keeps the
   mixin's method; its `x-viewset-method` is ignored with a warning. Its arguments are the path
-  parameters in path order (a path parameter named `body`, `query` or `options` gets a trailing `_`), `body`
+  parameters in path order (a path parameter named `body`, `query` or `options` gets a trailing `_`; the path holds
+  it percent-encoded with `encodeURIComponent()`), `body`
   (`FormData` for a multipart body), `query` and `options`. A file answer is a
   `FileDownload` (`responseType: 'blob'`; its `options` are `Omit<RequestOptions, 'record'>`); a 204 or
   `x-response: "void"` answer is `void`, an untyped JSON answer `unknown`.
 - A method named like a ViewSet member (`list`, `watch`, `request`, `basePath` …) or like another method of the
   viewset stops the generator; `client_name` in `@endpoint_docs` names it.
-- Parameters of the base path (`/accounts/{account_pk}/email`) are the arguments of `static basePath(params)`; the
-  application passes its result as the `basePath` option. `{pk}` in the base path of a viewset with pk paths is
-  refused.
+- Parameters of the base path (`/accounts/{account_pk}/email`) are the arguments of `static basePath(params)`,
+  percent-encoded; the application passes its result as the `basePath` option. `{pk}` in the base path of a viewset
+  with pk paths is refused.
 
 `operations.ts` exports `class Operations`, one method per operation outside a viewset (named after its
 `operationId`), over a `send(method, path, options)` function the application provides.
@@ -244,7 +245,9 @@ Set `answersRequired: false` for an application whose answers leave fields out (
 
 A plugin is an object with a `name` and optional points; `plugins` runs them in list order, and a plugin factory
 returns such an object (`lookupPlugin()`). The built-in plugins use the same points: `lookupPlugin()` types `lookup()`
-with `x-viewset.lookup_item`, `eventsPlugin()` adds `static topic(params)` to viewsets publishing change events.
+with `x-viewset.lookup_item`, `eventsPlugin()` adds `static topic(params)` to viewsets publishing change events (with
+the parameters as given: the BE compares the topic with the decoded request path). `staticPathMethod(name, doc, path,
+params, { encode })` writes such a member; `encode: false` leaves the parameters unencoded.
 
 | Point | Receives | Use |
 | --- | --- | --- |

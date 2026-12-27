@@ -188,11 +188,20 @@ function indent(code: string, prefix: string): string {
 // Methods
 // ---------------------------------------------------------------------------
 
-function pathExpression(path: string, params: ParamModel[]): string {
+/**
+ * `path` as a TS expression, each `{param}` the value `reference` names, percent-encoded unless `encode` is false.
+ */
+function pathExpression(
+  path: string,
+  params: ParamModel[],
+  reference: (param: ParamModel | undefined, name: string) => string = (param, name) => param?.identifier ?? name,
+  encode = true,
+): string {
   if (!/\{[^}]+\}/.test(path)) return quote(path);
-  const identifiers = new Map(params.map((p) => [p.name, p.identifier]));
+  const byName = new Map(params.map((p) => [p.name, p]));
   const template = path.replace(/[`\\$]/g, '\\$&').replace(/\{([^}]+)\}/g, (_, name: string) => {
-    return `\${${identifiers.get(name) ?? name}}`;
+    const value = reference(byName.get(name), name);
+    return `\${${encode ? `encodeURIComponent(${value})` : value}}`;
   });
   return `\`${template}\``;
 }
@@ -272,15 +281,21 @@ function typeArguments(viewset: ViewSetModel): string {
 }
 
 /**
- * A static class member `name(params)` returning `path` with its `{param}` placeholders taken from `params`; used for
- * the base path and by plugins for other paths of the viewset.
+ * A static class member `name(params)` returning `path` with its `{param}` placeholders taken from `params`,
+ * percent-encoded unless `encode` is false (a path compared with the decoded request path, such as an events topic);
+ * used for the base path and by plugins for other paths of the viewset.
  */
-export function staticPathMethod(name: string, doc: string, path: string, params: ParamModel[]): string {
+export function staticPathMethod(
+  name: string,
+  doc: string,
+  path: string,
+  params: ParamModel[],
+  { encode = true }: { encode?: boolean } = {},
+): string {
   const paramType = `{ ${params.map((p) => `${key(p.name)}: ${p.type}`).join('; ')} }`;
-  const expression = pathExpression(path, params).replace(/\$\{([^}]+)\}/g, (_, id: string) => {
-    const param = params.find((p) => p.identifier === id);
-    return `\${params${param && key(param.name) !== param.name ? `[${quote(param.name)}]` : `.${id}`}}`;
-  });
+  const reference = (param: ParamModel | undefined, name: string) =>
+    `params${key(name) !== name ? `[${quote(name)}]` : `.${param?.identifier ?? name}`}`;
+  const expression = pathExpression(path, params, reference, encode);
   return (
     `${jsdoc(doc)}static ${name}(${params.length ? `params: ${paramType}` : ''}): string {\n` +
     `  return ${expression};\n}\n`

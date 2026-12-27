@@ -37,7 +37,8 @@ export function eventsPlugin(): CodegenPlugin {
         if (!events) continue;
         const scope = typeof events.scope === 'string' ? ` (scope \`${events.scope}\`)` : '';
         const doc = `The change events topic of the viewset${scope}: \`${viewset.documentBasePath}\`.`;
-        viewset.extraMembers.push(staticPathMethod('topic', doc, viewset.documentBasePath, viewset.basePathParams));
+        const params = viewset.basePathParams;
+        viewset.extraMembers.push(staticPathMethod('topic', doc, viewset.documentBasePath, params, { encode: false }));
       }
     },
   };
