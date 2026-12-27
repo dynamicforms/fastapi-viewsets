@@ -2,7 +2,7 @@
 import { defineCodegenConfig, eventsPlugin, lookupPlugin } from '@dynamicforms/fastapi-viewsets/codegen';
 
 export default defineCodegenConfig({
-  schema: { command: 'uv run fastapi-viewsets openapi dump --app demo.backend.main:app', cwd: '../..' },
+  schema: { command: 'uv run --frozen fastapi-viewsets openapi dump --app demo.backend.main:app', cwd: '../..' },
   out: 'generated',
   viewsets: {
     MusicTrack: { out: 'music-track.gen.ts', transport: 'rest' },

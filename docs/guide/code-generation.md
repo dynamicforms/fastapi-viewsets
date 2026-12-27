@@ -60,7 +60,8 @@ With the command form, the job running `--check` needs both the Python environme
       - run: npx fastapi-viewsets-codegen --check
 ```
 
-The dump needs no database: `app.openapi()` reads only the code. With the file form, `--check` needs only the npm
+The dump needs no database: `app.openapi()` reads only the code. `uv run --frozen` installs what `uv.lock` lists and
+leaves the lock file unchanged. With the file form, `--check` needs only the npm
 packages.
 
 To keep generated files out of a pull request's diff on GitHub, mark them in `.gitattributes`:
@@ -75,7 +76,7 @@ src/api/generated/** linguist-generated=true
 import { defineCodegenConfig, eventsPlugin, lookupPlugin } from '@dynamicforms/fastapi-viewsets/codegen';
 
 export default defineCodegenConfig({
-  schema: { command: 'uv run fastapi-viewsets openapi dump --app myproject.main:app', cwd: '..' },
+  schema: { command: 'uv run --frozen fastapi-viewsets openapi dump --app myproject.main:app', cwd: '..' },
   out: 'src/api/generated',
   stripPathPrefix: '/api/v1',
   exclude: { operations: ['stripe_webhook'] },
