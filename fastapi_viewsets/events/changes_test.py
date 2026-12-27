@@ -507,6 +507,23 @@ async def test_a_muxws_command_publishes_to_the_same_topic():
     ]
 
 
+@pytest.mark.asyncio
+async def test_a_percent_encoded_path_parameter_publishes_to_the_decoded_path_on_both_transports():
+    router = APIRouter()
+    collection_viewset(router, base_path="/profiles/{email}/tracks", register_muxws=True)
+    app = app_for(router)
+    assert TestClient(app).delete("/profiles/a%40b%25/tracks/1").status_code == 200
+    stream = FakeStream({":method": "DELETE", ":path": "/profiles/a%40b%25/tracks/2"})
+    await process_command(ABSENT, stream, app=app)
+    assert stream.status == 200
+    entries = await get_store().since("/profiles/a@b%/tracks", 0)
+    assert [(entry.name, entry.payload) for entry in entries] == [
+        ("records_changed", {"op": "deleted", "changes": changes(1)}),
+        ("records_changed", {"op": "deleted", "changes": changes(2)}),
+    ]
+    assert find_viewset(app, "/profiles/a@b%/tracks") is not None
+
+
 def test_every_action_finds_the_routed_base_path_in_the_context():
     """A custom endpoint publishes itself, to the topic `__call__` placed in the context."""
     router = APIRouter()

@@ -6,7 +6,7 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.17.0] - 2026-12-26
+## [0.17.0] - 2026-12-27
 
 ### Added
 
@@ -53,6 +53,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TS factory without a pk field: `restViewSet<T>()([ListMixin, LookupMixin, CreateMixin])` declares the actions that
   need no pk (`PkLessAction`) and custom endpoints; no `pkFieldName`, no `watch()`.
 - TS schema check: a custom endpoint carrying `x-viewset-method` needs a method of exactly that name.
+
+### Fixed
+
+- muxws: a command's `:path` is percent-decoded as an ASGI server decodes an HTTP request path, so a path parameter
+  binds the same value on both transports (`/emails/a%40b.si` → pk `a@b.si`) and a write publishes its change events
+  to the decoded path.
 
 ## [0.16.10] - 2026-12-16
 
