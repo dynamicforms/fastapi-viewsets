@@ -4,12 +4,17 @@
 component schema, a `restViewSet` / `muxwsViewSet` base class for every viewset, with its mixins and typed custom
 actions, and a client for the operations outside a viewset. Two commands, one per side:
 
-1. `fastapi-viewsets openapi dump` (Python) writes the application's OpenAPI document with the
-   [extensions](./openapi-extensions) that describe its viewsets as a JSON file in the frontend's tree.
-2. `fastapi-viewsets-codegen` (npm) reads that file and a configuration and writes the TypeScript. It does not call
-   Python.
+1. `fastapi-viewsets openapi dump` (Python) prints the application's OpenAPI document with the
+   [extensions](./openapi-extensions) that describe its viewsets.
+2. `fastapi-viewsets-codegen` (npm) reads that document and a configuration and writes the TypeScript.
 
-Both files are committed; both commands have `--check`, so CI fails when either is stale.
+The configuration's `schema` names where the document comes from:
+
+- **a command**, for an application whose repository holds the backend: the generator runs
+  `fastapi-viewsets openapi dump` and reads its standard output. The document is not stored; the generated files are
+  committed, and `fastapi-viewsets-codegen --check` in CI fails when they differ from what the backend's code produces.
+- **a JSON file**, for a document obtained elsewhere (another repository, a running server, a third-party API). The
+  generator does not run Python.
 
 ## Levels
 
@@ -22,7 +27,6 @@ Both files are committed; both commands have `--check`, so CI fails when either 
 ## Running it
 
 ```sh
-fastapi-viewsets openapi dump --app myproject.main:app --out vue/api/openapi.json
 npx fastapi-viewsets-codegen                 # writes the files
 npx fastapi-viewsets-codegen --check         # compares them with the files on disk
 npx fastapi-viewsets-codegen --config conf/codegen.ts
@@ -43,19 +47,27 @@ template literal nested in another stay as they are.
 
 ### In CI
 
+With the command form, the job running `--check` needs both the Python environment and the npm packages:
+
 ```yaml
-  python:
+  codegen:
     steps:
-      # ...
-      - run: uv run fastapi-viewsets openapi dump --app myproject.main:app --out vue/api/openapi.json --check
-  node:
-    steps:
-      # ...
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: actions/setup-node@v7
+      - run: uv sync --locked
       - run: npm ci
       - run: npx fastapi-viewsets-codegen --check
 ```
 
-The dump needs no database: `app.openapi()` reads only the code.
+The dump needs no database: `app.openapi()` reads only the code. With the file form, `--check` needs only the npm
+packages.
+
+To keep generated files out of a pull request's diff on GitHub, mark them in `.gitattributes`:
+
+```text
+src/api/generated/** linguist-generated=true
+```
 
 ## Configuration
 
@@ -63,7 +75,7 @@ The dump needs no database: `app.openapi()` reads only the code.
 import { defineCodegenConfig, eventsPlugin, lookupPlugin } from '@dynamicforms/fastapi-viewsets/codegen';
 
 export default defineCodegenConfig({
-  schema: 'api/openapi.json',
+  schema: { command: 'uv run fastapi-viewsets openapi dump --app myproject.main:app', cwd: '..' },
   out: 'src/api/generated',
   stripPathPrefix: '/api/v1',
   exclude: { operations: ['stripe_webhook'] },
@@ -80,7 +92,8 @@ export default defineCodegenConfig({
 
 | Key | Meaning |
 | --- | --- |
-| `schema`, `out` | The OpenAPI JSON and the output directory, relative to the configuration file |
+| `schema` | The OpenAPI document: a JSON file, relative to the configuration file, or `{ command, cwd }`. The command runs through the shell in `cwd` (relative to the configuration file, default its directory); its standard output is the document. A command exiting with another status than 0 stops the generator with its exit status and standard error |
+| `out` | The output directory, relative to the configuration file |
 | `records` | `{ file: 'records.ts', plans: 'record-plans.ts' }`, relative to `out` |
 | `operations` | `{ file: 'operations.ts' }`: the client of the operations outside a viewset |
 | `exclude` | `viewsets`, `operations` (`operationId`, `x-viewset-action` or `<viewset>.<action>`), `contentTypes`; added to the defaults `Events`, `Taskwire` and `text/html` |

@@ -23,6 +23,7 @@ export type {
   RecordModel,
   RecordPlanModel,
   ResolvedCodegenConfig,
+  SchemaSource,
   SymbolModel,
   Transport,
   TypeContext,

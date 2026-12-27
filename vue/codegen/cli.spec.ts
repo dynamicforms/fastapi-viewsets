@@ -116,4 +116,55 @@ describe('fastapi-viewsets-codegen', () => {
     expect(await run('--force')).toBe(2);
     expect(err.at(-1)).toMatch(/^unknown argument --force/);
   });
+
+  describe('schema command', () => {
+    const NODE = JSON.stringify(process.execPath);
+    const withSchema = (schema: string) => CONFIG.replace("'api/openapi.json'", schema);
+
+    beforeEach(() => {
+      writeFileSync(
+        join(dir, 'api/print.cjs'),
+        `const fs = require('fs');
+console.error('starting');
+const [mode] = process.argv.slice(2);
+if (mode === 'fail') { console.error('no application'); process.exit(3); }
+process.stdout.write(mode === 'text' ? 'not json' : fs.readFileSync('openapi.json', 'utf-8'));`,
+      );
+    });
+
+    it('generates from the standard output, run in the configuration directory or cwd, also for --check', async () => {
+      await run();
+      const records = readFileSync(generated('records.ts'), 'utf-8');
+      rmSync(join(dir, 'src'), { recursive: true });
+
+      writeFileSync(join(dir, 'command.ts'), withSchema(`{ command: '${NODE} print.cjs', cwd: 'api' }`));
+      expect(await run('--check', '--config', 'command.ts')).toBe(1);
+      expect(await run('--config', 'command.ts')).toBe(0);
+      expect(readFileSync(generated('records.ts'), 'utf-8')).toBe(records);
+      expect(await run('--check', '--config', 'command.ts')).toBe(0);
+
+      writeFileSync(join(dir, 'api/viewsets.codegen.ts'), withSchema(`{ command: '${NODE} print.cjs' }`));
+      expect(await run('--check', '--config', 'api/viewsets.codegen.ts')).toBe(1);
+      expect(await run('--config', 'api/viewsets.codegen.ts')).toBe(0);
+      expect(readFileSync(join(dir, 'api/src/generated/records.ts'), 'utf-8')).toBe(records);
+      expect(err.join('\n')).not.toContain('starting');
+    });
+
+    it('exits 2 with the status and standard error of a failing command, or for output that is not JSON', async () => {
+      writeFileSync(join(dir, 'fail.ts'), withSchema(`{ command: '${NODE} print.cjs fail', cwd: 'api' }`));
+      expect(await run('--check', '--config', 'fail.ts')).toBe(2);
+      expect(err.at(-1)).toBe(
+        `error: schema command '${NODE} print.cjs fail' exited with status 3:\nstarting\nno application`,
+      );
+      expect(existsSync(join(dir, 'src'))).toBe(false);
+
+      writeFileSync(join(dir, 'text.ts'), withSchema(`{ command: '${NODE} print.cjs text', cwd: 'api' }`));
+      expect(await run('--config', 'text.ts')).toBe(2);
+      expect(err.at(-1)).toMatch(/^error: schema command '.*print\.cjs text' printed no JSON document: /);
+
+      writeFileSync(join(dir, 'malformed.ts'), withSchema(`{ cmd: 'x' }`));
+      expect(await run('--config', 'malformed.ts')).toBe(2);
+      expect(err.at(-1)).toMatch(/the default export must be defineCodegenConfig/);
+    });
+  });
 });

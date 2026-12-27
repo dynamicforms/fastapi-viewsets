@@ -34,7 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   described by `x-viewset` (mixins, typed custom actions, `static basePath()`, `record` of registered classes, record
   plans) and a client of the operations outside a viewset; path parameters are percent-encoded
   (`encodeURIComponent()`), except in `static topic()` of `eventsPlugin()`. `--check` compares with the files on disk
-  and reports stale generated files. Configuration `viewsets.codegen.ts` typed by `defineCodegenConfig`. Plugins run
+  and reports stale generated files. Configuration `viewsets.codegen.ts` typed by `defineCodegenConfig`; its `schema`
+  is a JSON file or `{ command, cwd }`, a shell command whose standard output is the document (e.g.
+  `fastapi-viewsets openapi dump`), so an application does not store its own document. Plugins run
   in list order with the points `preprocess`, `transform` (the exported `CodegenModel`), `typeFor` and `format` chains
   with `next()`, and `postprocess`; built-in `lookupPlugin()` and `eventsPlugin()`. `answersRequired` (default `true`):
   record classes of schemas in an answer declare every field required, and a schema also sent in a request body (the

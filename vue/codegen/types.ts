@@ -14,6 +14,13 @@ export interface OpenAPIDocument {
   [key: string]: any;
 }
 
+/**
+ * Where the OpenAPI document comes from: a JSON file, or a command run through the shell whose standard output is the
+ * document (e.g. `fastapi-viewsets openapi dump --app myproject.main:app`). `cwd` defaults to the configuration file's
+ * directory. A command exiting with another status than 0 stops the generator with its standard error.
+ */
+export type SchemaSource = string | { command: string; cwd?: string };
+
 /** The transport a generated client uses. */
 export type Transport = 'rest' | 'muxws';
 
@@ -35,8 +42,8 @@ export interface ViewSetConfig {
 
 /** The configuration in `viewsets.codegen.ts`. Relative paths are relative to the configuration file. */
 export interface CodegenConfig {
-  /** The OpenAPI document (JSON). */
-  schema: string;
+  /** The OpenAPI document: a JSON file or a command printing it. */
+  schema: SchemaSource;
   /** The output directory. */
   out: string;
   /** The file with the component schemas and the file registering record plans, both relative to `out`. */
@@ -78,7 +85,7 @@ export interface CodegenConfig {
 
 /** `CodegenConfig` with defaults applied. */
 export interface ResolvedCodegenConfig {
-  schema: string;
+  schema: SchemaSource;
   out: string;
   records: { file: string; plans: string };
   operations: { file: string };

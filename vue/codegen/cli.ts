@@ -3,6 +3,7 @@
  * compares them with the files on disk. Exit code 0: up to date / written; 1: `--check` found differences; 2: error.
  */
 
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { CodegenError } from './build';
 import { HEADER } from './emit';
 import { generate } from './generate';
-import type { CodegenConfig } from './types';
+import type { CodegenConfig, OpenAPIDocument, SchemaSource } from './types';
 
 const USAGE = 'Usage: fastapi-viewsets-codegen [--check] [--config viewsets.codegen.ts]';
 
@@ -42,10 +43,44 @@ function generatedFiles(dir: string): Set<string> {
   return found;
 }
 
+/** The standard output a schema command may print; a larger one fails the command. */
+const MAX_SCHEMA_OUTPUT = 1024 * 1024 * 1024;
+
+/** The document `source` names: a JSON file or the standard output of a command; paths relative to `root`. */
+function readSchema(source: SchemaSource, root: string): OpenAPIDocument {
+  if (typeof source === 'string') return JSON.parse(readFileSync(resolve(root, source), 'utf-8'));
+  const { command } = source;
+  const result = spawnSync(command, {
+    cwd: resolve(root, source.cwd ?? '.'),
+    shell: true,
+    encoding: 'utf-8',
+    maxBuffer: MAX_SCHEMA_OUTPUT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (result.error) throw new CodegenError(`schema command '${command}' failed: ${result.error.message}`);
+  if (result.status !== 0) {
+    const how = result.status === null ? `was killed by ${result.signal}` : `exited with status ${result.status}`;
+    const stderr = result.stderr.trimEnd();
+    throw new CodegenError(`schema command '${command}' ${how}${stderr ? `:\n${stderr}` : ''}`);
+  }
+  try {
+    return JSON.parse(result.stdout);
+  } catch (error) {
+    throw new CodegenError(`schema command '${command}' printed no JSON document: ${(error as Error).message}`);
+  }
+}
+
+function isSchemaSource(value: unknown): value is SchemaSource {
+  if (typeof value === 'string') return true;
+  if (typeof value !== 'object' || value === null) return false;
+  const { command, cwd } = value as { command?: unknown; cwd?: unknown };
+  return typeof command === 'string' && (cwd === undefined || typeof cwd === 'string');
+}
+
 async function loadConfig(path: string, importModule: CliIO['importModule']): Promise<CodegenConfig> {
   const module = await importModule(pathToFileURL(path).href);
   const config = module.default as CodegenConfig | undefined;
-  if (!config || typeof config.schema !== 'string' || typeof config.out !== 'string') {
+  if (!config || !isSchemaSource(config.schema) || typeof config.out !== 'string') {
     throw new CodegenError(`${path}: the default export must be defineCodegenConfig({ schema, out, … })`);
   }
   return config;
@@ -72,7 +107,7 @@ async function run(argv: string[], io: CliIO): Promise<number> {
   if (!existsSync(configPath)) throw new CodegenError(`no configuration file ${configPath}`);
   const config = await loadConfig(configPath, io.importModule);
   const root = dirname(configPath);
-  const document = JSON.parse(readFileSync(resolve(root, config.schema), 'utf-8'));
+  const document = readSchema(config.schema, root);
   const { files, warnings } = await generate(document, config, root);
   for (const warning of warnings) io.err(`warning: ${warning}`);
 
