@@ -201,7 +201,7 @@ function pathExpression(
   const byName = new Map(params.map((p) => [p.name, p]));
   const template = path.replace(/[`\\$]/g, '\\$&').replace(/\{([^}]+)\}/g, (_, name: string) => {
     const value = reference(byName.get(name), name);
-    return `\${${encode ? `encodeURIComponent(${value})` : value}}`;
+    return `\${${encode ? `encodeURIComponent(String(${value}))` : value}}`;
   });
   return `\`${template}\``;
 }

@@ -79,7 +79,7 @@ describe('klubis document, level 1', () => {
     expect(flat).toMatch(
       /computeApiV1MetricsKeyComputePost\( ?key: [^)]*\): Promise<AttendancePerWeekMetricRecord \| Trainings/,
     );
-    const pdfPath = /`\/billing\/\$\{encodeURIComponent\(pk\)\}\/pdf`/.source;
+    const pdfPath = /`\/billing\/\$\{encodeURIComponent\(String\(pk\)\)\}\/pdf`/.source;
     expect(flat).toMatch(new RegExp(`: Promise<FileDownload> \\{ return this\\.send\\( ?'GET', ${pdfPath}`));
     expect(flat).toMatch(/\): Promise<void> \{/);
     expect(operations).not.toContain("'/api/v1/");

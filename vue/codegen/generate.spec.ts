@@ -1,3 +1,5 @@
+import ts from 'typescript';
+
 import { HEADER } from './emit';
 import shop from './fixtures/shop.openapi.json';
 
@@ -31,6 +33,43 @@ async function file(path: string, config: Partial<CodegenConfig> = {}, edit?: (d
   const content = (await files(config, edit)).get(path);
   if (content === undefined) throw new Error(`no ${path}`);
   return content;
+}
+
+/** The TypeScript diagnostics of `files`, compiled in memory under strict settings against the library's source. */
+function diagnosticsOf(files: Map<string, string>): string[] {
+  const root = '/generated/';
+  const options: ts.CompilerOptions = {
+    strict: true,
+    noEmit: true,
+    target: ts.ScriptTarget.ESNext,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    verbatimModuleSyntax: true,
+    skipLibCheck: true,
+    types: [],
+    lib: ['lib.esnext.d.ts', 'lib.dom.d.ts'],
+    paths: { '@dynamicforms/fastapi-viewsets': [`${ts.sys.getCurrentDirectory()}/vue/index.ts`] },
+  };
+  const host = ts.createCompilerHost(options);
+  const virtual = (name: string) => (name.startsWith(root) ? files.get(name.slice(root.length)) : undefined);
+  const { getSourceFile, fileExists, readFile, directoryExists } = host;
+  host.getSourceFile = (name, language, ...rest) => {
+    const content = virtual(name);
+    return content === undefined
+      ? getSourceFile(name, language, ...rest)
+      : ts.createSourceFile(name, content, language);
+  };
+  host.fileExists = (name) => virtual(name) !== undefined || fileExists(name);
+  host.readFile = (name) => virtual(name) ?? readFile(name);
+  host.directoryExists = (name) => name.startsWith(root.slice(0, -1)) || (directoryExists?.(name) ?? true);
+  const program = ts.createProgram(
+    [...files.keys()].map((path) => root + path),
+    options,
+    host,
+  );
+  return ts
+    .getPreEmitDiagnostics(program)
+    .map((d) => `${d.file?.fileName ?? ''}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
 }
 
 describe('output files', () => {
@@ -336,7 +375,7 @@ describe('viewset clients', () => {
 
   it('answers void for 204 and x-response void, unknown for an untyped JSON body (2e, 6i)', async () => {
     const item = await file('item.gen.ts');
-    expect(item).toContain("this.request<void>('POST', `/${encodeURIComponent(pk)}/approve`");
+    expect(item).toContain("this.request<void>('POST', `/${encodeURIComponent(String(pk))}/approve`");
     expect(item).toContain("this.request<void>('POST', '/dismiss', options)");
     expect(item).toContain("this.request<unknown>('GET', '/stats', options)");
   });
@@ -360,11 +399,11 @@ describe('viewset clients', () => {
     const email = await file('accounts/email.gen.ts');
     expect(email).toContain(
       '  static basePath(params: { account_pk: number }): string {\n' +
-        '    return `/accounts/${encodeURIComponent(params.account_pk)}/email`;',
+        '    return `/accounts/${encodeURIComponent(String(params.account_pk))}/email`;',
     );
     expect(email).toContain(
       '  resend(pk: string, options?: RequestOptions) {\n' +
-        "    return this.request<EmailRecord>('POST', `/${encodeURIComponent(pk)}/resend`",
+        "    return this.request<EmailRecord>('POST', `/${encodeURIComponent(String(pk))}/resend`",
     );
   });
 
@@ -426,18 +465,21 @@ describe('viewset clients', () => {
     expect(result.warnings).toContain('Item: GET /api/items/{pk} is a mixin action; x-viewset-method ignored');
   });
 
-  it('renames a path parameter named like the body, query or options argument', async () => {
-    const item = await file('item.gen.ts', {}, (doc) => {
+  it('renames a path parameter named like the body, query or options argument; a nullable one compiles', async () => {
+    const output = await files({ recordClasses: {} }, (doc) => {
       const operation = doc.paths['/api/items/{pk}/approve'].post;
-      operation.parameters.push({ name: 'options', in: 'path', required: true, schema: { type: 'string' } });
+      const nullable = { anyOf: [{ type: 'integer' }, { type: 'null' }] };
+      operation.parameters.push({ name: 'options', in: 'path', required: true, schema: nullable });
       doc.paths['/api/items/{pk}/approve/{options}'] = { post: operation };
       delete doc.paths['/api/items/{pk}/approve'];
     });
+    const item = output.get('item.gen.ts')!;
     expect(item).toContain(
-      '  approve(pk: number, options_: string, body?: ApprovalRecord, options?: RequestOptions) {',
+      '  approve(pk: number, options_: number | null, body?: ApprovalRecord, options?: RequestOptions) {',
     );
-    expect(item).toContain('`/${encodeURIComponent(pk)}/approve/${encodeURIComponent(options_)}`');
-  });
+    expect(item).toContain('`/${encodeURIComponent(String(pk))}/approve/${encodeURIComponent(String(options_))}`');
+    expect(diagnosticsOf(output)).toEqual([]);
+  }, 60_000);
 
   it('uses the configured transport and leaves out operations it does not route, with a warning (5c)', async () => {
     const result = await generate(document(), { ...BASE, viewsets: { ...VIEWSETS, Item: { transport: 'muxws' } } });
