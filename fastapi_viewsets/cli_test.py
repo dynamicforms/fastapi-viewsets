@@ -1,6 +1,8 @@
 """`fastapi-viewsets openapi dump` against an application module on disk."""
 
+import io
 import json
+import sys
 import textwrap
 import uuid
 
@@ -38,6 +40,10 @@ plain = FastAPI()
 
 def stamp(document):
     document["x-stamp"] = [document.get("x-stamp")]
+
+
+def accent(document):
+    document["info"]["description"] = "Skladbe – čšž"
 
 
 def wrap(document):
@@ -121,6 +127,14 @@ def test_dump_writes_to_stdout_without_out_or_with_a_dash(module, tmp_path, caps
     assert capsys.readouterr().out == out.read_text(encoding="utf-8")
     assert main(["openapi", "dump", "--app", f"{module}:app", "--out", "-"]) == 0
     assert capsys.readouterr().out == out.read_text(encoding="utf-8")
+
+
+def test_stdout_gets_utf8_whatever_its_encoding(module, monkeypatch):
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stdout)
+
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--processor", f"{module}:accent"]) == 0
+    assert json.loads(stdout.buffer.getvalue().decode("utf-8"))["info"]["description"] == "Skladbe – čšž"
 
 
 def test_prints_of_the_application_go_to_stderr_when_dumping_to_stdout(module, tmp_path, capsys):

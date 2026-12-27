@@ -73,7 +73,10 @@ def _dump(arguments: argparse.Namespace) -> int:
             print(f"fastapi-viewsets openapi dump: {error}", file=sys.stderr)
             return 2
     if to_stdout:
-        sys.stdout.write(text)
+        # UTF-8 whatever the locale encoding of stdout, like the file.
+        sys.stdout.flush()
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
         return 0
     out = Path(arguments.out)
     if arguments.check:
