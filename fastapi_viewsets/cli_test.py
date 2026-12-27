@@ -110,3 +110,29 @@ def test_an_unknown_module_is_reported(module, tmp_path):
         main(["openapi", "dump", "--app", "nosuch_package.mod:app", "--out", out])
     with pytest.raises(SystemExit, match="--processor 'nosuch_processors:run': no module 'nosuch_processors'"):
         main(["openapi", "dump", "--app", f"{module}:app", "--processor", "nosuch_processors:run", "--out", out])
+
+
+def test_dump_writes_to_stdout_without_out_or_with_a_dash(module, tmp_path, capsys):
+    out = tmp_path / "openapi.json"
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--out", str(out)]) == 0
+    capsys.readouterr()
+
+    assert main(["openapi", "dump", "--app", f"{module}:app"]) == 0
+    assert capsys.readouterr().out == out.read_text(encoding="utf-8")
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--out", "-"]) == 0
+    assert capsys.readouterr().out == out.read_text(encoding="utf-8")
+
+
+def test_prints_of_the_application_go_to_stderr_when_dumping_to_stdout(module, tmp_path, capsys):
+    noisy = f"{module}_noisy"
+    (tmp_path / f"{noisy}.py").write_text(f"print('importing')\nfrom {module} import app\n")
+
+    assert main(["openapi", "dump", "--app", f"{noisy}:app"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["openapi"]
+    assert "importing" in captured.err
+
+
+def test_check_needs_a_file(module, capsys):
+    assert main(["openapi", "dump", "--app", f"{module}:app", "--check"]) == 2
+    assert "--check needs --out" in capsys.readouterr().err

@@ -3,12 +3,13 @@
 The OpenAPI document of an application carries `x-` extensions that describe its viewsets: the routing of each
 viewset, the viewset and transports of each operation, the client method name of a custom action, void answers,
 enum member names and field labels. A client generator reads them from a JSON file that
-`fastapi-viewsets openapi dump` writes, so the frontend build needs no Python. The npm package's generator reads them:
+`fastapi-viewsets openapi dump` writes to standard output or to a JSON file. The npm package's generator reads them:
 see [Code Generation](./code-generation).
 
 ## The dump command
 
 ```sh
+fastapi-viewsets openapi dump --app myproject.main:app
 fastapi-viewsets openapi dump --app myproject.main:app --out vue/api/openapi.json
 fastapi-viewsets openapi dump --app myproject.main:app --out vue/api/openapi.json --check
 ```
@@ -16,14 +17,14 @@ fastapi-viewsets openapi dump --app myproject.main:app --out vue/api/openapi.jso
 | Option | Meaning |
 | --- | --- |
 | `--app module:attribute` | The FastAPI application. The working directory is on `sys.path` |
-| `--out path` | The JSON file; missing directories are created |
-| `--check` | Compares the document with `--out` instead of writing it: exit status 1 when the file differs or is missing |
+| `--out path` | The JSON file; missing directories are created. Omitted or `-`: standard output |
+| `--check` | Compares the document with the `--out` file instead of writing it: exit status 1 when the file differs or is missing; exit status 2 without a file |
 | `--processor module:function` | Called with the document before it is written or compared; repeatable, applied in the order given |
 
 The document is `app.openapi()` with `complete_viewset_document()` applied (see [`x-viewset`](#x-viewset)). It is
 written as UTF-8 JSON with a two-space indent and the keys in the order the document holds them: `paths`, the methods
-of a path and the `properties` of a schema keep FastAPI's order. The output depends only on the code, so `--check` in
-CI fails when the committed file is stale.
+of a path and the `properties` of a schema keep FastAPI's order. The output depends only on the code. While the document
+is written to standard output, what the application prints on import goes to standard error.
 
 The command exits with status 2 when the document holds no `x-viewset` routing (no viewset routed on REST, or an
 application object that is not the one the viewsets are included in). Routes of an application mounted with

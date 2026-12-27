@@ -22,9 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raises `ValueError` for two routings of one name; every viewset's `/schema` answer applies it.
   `viewset_operation_id`, a `generate_unique_id_function` naming viewset operations `<name>_<action>`.
   `EnumVarNames`, an `Enum` mixin publishing the member names as `x-enum-varnames`.
-- `fastapi-viewsets openapi dump --app module:attribute --out path [--check] [--processor module:function ...]`
-  (`[project.scripts]`): writes the completed OpenAPI document as JSON, or with `--check` exits with 1 when the file
-  differs; exits with 2 when the document has no `x-viewset`.
+- `fastapi-viewsets openapi dump --app module:attribute [--out path] [--check] [--processor module:function ...]`
+  (`[project.scripts]`): writes the completed OpenAPI document as JSON to the file or, without `--out` or with
+  `--out -`, to standard output (the application's prints go to standard error), or with `--check` exits with 1 when
+  the file differs; exits with 2 when the document has no `x-viewset`.
 - `DjangoORMViewSet` publishes `x-label` (`verbose_name`) and `x-blank` (`blank`) on each `schema` field named as a
   concrete model field (`label_fields(schema, model)`); values the field sets in `json_schema_extra` are kept.
 - npm `bin` `fastapi-viewsets-codegen [--check] [--config path]` and entry `@dynamicforms/fastapi-viewsets/codegen`

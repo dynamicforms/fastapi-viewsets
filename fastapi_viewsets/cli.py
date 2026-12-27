@@ -1,9 +1,11 @@
 """
-The `fastapi-viewsets` command. `fastapi-viewsets openapi dump --app module:attr --out path` writes the application's
-OpenAPI document, with `complete_viewset_document()` applied, as JSON; `--check` compares it with the file instead.
+The `fastapi-viewsets` command. `fastapi-viewsets openapi dump --app module:attr [--out path]` writes the
+application's OpenAPI document, with `complete_viewset_document()` applied, as JSON to the file or, without `--out` or
+with `--out -`, to standard output; `--check` compares it with the file instead.
 """
 
 import argparse
+import contextlib
 import importlib
 import json
 import sys
@@ -56,14 +58,23 @@ def dump_text(document: dict[str, Any]) -> str:
 
 
 def _dump(arguments: argparse.Namespace) -> int:
-    sys.path.insert(0, str(Path.cwd()))
-    app = _load(arguments.app, "--app")
-    processors = [_load(reference, "--processor") for reference in arguments.processor]
-    try:
-        text = dump_text(openapi_document(app, processors))
-    except ValueError as error:
-        print(f"fastapi-viewsets openapi dump: {error}", file=sys.stderr)
+    to_stdout = arguments.out in (None, "-")
+    if to_stdout and arguments.check:
+        print("fastapi-viewsets openapi dump: --check needs --out with a file", file=sys.stderr)
         return 2
+    sys.path.insert(0, str(Path.cwd()))
+    # Output of the application's import and processors goes to stderr, so stdout holds only the document.
+    with contextlib.redirect_stdout(sys.stderr):
+        app = _load(arguments.app, "--app")
+        processors = [_load(reference, "--processor") for reference in arguments.processor]
+        try:
+            text = dump_text(openapi_document(app, processors))
+        except ValueError as error:
+            print(f"fastapi-viewsets openapi dump: {error}", file=sys.stderr)
+            return 2
+    if to_stdout:
+        sys.stdout.write(text)
+        return 0
     out = Path(arguments.out)
     if arguments.check:
         current = out.read_text(encoding="utf-8") if out.is_file() else None
@@ -85,7 +96,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     openapi_commands = openapi.add_subparsers(dest="openapi_command", required=True)
     dump = openapi_commands.add_parser("dump", help="write the OpenAPI document as JSON")
     dump.add_argument("--app", required=True, help="the FastAPI application, as module:attribute")
-    dump.add_argument("--out", required=True, help="the JSON file to write or check")
+    dump.add_argument("--out", help="the JSON file to write or check; omitted or - writes to standard output")
     dump.add_argument("--check", action="store_true", help="compare with --out instead of writing; 1 on a difference")
     dump.add_argument(
         "--processor",
