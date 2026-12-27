@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is a JSON file or `{ command, cwd }`, a shell command whose standard output is the document (e.g.
   `fastapi-viewsets openapi dump`), so an application does not store its own document. Plugins run
   in list order with the points `preprocess`, `transform` (the exported `CodegenModel`), `typeFor` and `format` chains
-  with `next()`, and `postprocess`; built-in `lookupPlugin()` and `eventsPlugin()`. `answersRequired` (default `true`):
+  with `next()`, and `postprocess` (a record `ctx.typeFor` names in `transform` is emitted); built-in `lookupPlugin()` and `eventsPlugin()`. `answersRequired` (default `true`):
   record classes of schemas in an answer declare every field required, and a schema also sent in a request body (the
   request body of an operation, or the item or an input schema of a viewset with a write action) gets an `XBody` type
   with the fields optional as declared for the write signatures. Fields of a record class in an answer name the

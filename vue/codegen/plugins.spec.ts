@@ -132,6 +132,20 @@ describe('transform', () => {
     }
   });
 
+  it('emits a record no generated code reaches once a plugin names it through ctx.typeFor', async () => {
+    let type = '';
+    const { files } = await run({
+      name: 'patch-all',
+      transform(model, ctx) {
+        type = ctx.typeFor({ $ref: '#/components/schemas/ItemPartial' }, 'input');
+        model.viewsets.find((v) => v.name === 'Item')!.extraMembers.push(`patchAll(_body: ${type}): void {}`);
+      },
+    });
+    expect(type).toBe('ItemPartial');
+    expect(files.get('records.ts')).toContain('export interface ItemPartial ');
+    expect(files.get('item.gen.ts')).toContain('patchAll(_body: ItemPartial): void {}');
+  });
+
   it('checks method names again after transform', async () => {
     const plugin: CodegenPlugin = {
       name: 'names',

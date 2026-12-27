@@ -116,7 +116,8 @@ REST `/schema` operation and is refused.
 parameters, bodies and success answers of their custom actions and of the operations in `operations.ts`, and the
 schemas in `recordClasses`. A schema reached only by an error answer, by an excluded operation or viewset, or by the
 partial update body (`XPartial`; `partialUpdate()` sends `Partial<TInput>`) is left out; its record has `exclude: true`
-in the model, which a `transform` plugin may change. An object schema becomes a record class, `-Input`, `NoPK` and
+in the model, which a `transform` plugin may change; a schema a plugin names through `ctx.typeFor` is emitted with
+the schemas it names. An object schema becomes a record class, `-Input`, `NoPK` and
 `Partial` schemas become types ([Derived types](#derived-types)), an enum with `x-enum-varnames` an `as const` object
 with its union type, any other schema a type alias. `X-Output` is named as `X`, `X-Input` as `XInput`. A record
 class is named `<X>Record` (a name ending in `Record` is kept); the derived types use the schema's base name without

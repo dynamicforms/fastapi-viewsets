@@ -120,7 +120,10 @@ export interface CodegenContext {
   warn(message: string): void;
   /** Stops the generator with the message, prefixed by the plugin name. */
   error(message: string): never;
-  /** The TS type of a schema, through the whole `typeFor` chain. Default position `output`. */
+  /**
+   * The TS type of a schema, through the whole `typeFor` chain. Default position `output`. In `transform`, a record
+   * the type names and no generated code reaches is emitted (`exclude: false`), with the records it names.
+   */
   typeFor(schema: JsonSchema, position?: TypePosition): string;
   /** The schema a `$ref` names; any other schema as it is. */
   resolve(schema: JsonSchema): JsonSchema;

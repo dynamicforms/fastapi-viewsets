@@ -147,6 +147,11 @@ export class Builder {
   private readonly planFunctions: PlanFunctionModel[] = [];
   private readonly planFunctionNames = new Map<string, string>();
   private symbols = new Map<string, SymbolModel>();
+  /**
+   * Set by `build`: the schemas the generated code reaches and the records by schema name. A schema a plugin names
+   * through `typeFor` afterwards is reached too, with the schemas it reaches.
+   */
+  private reached: { schemas: Set<string>; records: Map<string, RecordModel> } | null = null;
   /** Schemas reached again while their plan entry is built; `lazy`: the second pass names their plan function. */
   private readonly cyclic = new Set<string>();
   private readonly lazy = new Set<string>();
@@ -244,6 +249,12 @@ export class Builder {
       const results = schema.properties?.results?.items;
       return `${wrapper}<${results ? this.typeFor(results, position) : 'unknown'}>`;
     }
+    if (this.reached) {
+      for (const added of this.reachSchema(schemaName, this.reached.schemas)) {
+        const record = this.reached.records.get(added);
+        if (record) record.exclude = false;
+      }
+    }
     const registered = position === 'output' || this.answerFields ? this.registered.get(schemaName) : undefined;
     if (registered) return registered.name;
     const body = position === 'input' && this.bodyTypes ? this.bodyNames.get(schemaName) : undefined;
@@ -290,18 +301,7 @@ export class Builder {
     operations: MethodModel[],
   ): Set<string> {
     const found = new Set<string>();
-    const reach = (value: unknown): void => {
-      if (Array.isArray(value)) for (const item of value) reach(item);
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-      for (const [key, nested] of Object.entries(value)) {
-        const name = key === '$ref' && typeof nested === 'string' ? refSchemaName(nested) : null;
-        if (name === null) reach(nested);
-        else if (this.schemas[name] && !found.has(name)) {
-          found.add(name);
-          reach(this.schemas[name]);
-        }
-      }
-    };
+    const reach = (value: unknown): void => this.reachFrom(value, found);
     const content = (holder: any) => Object.values<any>(holder?.content ?? {}).map((media) => media?.schema);
     const operationSchemas = (operation: Record<string, any>) => [
       this.parameters(operation).map((parameter) => parameter.schema),
@@ -310,10 +310,7 @@ export class Builder {
         .filter(([status]) => /^2/.test(status))
         .map(([, response]) => content(this.resolveComponent(response, 'responses'))),
     ];
-    for (const name of this.registered.keys()) {
-      found.add(name);
-      reach(this.schemas[name]);
-    }
+    for (const name of this.registered.keys()) this.reachSchema(name, found);
     for (const viewset of viewsets) {
       const { item, input, lookup_item: lookupItem } = viewset.meta;
       reach([item, input?.update, input?.create, viewset.mixins.includes('LookupMixin') ? lookupItem : null]);
@@ -322,6 +319,26 @@ export class Builder {
     }
     for (const operation of operations) reach(operationSchemas(operation.operation));
     return found;
+  }
+
+  /** Adds to `found` the component schemas `value` names through `$ref`, and those they name. */
+  private reachFrom(value: unknown, found: Set<string>): void {
+    if (Array.isArray(value)) for (const item of value) this.reachFrom(item, found);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    for (const [key, nested] of Object.entries(value)) {
+      const name = key === '$ref' && typeof nested === 'string' ? refSchemaName(nested) : null;
+      if (name === null) this.reachFrom(nested, found);
+      else this.reachSchema(name, found);
+    }
+  }
+
+  /** Adds schema `name` to `found` with the schemas it names; returns the names added. */
+  private reachSchema(name: string, found: Set<string>): string[] {
+    if (!this.schemas[name] || found.has(name)) return [];
+    const before = new Set(found);
+    found.add(name);
+    this.reachFrom(this.schemas[name], found);
+    return [...found].filter((added) => !before.has(added));
   }
 
   /** Fills `answered`, and `bodyNames` for the record classes in an answer and in a request body. */
@@ -515,6 +532,7 @@ export class Builder {
     const reachable = this.reachableSchemas(anchors, viewsets, operations);
     for (const record of records) record.exclude = !reachable.has(record.schemaName);
     const plans = this.buildPlans();
+    this.reached = { schemas: reachable, records: new Map(records.map((record) => [record.schemaName, record])) };
     const reserved = new Set(['Operations', 'OperationSend', ...viewsets.map((v) => v.className)]);
     for (const name of reserved) if (symbols.has(name)) this.fail(`generated name '${name}' is also a schema name`);
     const files = {
