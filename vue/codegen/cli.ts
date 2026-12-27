@@ -46,8 +46,11 @@ function generatedFiles(dir: string): Set<string> {
 /** The standard output a schema command may print; a larger one fails the command. */
 const MAX_SCHEMA_OUTPUT = 1024 * 1024 * 1024;
 
-/** The document `source` names: a JSON file or the standard output of a command; paths relative to `root`. */
-function readSchema(source: SchemaSource, root: string): OpenAPIDocument {
+/**
+ * The document `source` names: a JSON file or the standard output of a command; paths relative to `root`. The standard
+ * error of a command that succeeds goes to `err`.
+ */
+function readSchema(source: SchemaSource, root: string, err: CliIO['err']): OpenAPIDocument {
   if (typeof source === 'string') return JSON.parse(readFileSync(resolve(root, source), 'utf-8'));
   const { command } = source;
   const cwd = resolve(root, source.cwd ?? '.');
@@ -62,11 +65,12 @@ function readSchema(source: SchemaSource, root: string): OpenAPIDocument {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (result.error) throw new CodegenError(`schema command '${command}' failed: ${result.error.message}`);
+  const stderr = result.stderr.trimEnd();
   if (result.status !== 0) {
     const how = result.status === null ? `was killed by ${result.signal}` : `exited with status ${result.status}`;
-    const stderr = result.stderr.trimEnd();
     throw new CodegenError(`schema command '${command}' ${how}${stderr ? `:\n${stderr}` : ''}`);
   }
+  if (stderr) err(stderr);
   try {
     return JSON.parse(result.stdout);
   } catch (error) {
@@ -111,7 +115,7 @@ async function run(argv: string[], io: CliIO): Promise<number> {
   if (!existsSync(configPath)) throw new CodegenError(`no configuration file ${configPath}`);
   const config = await loadConfig(configPath, io.importModule);
   const root = dirname(configPath);
-  const document = readSchema(config.schema, root);
+  const document = readSchema(config.schema, root, io.err);
   const { files, warnings } = await generate(document, config, root);
   for (const warning of warnings) io.err(`warning: ${warning}`);
 

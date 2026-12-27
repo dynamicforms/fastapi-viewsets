@@ -91,7 +91,7 @@ export default defineCodegenConfig({
 
 | Key | Meaning |
 | --- | --- |
-| `schema` | The OpenAPI document: a JSON file, relative to the configuration file, or `{ command, cwd }`. The command runs through the shell in `cwd` (relative to the configuration file, default its directory); its standard output is the document. A command exiting with another status than 0 stops the generator with its exit status and standard error |
+| `schema` | The OpenAPI document: a JSON file, relative to the configuration file, or `{ command, cwd }`. The command runs through the shell in `cwd` (relative to the configuration file, default its directory); its standard output is the document, its standard error goes to the generator's. A command exiting with another status than 0 stops the generator with its exit status and standard error |
 | `out` | The output directory, relative to the configuration file |
 | `records` | `{ file: 'records.ts', plans: 'record-plans.ts' }`, relative to `out` |
 | `operations` | `{ file: 'operations.ts' }`: the client of the operations outside a viewset |

@@ -132,7 +132,7 @@ process.stdout.write(mode === 'text' ? 'not json' : fs.readFileSync('openapi.jso
       );
     });
 
-    it('generates from the standard output, run in the configuration directory or cwd, also for --check', async () => {
+    it('generates from stdout, forwards stderr, runs in the config directory or cwd, also for --check', async () => {
       await run();
       const records = readFileSync(generated('records.ts'), 'utf-8');
       rmSync(join(dir, 'src'), { recursive: true });
@@ -147,7 +147,7 @@ process.stdout.write(mode === 'text' ? 'not json' : fs.readFileSync('openapi.jso
       expect(await run('--check', '--config', 'api/viewsets.codegen.ts')).toBe(1);
       expect(await run('--config', 'api/viewsets.codegen.ts')).toBe(0);
       expect(readFileSync(join(dir, 'api/src/generated/records.ts'), 'utf-8')).toBe(records);
-      expect(err.join('\n')).not.toContain('starting');
+      expect(err.filter((line) => line === 'starting')).toHaveLength(5);
     });
 
     it('exits 2 for a failing command (status, stderr), a missing directory, output that is not JSON', async () => {
