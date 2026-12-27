@@ -126,7 +126,8 @@ describe('records', () => {
       'export interface ItemInput {\n  id: number;\n  name: string;\n  price: number | string;',
     );
     expect(records).toContain('export interface ItemNoPK {');
-    expect(records).toContain('export interface ItemPartial {\n  name?: string;');
+    // the partial update body is a Partial of the input type: no generated code names ItemPartial
+    expect(records).not.toContain('ItemPartial');
   });
 
   it('keeps nullable and optional apart (6k)', async () => {
@@ -274,6 +275,24 @@ describe('records', () => {
     ].join('\n');
     expect(diagnosticsOf(new Map([...output, ['use.ts', use]]))).toEqual([]);
   }, 60_000);
+
+  it('declares only the schemas the generated code reaches, the registered ones always', async () => {
+    const excluded = { exclude: { operations: ['stripe_webhook', 'health_check'] } };
+    expect(await file('records.ts', excluded)).not.toContain('HealthRecord');
+    const registered = { ...excluded, recordClasses: { ...BASE.recordClasses, Health: { import: '@/h', name: 'H' } } };
+    expect(await file('records.ts', registered)).toContain('export class HealthRecord {');
+    const kept = await generate(document(), {
+      ...BASE,
+      ...excluded,
+      plugins: [
+        {
+          name: 'keep',
+          transform: (model) => void (model.records.find((r) => r.name === 'HealthRecord')!.exclude = false),
+        },
+      ],
+    });
+    expect(kept.files.get('records.ts')).toContain('export class HealthRecord {');
+  });
 
   it('emits enums with x-enum-varnames as const objects, others and inline enums as unions (6l)', async () => {
     const records = await file('records.ts');

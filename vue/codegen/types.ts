@@ -218,6 +218,7 @@ export interface RecordModel {
   body: { name: string; fields: FieldModel[] } | null;
   /** The application class registered for the schema. */
   registered: RecordClassRef | null;
+  /** Left out of the records file; set on build for a schema the generated code does not reach. */
   exclude: boolean;
   schema: JsonSchema;
 }

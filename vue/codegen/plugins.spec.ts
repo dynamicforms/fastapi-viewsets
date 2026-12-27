@@ -11,6 +11,14 @@ const BASE: CodegenConfig = {
   fieldMeta: true,
 };
 
+/** Emits the records of the schemas named, which no generated code reaches. */
+const keep = (...names: string[]): CodegenPlugin => ({
+  name: 'keep',
+  transform(model) {
+    for (const record of model.records) if (names.includes(record.schemaName)) record.exclude = false;
+  },
+});
+
 async function run(...plugins: CodegenPlugin[]) {
   return generate(structuredClone(shop) as OpenAPIDocument, { ...BASE, plugins });
 }
@@ -37,6 +45,7 @@ describe('preprocess', () => {
           },
         }),
       },
+      keep('Extra', 'Extra2'),
     );
     const records = files.get('records.ts')!;
     expect(records).toContain("export type Extra = 'a';");
@@ -173,15 +182,19 @@ describe('typeFor', () => {
   });
 
   it('is asked for nested schemas, with the position of the outer type', async () => {
-    const { files } = await run(dates, {
-      name: 'blob-body',
-      preprocess(document) {
-        document.components!.schemas!.Upload = {
-          type: 'object',
-          properties: { files: { type: 'array', items: { type: 'string', format: 'binary' } } },
-        };
+    const { files } = await run(
+      dates,
+      {
+        name: 'blob-body',
+        preprocess(document) {
+          document.components!.schemas!.Upload = {
+            type: 'object',
+            properties: { files: { type: 'array', items: { type: 'string', format: 'binary' } } },
+          };
+        },
       },
-    });
+      keep('Upload'),
+    );
     expect(files.get('records.ts')).toContain('  declare files?: File[];');
   });
 });

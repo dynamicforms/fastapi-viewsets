@@ -2,28 +2,6 @@
 
 import type { BodyOf } from '@dynamicforms/fastapi-viewsets';
 
-/** The body of every error response. */
-export class ApiErrorBodyRecord {
-  /** English text of the error, interpolated from `detail_params`. Not translated. */
-  declare detail: string;
-  /** The error's full code, `<namespace>.<code>`: `fastapi-viewsets.<code>` for the errors the package raises, the application's own code as given for its own `DfViewSetError`. */
-  declare detail_code: string;
-  /** The values `detail` was interpolated with, by name; `{}` without any. */
-  declare detail_params: Record<string, unknown>;
-  /** The failures of a request that failed validation (`fastapi-viewsets.validation_failed`), keyed by field name: pydantic's `loc` without its first element (`body`, `query`, `path`, `header`, `cookie`), joined with `.`; a failure of the body as a whole is keyed `''`. A Django `ValidationError` is keyed by Django field name (`''` for non-field errors), prefixed `<pk>.` in a bulk update. On a viewset's endpoint, the viewset can rename each key. `{}` for every other error. */
-  declare field_errors: Record<string, ApiFieldErrorRecord[]>;
-}
-
-/** One failure of one value of a request that failed validation. */
-export class ApiFieldErrorRecord {
-  /** The failure's full code. This package's own codes, with their params: `fastapi-viewsets.required` {} (no value, or null where null is not allowed); `fastapi-viewsets.min_length` {minLength} and `fastapi-viewsets.max_length` {maxLength} (characters, items or bytes); `fastapi-viewsets.min_value` {minValue} and `fastapi-viewsets.max_value` {maxValue} (inclusive bounds); `fastapi-viewsets.min_value_exclusive` {minValue} and `fastapi-viewsets.max_value_exclusive` {maxValue} (exclusive bounds; a bound is a number, or an ISO string for a date or time); `fastapi-viewsets.multiple_of` {multipleOf}; `fastapi-viewsets.max_digits` {maxDigits}; `fastapi-viewsets.max_decimal_places` {maxDecimalPlaces}; `fastapi-viewsets.max_whole_digits` {maxWholeDigits}; `fastapi-viewsets.pattern` {pattern} (the regular expression's source); `fastapi-viewsets.in_allowed_values` {allowedAsText} (pydantic's text of the allowed values, e.g. `'a', 'b' or 'c'`); `fastapi-viewsets.invalid_choice` {} (not an allowed value; the values are not in params); `fastapi-viewsets.invalid_integer`, `invalid_number`, `invalid_boolean`, `invalid_date`, `invalid_time`, `invalid_datetime`, `invalid_duration`, `invalid_url`, `invalid_uuid` {} (not a value of that kind); `fastapi-viewsets.past` {} and `fastapi-viewsets.future` {}; `fastapi-viewsets.invalid_type` {} (wrong JSON or structural type); `fastapi-viewsets.unique` {fields} (a row with the same values in these Django model fields exists); `fastapi-viewsets.invalid` {} (the reason is in `detail`); `fastapi-viewsets.pk_assigned_by_server` {} (a primary key in a create's body). Any other pydantic type is `pydantic.<type>` with pydantic's `ctx` as params; any other Django code is `django.<code>` with Django's params; a custom type or Django code with a namespace (`app.slug_taken`) is the code unchanged, with its params; a custom type without a namespace is `pydantic.custom_error` with params `{type, ctx}`. */
-  declare code: string;
-  /** The values of the failure, by name: the params `code` declares for this package's codes; pydantic's `ctx` or Django's params for the others (`{type, ctx}` for `pydantic.custom_error`); `{}` without any. */
-  declare params: Record<string, unknown>;
-  /** The failure's message: pydantic's `msg` (English, except the application's text in a custom error, `value_error` or `assertion_error`), or Django's message in Django's active language. */
-  declare detail: string;
-}
-
 /** An uploaded attachment as the server received it. */
 export class AttachmentReceivedRecord {
   /** The file name the client sent. */
@@ -126,10 +104,6 @@ export class Body_upload_attachment_music_attachments_postRecord {
   declare file: string;
 }
 
-export class Body_upload_attachment_music_db_attachments_postRecord {
-  declare file: string;
-}
-
 /** A data source of the demo's music library. */
 export class DemoBackendRecord {
   /** `memory`, `db` or `adorm`: the value the frontend selects it by. */
@@ -217,70 +191,3 @@ export type MusicTrackNoPK = BodyOf<
   'title' | 'artist' | 'year' | 'duration' | 'genres' | 'rating' | 'favorite' | 'play_count' | 'moods' | 'language',
   'id'
 >;
-
-export type MusicTrackPartial = BodyOf<MusicTrackRecord, never, 'id'>;
-
-/** An OpenAPI 3.1 document (https://spec.openapis.org/oas/v3.1.0); members not listed here are kept. */
-export class OpenAPIDocumentRecord {
-  /** Version of the OpenAPI specification the document follows. */
-  declare openapi: string;
-  /** Title and version of the API. */
-  declare info: Record<string, unknown>;
-  /** The endpoints, by path and HTTP method. */
-  declare paths: Record<string, unknown>;
-  /** Schemas the endpoints refer to. */
-  declare components: Record<string, unknown> | null;
-  /** Names and descriptions of the endpoint groups. */
-  declare tags: Record<string, unknown>[] | null;
-}
-
-/** The answer of `poll`. */
-export class PollAnswerRecord {
-  /** One answer per cursor of the request, in the request's order. */
-  declare topics: Record<string, TopicAnswerRecord>;
-  /** The shortest interval, in milliseconds, at which the caller polls. */
-  declare poll_after_ms: number;
-}
-
-/** The body of `poll`: each topic mapped to the rev the caller holds, or null to start from now. */
-export class PollRequestRecord {
-  /** The rev the caller holds per topic; null to start from the topic's current rev. */
-  declare cursors: Record<string, number | null>;
-  /**
-   * The scope key the caller holds per topic; a cursor whose scope key differs from the server's answers
-   * `events: null`. Absent or null trusts every cursor.
-   */
-  declare scopes?: Record<string, string> | null;
-}
-
-/** One event of a poll answer. */
-export class PolledEventRecord {
-  /** The event's rev in its topic. */
-  declare rev: number;
-  /** The rev of the event before it in the answer; for the first event, the cursor. */
-  declare prev: number;
-  /** The event's `event_name`. */
-  declare event: string;
-  /** The event's `event_version`: the version of the payload's shape. */
-  declare version: number;
-  /** The event's fields. */
-  declare payload: unknown;
-}
-
-/**
- * The answer of `poll` for one topic. `events` is null when the log cannot answer the cursor; the
- * caller then re-reads its state. A refused or invalid topic has `rev` and `events` null and `error`
- * and `status` set. `error`, `status` and `scope` are absent when they have no value.
- */
-export class TopicAnswerRecord {
-  /** The topic's current rev; null for a refused or invalid topic. */
-  declare rev: number | null;
-  /** The events after the cursor, oldest first; null when the log cannot answer the cursor or the topic is refused. */
-  declare events: PolledEventRecord[] | null;
-  /** Why the topic is refused or invalid. */
-  declare error: ApiErrorBodyRecord | null;
-  /** The HTTP status of the refusal; set on every answer with `error`. */
-  declare status: number | null;
-  /** The scope key of a scoped viewset topic; absent for an unscoped topic. */
-  declare scope: string | null;
-}

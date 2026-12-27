@@ -1,8 +1,8 @@
 # Code Generation
 
 `fastapi-viewsets-codegen` writes TypeScript from the application's OpenAPI document: a class or type for every
-component schema, a `restViewSet` / `muxwsViewSet` base class for every viewset, with its mixins and typed custom
-actions, and a client for the operations outside a viewset. Two commands, one per side:
+component schema the generated code names, a `restViewSet` / `muxwsViewSet` base class for every viewset, with its
+mixins and typed custom actions, and a client for the operations outside a viewset. Two commands, one per side:
 
 1. `fastapi-viewsets openapi dump` (Python) prints the application's OpenAPI document with the
    [extensions](./openapi-extensions) that describe its viewsets.
@@ -18,8 +18,8 @@ The configuration's `schema` names where the document comes from:
 
 ## Levels
 
-- **Level 1**, any OpenAPI document: `records.ts` with the component schemas and `operations.ts`, a client with one
-  method per operation over a `send` function the application provides.
+- **Level 1**, any OpenAPI document: `records.ts` with the component schemas the generated code names and
+  `operations.ts`, a client with one method per operation over a `send` function the application provides.
 - **Level 2**, a document with `x-viewset` keys (fastapi-viewsets): a `<Name>ApiBase` class per viewset, built by the
   ViewSet factory with its mixins, the record class and typed custom actions. Operations of a viewset are in its
   class, not in `operations.ts`; `unlisted: 'generic'` puts the operations of a viewset not configured there.
@@ -111,12 +111,17 @@ REST `/schema` operation and is refused.
 
 ## Output
 
-`records.ts` holds the component schemas. An object schema becomes a record class, `-Input`, `NoPK` and `Partial`
-schemas become types ([Derived types](#derived-types)), an enum with `x-enum-varnames` an `as const` object with its
-union type, any other schema a type alias. `X-Output` is named as `X`, `X-Input` as `XInput`. A record class is named
-`<X>Record` (a name ending in `Record` is kept); the derived types use the schema's base name without that suffix:
-`XNoPK`, `XPartial`, `XInput` and `XBody` for the record class `XRecord` (`BillingRecordNoPK` for `BillingRecord`).
-Two schemas producing one name stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
+`records.ts` holds the component schemas the generated code names, also through other schemas: the `item`,
+`lookup_item` (with `LookupMixin`) and `input.update` / `input.create` schemas of the generated viewsets, the
+parameters, bodies and success answers of their custom actions and of the operations in `operations.ts`, and the
+schemas in `recordClasses`. A schema reached only by an error answer, by an excluded operation or viewset, or by the
+partial update body (`XPartial`; `partialUpdate()` sends `Partial<TInput>`) is left out; its record has `exclude: true`
+in the model, which a `transform` plugin may change. An object schema becomes a record class, `-Input`, `NoPK` and
+`Partial` schemas become types ([Derived types](#derived-types)), an enum with `x-enum-varnames` an `as const` object
+with its union type, any other schema a type alias. `X-Output` is named as `X`, `X-Input` as `XInput`. A record
+class is named `<X>Record` (a name ending in `Record` is kept); the derived types use the schema's base name without
+that suffix: `XNoPK`, `XPartial`, `XInput` and `XBody` for the record class `XRecord` (`BillingRecordNoPK` for
+`BillingRecord`). Two schemas producing one name stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
 `CursorPage_X_` wrappers are not declared: they are `X[]`, `PaginatedList<X>` and `CursorPage<X>`.
 
 ```ts

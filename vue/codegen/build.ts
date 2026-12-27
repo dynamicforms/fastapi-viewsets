@@ -279,6 +279,51 @@ export class Builder {
   // Answers and request bodies
   // -------------------------------------------------------------------------
 
+  /**
+   * The component schemas the generated code names, also through other schemas: those of the generated viewsets' item,
+   * lookup item, `update` and `create` input schemas, base path parameters and custom methods, of the operations
+   * outside a viewset, and the registered ones. A partial update sends a `Partial` of the update input type.
+   */
+  private reachableSchemas(
+    anchors: ReturnType<Builder['viewsetAnchors']>,
+    viewsets: ViewSetModel[],
+    operations: MethodModel[],
+  ): Set<string> {
+    const found = new Set<string>();
+    const reach = (value: unknown): void => {
+      if (Array.isArray(value)) for (const item of value) reach(item);
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+      for (const [key, nested] of Object.entries(value)) {
+        const name = key === '$ref' && typeof nested === 'string' ? refSchemaName(nested) : null;
+        if (name === null) reach(nested);
+        else if (this.schemas[name] && !found.has(name)) {
+          found.add(name);
+          reach(this.schemas[name]);
+        }
+      }
+    };
+    const content = (holder: any) => Object.values<any>(holder?.content ?? {}).map((media) => media?.schema);
+    const operationSchemas = (operation: Record<string, any>) => [
+      this.parameters(operation).map((parameter) => parameter.schema),
+      content(this.resolveComponent(operation.requestBody, 'requestBodies')),
+      Object.entries<any>(operation.responses ?? {})
+        .filter(([status]) => /^2/.test(status))
+        .map(([, response]) => content(this.resolveComponent(response, 'responses'))),
+    ];
+    for (const name of this.registered.keys()) {
+      found.add(name);
+      reach(this.schemas[name]);
+    }
+    for (const viewset of viewsets) {
+      const { item, input, lookup_item: lookupItem } = viewset.meta;
+      reach([item, input?.update, input?.create, viewset.mixins.includes('LookupMixin') ? lookupItem : null]);
+      reach(this.parameters(anchors.get(viewset.name)!.operation).map((parameter) => parameter.schema));
+      for (const method of viewset.methods) reach(operationSchemas(method.operation));
+    }
+    for (const operation of operations) reach(operationSchemas(operation.operation));
+    return found;
+  }
+
   /** Fills `answered`, and `bodyNames` for the record classes in an answer and in a request body. */
   private findAnswerSchemas(): void {
     const sent = new Set<string>();
@@ -467,6 +512,8 @@ export class Builder {
     this.symbols = symbols;
     const { viewsets, generic } = this.buildViewSets(anchors);
     const operations = this.buildOperations(generic);
+    const reachable = this.reachableSchemas(anchors, viewsets, operations);
+    for (const record of records) record.exclude = !reachable.has(record.schemaName);
     const plans = this.buildPlans();
     const reserved = new Set(['Operations', 'OperationSend', ...viewsets.map((v) => v.className)]);
     for (const name of reserved) if (symbols.has(name)) this.fail(`generated name '${name}' is also a schema name`);

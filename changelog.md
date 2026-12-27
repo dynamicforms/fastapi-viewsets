@@ -29,10 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DjangoORMViewSet` publishes `x-label` (`verbose_name`) and `x-blank` (`blank`) on each `schema` field named as a
   concrete model field (`label_fields(schema, model)`); values the field sets in `json_schema_extra` are kept.
 - npm `bin` `fastapi-viewsets-codegen [--check] [--config path]` and entry `@dynamicforms/fastapi-viewsets/codegen`
-  (Node 22.18 or later, `engines.node`): generates from an OpenAPI document the component schemas (record classes,
-  `XBody` / `XNoPK` / `XPartial` / `XInput` types derived from them with `BodyOf`, enums, aliases; `static fields`
-  with `x-label`, `x-blank`, `nullable` and `required` of each field under `fieldMeta: true`, labelled by
-  `labelKeyPrefix`), a `restViewSet` / `muxwsViewSet` base class per viewset
+  (Node 22.18 or later, `engines.node`): generates from an OpenAPI document the component schemas the generated code
+  names, also through other schemas (record classes, `XBody` / `XNoPK` / `XPartial` / `XInput` types derived from them
+  with `BodyOf`, enums, aliases; `static fields` with `x-label`, `x-blank`, `nullable` and `required` of each field
+  under `fieldMeta: true`, labelled by `labelKeyPrefix`), a `restViewSet` / `muxwsViewSet` base class per viewset
   described by `x-viewset` (mixins, typed custom actions, `static basePath()`, `record` of registered classes, record
   plans) and a client of the operations outside a viewset; path parameters are percent-encoded
   (`encodeURIComponent()`), except in `static topic()` of `eventsPlugin()`. `--check` compares with the files on disk
