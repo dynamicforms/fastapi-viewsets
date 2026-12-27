@@ -4,7 +4,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -50,8 +50,12 @@ const MAX_SCHEMA_OUTPUT = 1024 * 1024 * 1024;
 function readSchema(source: SchemaSource, root: string): OpenAPIDocument {
   if (typeof source === 'string') return JSON.parse(readFileSync(resolve(root, source), 'utf-8'));
   const { command } = source;
+  const cwd = resolve(root, source.cwd ?? '.');
+  if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new CodegenError(`schema command '${command}': no directory ${cwd}`);
+  }
   const result = spawnSync(command, {
-    cwd: resolve(root, source.cwd ?? '.'),
+    cwd,
     shell: true,
     encoding: 'utf-8',
     maxBuffer: MAX_SCHEMA_OUTPUT,

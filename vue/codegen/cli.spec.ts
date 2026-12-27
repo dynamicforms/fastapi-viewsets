@@ -150,7 +150,7 @@ process.stdout.write(mode === 'text' ? 'not json' : fs.readFileSync('openapi.jso
       expect(err.join('\n')).not.toContain('starting');
     });
 
-    it('exits 2 with the status and standard error of a failing command, or for output that is not JSON', async () => {
+    it('exits 2 for a failing command (status, stderr), a missing directory, output that is not JSON', async () => {
       writeFileSync(join(dir, 'fail.ts'), withSchema(`{ command: '${NODE} print.cjs fail', cwd: 'api' }`));
       expect(await run('--check', '--config', 'fail.ts')).toBe(2);
       expect(err.at(-1)).toBe(
@@ -161,6 +161,10 @@ process.stdout.write(mode === 'text' ? 'not json' : fs.readFileSync('openapi.jso
       writeFileSync(join(dir, 'text.ts'), withSchema(`{ command: '${NODE} print.cjs text', cwd: 'api' }`));
       expect(await run('--config', 'text.ts')).toBe(2);
       expect(err.at(-1)).toMatch(/^error: schema command '.*print\.cjs text' printed no JSON document: /);
+
+      writeFileSync(join(dir, 'nodir.ts'), withSchema(`{ command: '${NODE} print.cjs', cwd: 'nosuch' }`));
+      expect(await run('--config', 'nodir.ts')).toBe(2);
+      expect(err.at(-1)).toBe(`error: schema command '${NODE} print.cjs': no directory ${join(dir, 'nosuch')}`);
 
       writeFileSync(join(dir, 'malformed.ts'), withSchema(`{ cmd: 'x' }`));
       expect(await run('--config', 'malformed.ts')).toBe(2);
