@@ -164,7 +164,7 @@ its first request returns a promise without `key`. The declared actions of a Vie
 ```ts
 class ItemApi extends restViewSet<Item>()('id', [ViewSetMixin]) {
   async approve(pk: number, key?: string): Promise<Item> {
-    return this.request<Item>('POST', `/${pk}/approve`, { key });
+    return this.request<Item>('POST', `/${encodeURIComponent(String(pk))}/approve`, { key });
   }
 }
 ```

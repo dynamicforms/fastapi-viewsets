@@ -138,7 +138,7 @@ export class ProfileEmailApiBase extends restViewSet<Email, LookupItem, EmailBod
 
   /** `POST /api/v1/profile/email/{pk}/resend-verification` */
   resendVerification(pk: string, options?: RequestOptions) {
-    return this.request<EmailVerificationSentRecord>('POST', `/${pk}/resend-verification`, options);
+    return this.request<EmailVerificationSentRecord>('POST', `/${encodeURIComponent(String(pk))}/resend-verification`, options);
   }
 }
 ```

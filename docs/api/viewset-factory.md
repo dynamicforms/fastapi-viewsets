@@ -125,7 +125,7 @@ interface EmailInput { id: number; email: string; primary: boolean }
 
 class EmailApi extends restViewSet<Email, LookupItem, EmailInput>()('id', [ViewSetMixin], { record: Email }) {
   resend(pk: number) {
-    return this.request<Email>('POST', `/${pk}/resend`, { record: Email });
+    return this.request<Email>('POST', `/${encodeURIComponent(String(pk))}/resend`, { record: Email });
   }
 }
 ```
@@ -262,8 +262,9 @@ protected request(method: HttpMethod, path: string, options: BlobRequestOptions)
 protected request<R>(method: HttpMethod, path: string, options?: RequestOptions): ViewSetCall<R>;
 ```
 
-`path` is relative to `basePath` — `''` for the collection, `/1` for a record. With `responseType: 'blob'` the call
-resolves to a [`FileDownload`](./vue-mixins#filedownload). Writing a custom endpoint against
+`path` is relative to `basePath` — `''` for the collection, `/1` for a record — and is sent as given: the caller
+percent-encodes each value it puts in the path (`` `/${encodeURIComponent(String(pk))}/resend` ``). With
+`responseType: 'blob'` the call resolves to a [`FileDownload`](./vue-mixins#filedownload). Writing a custom endpoint against
 `request()` rather than against a transport is what lets the same method body serve a REST and a muxws ViewSet.
 
 Both members are `protected`, so a caller cannot touch them: `api.basePath` outside the class is

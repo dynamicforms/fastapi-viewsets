@@ -95,7 +95,7 @@ function WithTrackMethods<TBase extends abstract new (...args: any[]) => ViewSet
 
     /** Served by the BE method `pdf` (GET /music/{pk}/pdf): the track's PDF and its file name. */
     async pdf(pk: number): Promise<FileDownload> {
-      return this.request<FileDownload>('GET', `/${pk}/pdf`, { responseType: 'blob' });
+      return this.request<FileDownload>('GET', `/${encodeURIComponent(String(pk))}/pdf`, { responseType: 'blob' });
     }
   }
   return TrackMethods;
