@@ -30,23 +30,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   concrete model field (`label_fields(schema, model)`); values the field sets in `json_schema_extra` are kept.
 - npm `bin` `fastapi-viewsets-codegen [--check] [--config path]` and entry `@dynamicforms/fastapi-viewsets/codegen`
   (Node 22.18 or later, `engines.node`): generates from an OpenAPI document the component schemas the generated code
-  names, also through other schemas (record classes, `XBody` / `XNoPK` / `XPartial` / `XInput` types derived from them
-  with `BodyOf`, enums, aliases; `static fields` with `x-label`, `x-blank`, `nullable` and `required` of each field
-  under `fieldMeta: true`, labelled by `labelKeyPrefix`), a `restViewSet` / `muxwsViewSet` base class per viewset
-  described by `x-viewset` (mixins, typed custom actions, `static basePath()`, `record` of registered classes, record
-  plans) and a client of the operations outside a viewset; path parameters are percent-encoded
-  (`encodeURIComponent()`), except in `static topic()` of `eventsPlugin()`. `--check` compares with the files on disk
-  and reports stale generated files. Configuration `viewsets.codegen.ts` typed by `defineCodegenConfig`; its `schema`
-  is a JSON file or `{ command, cwd }`, a shell command whose standard output is the document (its standard error is
-  forwarded; e.g. `fastapi-viewsets openapi dump`), so an application does not store its own document. Plugins run
-  in list order with the points `preprocess`, `transform` (the exported `CodegenModel`), `typeFor` and `format` chains
-  with `next()`, and `postprocess` (a record `ctx.typeFor` names in `transform` is emitted); built-in `lookupPlugin()`
-  and `eventsPlugin()`. `answersRequired` (default `true`):
+  names, also through other schemas (record classes, `XBody` / `XNoPK` / `XInput` types derived from them with `BodyOf`,
+  an `XPartial` only where the code names it: `partialUpdate()` sends `Partial<TInput>`; enums, aliases; `static fields`
+  with `x-label`, `x-blank`, `nullable` and `required` of each field under `fieldMeta: true`, labelled by
+  `labelKeyPrefix`), a `restViewSet` / `muxwsViewSet` base class per viewset described by `x-viewset` (mixins, typed
+  custom actions, `static basePath()`, `record` of registered classes, record plans) and a client of the operations
+  outside a viewset; path parameters are percent-encoded (`encodeURIComponent()`), except in `static topic()` of
+  `eventsPlugin()`. `--check` compares with the files on disk and reports stale generated files. Configuration
+  `viewsets.codegen.ts` typed by `defineCodegenConfig`; its `schema` is a JSON file or `{ command, cwd }`, a shell
+  command whose standard output is the document (its standard error is forwarded; e.g. `fastapi-viewsets openapi dump`),
+  so an application does not store its own document. Plugins run in list order with the points `preprocess`, `transform`
+  (the exported `CodegenModel`), `typeFor` and `format` chains with `next()`, and `postprocess` (a record `ctx.typeFor`
+  names in `transform` is emitted); built-in `lookupPlugin()` and `eventsPlugin()`. `answersRequired` (default `true`):
   record classes of schemas in an answer declare every field required, and a schema also sent in a request body (the
   request body of an operation, or the item or an input schema of a viewset with a write action) gets an `XBody` type
   with the fields optional as declared for the write signatures. Fields of a record class in an answer name the
-  registered classes (`recordClasses`), so answers type nested values as the classes they are materialized as; a
-  schema also sent that holds a registered class gets an `XBody` type naming the generated classes.
+  registered classes (`recordClasses`), so answers type nested values as the classes they are materialized as; a schema
+  also sent that holds a registered class gets an `XBody` type naming the generated classes.
 - TS `BodyOf<R, Required, Omitted>`: the fields of a record type as a request body sends them (the keys `Required` as
   `R` declares them, the others optional, the keys `Omitted` left out), keeping their documentation.
 - TS record classes: the factory's third argument `{ record, lookupItem }` (`ViewSetFactoryOptions`) and

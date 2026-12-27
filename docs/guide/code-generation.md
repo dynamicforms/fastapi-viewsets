@@ -92,7 +92,7 @@ export default defineCodegenConfig({
 
 | Key | Meaning |
 | --- | --- |
-| `schema` | The OpenAPI document: a JSON file, relative to the configuration file, or `{ command, cwd }`. The command runs through the shell in `cwd` (relative to the configuration file, default its directory); its standard output is the document, its standard error goes to the generator's. A command exiting with another status than 0 stops the generator with its exit status and standard error |
+| `schema` | The OpenAPI document: a JSON file, relative to the configuration file, or `{ command, cwd }`. The command runs through the shell in `cwd` (relative to the configuration file, default its directory); its standard output is the document, its standard error goes to the generator's. A command exiting with another status than 0 or killed by a signal, a missing `cwd` and output that is not JSON make the generator exit with status 2; the message holds the command's exit status or signal and its standard error |
 | `out` | The output directory, relative to the configuration file |
 | `records` | `{ file: 'records.ts', plans: 'record-plans.ts' }`, relative to `out` |
 | `operations` | `{ file: 'operations.ts' }`: the client of the operations outside a viewset |
@@ -275,8 +275,9 @@ export type AccountBody = BodyOf<AccountRecord, 'name', 'emails'> & {
 export type AccountNoPK = BodyOf<AccountBody, 'name', 'id'>;
 ```
 
-A type with a field `R` does not have, a type that would have more lines derived than with every field written out,
-and the `XBody` of a class a plugin added members to are written out in full.
+A derived type is written only when it has fewer lines than the type with every field written out; otherwise, and
+for a type with a field `R` does not have, the type is written out in full. So are the `XBody` of a class a plugin
+added members to, and the `XNoPK`, `XPartial` and `XInput` of such a class without an `XBody`.
 
 ## Plugins
 

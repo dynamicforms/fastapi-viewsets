@@ -2,9 +2,9 @@
 
 The OpenAPI document of an application carries `x-` extensions that describe its viewsets: the routing of each
 viewset, the viewset and transports of each operation, the client method name of a custom action, void answers,
-enum member names and field labels. A client generator reads them from a JSON file that
-`fastapi-viewsets openapi dump` writes to standard output or to a JSON file. The npm package's generator reads them:
-see [Code Generation](./code-generation).
+enum member names and field labels. `fastapi-viewsets openapi dump` writes the document to standard output or to a
+JSON file, where a client generator reads it. The npm package's generator is described in
+[Code Generation](./code-generation).
 
 ## The dump command
 
@@ -23,8 +23,9 @@ fastapi-viewsets openapi dump --app myproject.main:app --out vue/api/openapi.jso
 
 The document is `app.openapi()` with `complete_viewset_document()` applied (see [`x-viewset`](#x-viewset)). It is
 written as UTF-8 JSON with a two-space indent and the keys in the order the document holds them: `paths`, the methods
-of a path and the `properties` of a schema keep FastAPI's order. The output depends only on the code. While the document
-is written to standard output, what the application prints on import goes to standard error.
+of a path and the `properties` of a schema keep FastAPI's order. The output depends only on the code. What the
+application and the processors print while the document is built goes to standard error, whether the document is
+written to standard output or to a file.
 
 The command exits with status 2 when the document holds no `x-viewset` routing (no viewset routed on REST, or an
 application object that is not the one the viewsets are included in). Routes of an application mounted with
