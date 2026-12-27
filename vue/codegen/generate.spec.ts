@@ -108,14 +108,14 @@ describe('output files', () => {
 });
 
 describe('records', () => {
-  it('declares a record class with declare fields and static fields metadata', async () => {
+  it('declares a record class with declare fields, with static fields metadata only with fieldMeta', async () => {
     const records = await file('records.ts');
     expect(records).toContain('/** An item for sale. */\nexport class ItemRecord {');
     expect(records).toContain("  /** The item's id. */\n  declare id: number;");
-    expect(records).toContain(
+    expect(records).not.toMatch(/constructor|static/);
+    expect(await file('records.ts', { fieldMeta: true })).toContain(
       "    name: { label: 'shop.fields.name', blank: false, nullable: false, required: true },",
     );
-    expect(records).not.toMatch(/constructor/);
   });
 
   it('names -Output schemas as their base and -Input schemas as XInput interfaces (6j)', async () => {
@@ -130,7 +130,7 @@ describe('records', () => {
   });
 
   it('keeps nullable and optional apart (6k)', async () => {
-    const records = await file('records.ts', { answersRequired: false });
+    const records = await file('records.ts', { answersRequired: false, fieldMeta: true });
     expect(records).toContain('  declare notes: string | null;');
     expect(records).toContain('  declare verified?: boolean;');
     expect(records).toContain('    verified: { nullable: false, required: false },');
@@ -155,7 +155,6 @@ describe('records', () => {
     };
     const records = await file('records.ts', {}, writing);
     expect(records).toContain('export class EmailRecord {\n  declare email: string;\n  declare verified: boolean;\n');
-    expect(records).toContain('    verified: { nullable: false, required: false },');
     expect(records).toContain(
       '/** `EmailRecord` in a request body: the fields outside `required` may be left out. */\n' +
         'export type EmailBody = {\n  email: string;\n  verified?: boolean;\n};',
@@ -255,7 +254,9 @@ describe('records', () => {
   });
 
   it('labels the fields of a viewset item schema with labelKeyPrefix unless x-label names them', async () => {
-    const records = await file('records.ts', { labelKeyPrefix: { Members: 'members.fields', Item: 'items.fields' } });
+    const labelKeyPrefix = { Members: 'members.fields', Item: 'items.fields' };
+    await expect(files({ labelKeyPrefix })).rejects.toThrow('labelKeyPrefix labels the entries of static fields');
+    const records = await file('records.ts', { labelKeyPrefix, fieldMeta: true });
     expect(records).toContain(
       "    first_name: { label: 'members.fields.first_name', nullable: false, required: true },",
     );

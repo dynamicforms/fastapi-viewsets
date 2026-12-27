@@ -25,6 +25,7 @@ export function resolveConfig(config: CodegenConfig, root = '.'): ResolvedCodege
     viewsets: { ...config.viewsets },
     recordClasses: { ...config.recordClasses },
     plugins: [...(config.plugins ?? [])],
+    fieldMeta: config.fieldMeta ?? false,
     labelKeyPrefix: { ...config.labelKeyPrefix },
     unlisted: config.unlisted ?? 'error',
     answersRequired: config.answersRequired ?? true,

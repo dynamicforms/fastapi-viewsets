@@ -66,8 +66,13 @@ export interface CodegenConfig {
   /** Runs in list order; see `CodegenPlugin`. */
   plugins?: CodegenPlugin[];
   /**
+   * Default `false`. `true` gives every record class `static fields`: `label`, `blank`, `nullable` and `required` of
+   * each field, and the entries plugins add.
+   */
+  fieldMeta?: boolean;
+  /**
    * A label key prefix by viewset name (applied to the fields of its item schema) or by schema name: a field without
-   * `x-label` gets `label: '<prefix>.<field>'`.
+   * `x-label` gets `label: '<prefix>.<field>'` in `static fields`. Needs `fieldMeta`.
    */
   labelKeyPrefix?: Record<string, string>;
   /** A viewset missing from `viewsets`: `'error'` (default) stops, `'skip'` leaves it out, `'generic'` emits its
@@ -93,6 +98,7 @@ export interface ResolvedCodegenConfig {
   viewsets: Record<string, ViewSetConfig>;
   recordClasses: Record<string, RecordClassRef>;
   plugins: CodegenPlugin[];
+  fieldMeta: boolean;
   labelKeyPrefix: Record<string, string>;
   unlisted: 'error' | 'skip' | 'generic';
   stripPathPrefix: string;
@@ -179,7 +185,7 @@ export interface FieldModel {
   /** `?` on the declaration: the property is not in `required` (see `answersRequired` for record classes). */
   optional: boolean;
   doc: string | null;
-  /** The entry in the class's `static fields`: `label`, `blank`, `nullable`, `required` and what plugins add. */
+  /** The entry in the class's `static fields` (`fieldMeta`): `label`, `blank`, `nullable`, `required`, plugin ones. */
   meta: Record<string, unknown>;
   schema: JsonSchema;
 }
@@ -191,8 +197,8 @@ export interface RecordModel {
   /** The exported TS name. */
   name: string;
   /**
-   * `class`: record class with `declare` fields and `static fields`; `interface`: `-Input`, `NoPK` and `Partial`
-   * schemas; `enum`: `as const` object and union (`x-enum-varnames`); `alias`: `type X = …`.
+   * `class`: record class with `declare` fields (and `static fields` with `fieldMeta`); `interface`: `-Input`, `NoPK`
+   * and `Partial` schemas; `enum`: `as const` object and union (`x-enum-varnames`); `alias`: `type X = …`.
    */
   kind: 'class' | 'interface' | 'enum' | 'alias';
   doc: string | null;

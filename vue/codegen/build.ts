@@ -506,6 +506,9 @@ export class Builder {
 
   private buildRecords(anchors: Map<string, { meta: Record<string, any> }>): RecordModel[] {
     const prefixes = new Map<string, string>();
+    if (Object.keys(this.config.labelKeyPrefix).length && !this.config.fieldMeta) {
+      this.fail('labelKeyPrefix labels the entries of static fields, which only fieldMeta: true emits');
+    }
     for (const [name, prefix] of Object.entries(this.config.labelKeyPrefix)) {
       const item = anchors.get(name)?.meta.item?.$ref;
       const schemaName = item ? refSchemaName(item) : name in this.schemas ? name : null;

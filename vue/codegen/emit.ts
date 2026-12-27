@@ -135,7 +135,7 @@ function file(body: string, path: string, model: CodegenModel, config: ResolvedC
 // Records
 // ---------------------------------------------------------------------------
 
-function recordSource(record: RecordModel): string {
+function recordSource(record: RecordModel, config: ResolvedCodegenConfig): string {
   const doc = jsdoc(record.doc);
   switch (record.kind) {
     case 'enum': {
@@ -158,10 +158,12 @@ function recordSource(record: RecordModel): string {
         .map((f) => `${jsdoc(f.doc, '  ')}  declare ${key(f.name)}${f.optional ? '?' : ''}: ${f.type};\n`)
         .join('');
       const meta = record.fields.map((f) => `    ${key(f.name)}: ${tsLiteral(f.meta)},\n`).join('');
-      const statics = `  static readonly fields = {${meta ? `\n${meta}  ` : ''}} as const;\n`;
+      const statics = config.fieldMeta
+        ? `${fields ? '\n' : ''}  static readonly fields = {${meta ? `\n${meta}  ` : ''}} as const;\n`
+        : '';
       // Plugin members in the order plugins add them: a static initialiser may read an earlier member.
       const extra = record.extraMembers.map((member) => `\n${indent(member, '  ')}\n`).join('');
-      const source = `${doc}export class ${record.name} {\n${fields}${fields ? '\n' : ''}${statics}${extra}}\n`;
+      const source = `${doc}export class ${record.name} {\n${fields}${statics}${extra}}\n`;
       return record.body ? `${source}\n${bodySource(record.name, record.body)}` : source;
     }
   }
@@ -342,7 +344,10 @@ export function emit(model: CodegenModel, config: ResolvedCodegenConfig): Map<st
     .filter((r) => !r.exclude)
     .sort((a, b) => compare(a.schemaName, b.schemaName) || compare(a.name, b.name));
   if (records.length) {
-    files.set(model.files.records, file(records.map(recordSource).join('\n'), model.files.records, model, config));
+    files.set(
+      model.files.records,
+      file(records.map((record) => recordSource(record, config)).join('\n'), model.files.records, model, config),
+    );
   }
 
   const registered = new Set(

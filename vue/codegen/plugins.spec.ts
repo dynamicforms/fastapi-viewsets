@@ -8,6 +8,7 @@ const BASE: CodegenConfig = {
   stripPathPrefix: '/api',
   viewsets: { Item: {}, Balance: {}, AccountEmail: {}, Account: {}, Members: {} },
   recordClasses: { Item: { import: '@/shop/item', name: 'Item' } },
+  fieldMeta: true,
 };
 
 async function run(...plugins: CodegenPlugin[]) {

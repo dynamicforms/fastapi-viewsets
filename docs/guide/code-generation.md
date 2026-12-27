@@ -85,7 +85,6 @@ export default defineCodegenConfig({
   },
   recordClasses: { Email: { import: '@/users/email-record', name: 'Email' } },
   plugins: [eventsPlugin(), lookupPlugin()],
-  labelKeyPrefix: { Members: 'users.fields' },
   unlisted: 'error',
 });
 ```
@@ -100,7 +99,8 @@ export default defineCodegenConfig({
 | `viewsets` | The viewsets to generate by `x-viewset.name`: `out` (default `<kebab-case name>.gen.ts`), `transport` (default `rest`; must be routed) |
 | `unlisted` | A viewset missing from `viewsets`: `'error'` stops, `'skip'` leaves it out, `'generic'` puts its operations in `operations.ts` |
 | `recordClasses` | An application class per component schema (`BillingRecord` names `BillingRecord-Output`) |
-| `labelKeyPrefix` | By viewset or schema name: a field without `x-label` gets `label: '<prefix>.<field>'` |
+| `fieldMeta` | Default `false`; `true` adds `static fields` to every record class (see [Output](#output)) |
+| `labelKeyPrefix` | By viewset or schema name: a field without `x-label` gets `label: '<prefix>.<field>'` in `static fields`; needs `fieldMeta` |
 | `stripPathPrefix` | Removed from every path the generated code sends (the part in the axios `baseURL`) |
 | `answersRequired` | Default `true`: every field of a record class in an answer is required; see [Answers and request bodies](#answers-and-request-bodies) |
 | `plugins` | See [Plugins](#plugins) |
@@ -121,20 +121,23 @@ stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
 
 ```ts
 export class EmailRecord {
+  /** The address. */
   declare email: string;
   declare verified: boolean;
-
-  static readonly fields = {
-    email: { label: 'users.fields.email', nullable: false, required: true },
-    verified: { nullable: false, required: false },
-  } as const;
 }
 ```
 
 Fields are `declare`d, so the class adds no own properties to a decoded object; a property missing from `required` is
-optional (`?`) unless the schema is in an answer (`answersRequired`), `null` in `anyOf` is `| null`. `static fields`
-carries `x-label`, `x-blank`, `nullable` and `required` of each field as the schema states them. Dates and decimals
-stay strings.
+optional (`?`) unless the schema is in an answer (`answersRequired`), `null` in `anyOf` is `| null`. Dates and decimals
+stay strings. With `fieldMeta: true` every record class also has `static fields`, the `x-label`, `x-blank`, `nullable`
+and `required` of each field as the schema states them, and the entries `transform` plugins add to `FieldModel.meta`:
+
+```ts
+  static readonly fields = {
+    email: { label: 'users.fields.email', nullable: false, required: true },
+    verified: { nullable: false, required: false },
+  } as const;
+```
 
 Each viewset file exports `<Name>ApiBase`:
 
@@ -239,7 +242,6 @@ it:
 export class EmailRecord {
   declare email: string;
   declare verified: boolean;
-  // static fields: verified is `required: false`, as the schema states it
 }
 
 /** `EmailRecord` in a request body: the fields outside `required` may be left out. */

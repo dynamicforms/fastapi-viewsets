@@ -10,13 +10,6 @@ export class ApiErrorBodyRecord {
   declare detail_params: Record<string, unknown>;
   /** The failures of a request that failed validation (`fastapi-viewsets.validation_failed`), keyed by field name: pydantic's `loc` without its first element (`body`, `query`, `path`, `header`, `cookie`), joined with `.`; a failure of the body as a whole is keyed `''`. A Django `ValidationError` is keyed by Django field name (`''` for non-field errors), prefixed `<pk>.` in a bulk update. On a viewset's endpoint, the viewset can rename each key. `{}` for every other error. */
   declare field_errors: Record<string, ApiFieldErrorRecord[]>;
-
-  static readonly fields = {
-    detail: { nullable: false, required: true },
-    detail_code: { nullable: false, required: true },
-    detail_params: { nullable: false, required: true },
-    field_errors: { nullable: false, required: true },
-  } as const;
 }
 
 /** One failure of one value of a request that failed validation. */
@@ -27,12 +20,6 @@ export class ApiFieldErrorRecord {
   declare params: Record<string, unknown>;
   /** The failure's message: pydantic's `msg` (English, except the application's text in a custom error, `value_error` or `assertion_error`), or Django's message in Django's active language. */
   declare detail: string;
-
-  static readonly fields = {
-    code: { nullable: false, required: true },
-    params: { nullable: false, required: true },
-    detail: { nullable: false, required: true },
-  } as const;
 }
 
 /** An uploaded attachment as the server received it. */
@@ -41,11 +28,6 @@ export class AttachmentReceivedRecord {
   declare filename: string;
   /** Bytes received. */
   declare size: number;
-
-  static readonly fields = {
-    filename: { nullable: false, required: true },
-    size: { nullable: false, required: true },
-  } as const;
 }
 
 /** One cell of the benchmark: a load of `concurrency` virtual users for `duration_s` seconds. */
@@ -64,16 +46,6 @@ export class BenchmarkRunRequestRecord {
   declare duration_s: number;
   /** Round-trip time the proxy adds, in ms; null keeps the current one. */
   declare db_latency_ms: number | null;
-
-  static readonly fields = {
-    transport: { nullable: false, required: true },
-    executor: { nullable: false, required: true },
-    db_api: { nullable: false, required: true },
-    operation: { nullable: false, required: false },
-    concurrency: { nullable: false, required: true },
-    duration_s: { nullable: false, required: false },
-    db_latency_ms: { nullable: true, required: false },
-  } as const;
 }
 
 /** `BenchmarkRunRequestRecord` in a request body: the fields outside `required` may be left out. */
@@ -126,24 +98,6 @@ export class BenchmarkRunResultRecord {
   declare started: string;
   /** When it finished (ISO 8601, UTC). */
   declare finished: string;
-
-  static readonly fields = {
-    request: { nullable: false, required: true },
-    completed: { nullable: false, required: true },
-    errors: { nullable: false, required: true },
-    error_rate: { nullable: false, required: true },
-    error_kinds: { nullable: false, required: true },
-    throughput: { nullable: false, required: true },
-    latency_ms: { nullable: false, required: true },
-    measured_s: { nullable: false, required: true },
-    drain_s: { nullable: false, required: true },
-    loadgen_cpu_s: { nullable: false, required: true },
-    loadgen_cpu_max_s: { nullable: false, required: true },
-    loadgen_active_s: { nullable: false, required: true },
-    loadgen_processes: { nullable: false, required: true },
-    started: { nullable: false, required: true },
-    finished: { nullable: false, required: true },
-  } as const;
 }
 
 /** What the benchmark can run and with which settings. */
@@ -176,39 +130,14 @@ export class BenchmarkStatusRecord {
   declare loadgen_processes: number;
   /** `fastapi`, `classic` and `hybrid`, in that order. */
   declare executors: ExecutorStatusRecord[];
-
-  static readonly fields = {
-    available: { nullable: false, required: true },
-    reason: { nullable: true, required: false },
-    running: { nullable: false, required: true },
-    database: { nullable: true, required: true },
-    db_latency_ms: { nullable: true, required: true },
-    latency_proxy: { nullable: false, required: true },
-    adorm_available: { nullable: false, required: true },
-    adorm_reason: { nullable: true, required: false },
-    adorm_pool: { nullable: false, required: true },
-    adorm_driver: { nullable: false, required: true },
-    library_size: { nullable: false, required: true },
-    bench_processes: { nullable: false, required: true },
-    loadgen_processes: { nullable: false, required: true },
-    executors: { nullable: false, required: true },
-  } as const;
 }
 
 export class Body_upload_attachment_music_attachments_postRecord {
   declare file: string;
-
-  static readonly fields = {
-    file: { nullable: false, required: true },
-  } as const;
 }
 
 export class Body_upload_attachment_music_db_attachments_postRecord {
   declare file: string;
-
-  static readonly fields = {
-    file: { nullable: false, required: true },
-  } as const;
 }
 
 /** A data source of the demo's music library. */
@@ -223,14 +152,6 @@ export class DemoBackendRecord {
   declare available: boolean;
   /** Why it is not available; null when it is. */
   declare reason: string | null;
-
-  static readonly fields = {
-    name: { nullable: false, required: true },
-    label: { nullable: false, required: true },
-    base_path: { nullable: false, required: true },
-    available: { nullable: false, required: true },
-    reason: { nullable: true, required: false },
-  } as const;
 }
 
 /** An executor of the benchmark viewsets and its processes. */
@@ -259,21 +180,6 @@ export class ExecutorStatusRecord {
   declare active_prefork_processes: number;
   /** Async processes of `active_processes`. */
   declare active_async_processes: number;
-
-  static readonly fields = {
-    name: { nullable: false, required: true },
-    label: { nullable: false, required: true },
-    available: { nullable: false, required: true },
-    reason: { nullable: true, required: false },
-    description: { nullable: false, required: true },
-    processes: { nullable: false, required: true },
-    prefork_processes: { nullable: false, required: true },
-    async_processes: { nullable: false, required: true },
-    async_concurrency: { nullable: true, required: false },
-    active_processes: { nullable: false, required: true },
-    active_prefork_processes: { nullable: false, required: true },
-    active_async_processes: { nullable: false, required: true },
-  } as const;
 }
 
 /** Latencies of the answered requests, in ms; null when none answered. */
@@ -288,14 +194,6 @@ export class LatencyStatsRecord {
   declare mean: number | null;
   /** Maximum. */
   declare max: number | null;
-
-  static readonly fields = {
-    p50: { nullable: true, required: true },
-    p95: { nullable: true, required: true },
-    p99: { nullable: true, required: true },
-    mean: { nullable: true, required: true },
-    max: { nullable: true, required: true },
-  } as const;
 }
 
 /** One choice of a lookup. */
@@ -308,13 +206,6 @@ export class LookupItemRecord {
   declare title: string;
   /** Icon shown with the choice; null for none. */
   declare icon: string | null;
-
-  static readonly fields = {
-    group: { nullable: true, required: false },
-    pk: { nullable: false, required: true },
-    title: { nullable: false, required: true },
-    icon: { nullable: true, required: false },
-  } as const;
 }
 
 export class MusicTrackRecord {
@@ -329,20 +220,6 @@ export class MusicTrackRecord {
   declare play_count: number;
   declare moods: string[];
   declare language: string;
-
-  static readonly fields = {
-    id: { label: 'ID', blank: true, nullable: false, required: true },
-    title: { label: 'title', blank: false, nullable: false, required: true },
-    artist: { label: 'artist', blank: false, nullable: false, required: true },
-    year: { label: 'year', blank: false, nullable: false, required: true },
-    duration: { label: 'duration', blank: false, nullable: false, required: true },
-    genres: { label: 'genres', blank: false, nullable: false, required: true },
-    rating: { label: 'rating', blank: false, nullable: false, required: true },
-    favorite: { label: 'favorite', blank: false, nullable: false, required: true },
-    play_count: { label: 'play count', blank: false, nullable: false, required: true },
-    moods: { label: 'moods', blank: false, nullable: false, required: true },
-    language: { label: 'language', blank: false, nullable: false, required: true },
-  } as const;
 }
 
 export interface MusicTrackNoPK {
@@ -383,14 +260,6 @@ export class OpenAPIDocumentRecord {
   declare components: Record<string, unknown> | null;
   /** Names and descriptions of the endpoint groups. */
   declare tags: Record<string, unknown>[] | null;
-
-  static readonly fields = {
-    openapi: { nullable: false, required: true },
-    info: { nullable: false, required: true },
-    paths: { nullable: false, required: true },
-    components: { nullable: true, required: false },
-    tags: { nullable: true, required: false },
-  } as const;
 }
 
 /** The answer of `poll`. */
@@ -399,11 +268,6 @@ export class PollAnswerRecord {
   declare topics: Record<string, TopicAnswerRecord>;
   /** The shortest interval, in milliseconds, at which the caller polls. */
   declare poll_after_ms: number;
-
-  static readonly fields = {
-    topics: { nullable: false, required: true },
-    poll_after_ms: { nullable: false, required: true },
-  } as const;
 }
 
 /** The body of `poll`: each topic mapped to the rev the caller holds, or null to start from now. */
@@ -415,11 +279,6 @@ export class PollRequestRecord {
    * `events: null`. Absent or null trusts every cursor.
    */
   declare scopes?: Record<string, string> | null;
-
-  static readonly fields = {
-    cursors: { nullable: false, required: true },
-    scopes: { nullable: true, required: false },
-  } as const;
 }
 
 /** One event of a poll answer. */
@@ -434,14 +293,6 @@ export class PolledEventRecord {
   declare version: number;
   /** The event's fields. */
   declare payload: unknown;
-
-  static readonly fields = {
-    rev: { nullable: false, required: true },
-    prev: { nullable: false, required: true },
-    event: { nullable: false, required: true },
-    version: { nullable: false, required: true },
-    payload: { nullable: false, required: false },
-  } as const;
 }
 
 /**
@@ -460,12 +311,4 @@ export class TopicAnswerRecord {
   declare status: number | null;
   /** The scope key of a scoped viewset topic; absent for an unscoped topic. */
   declare scope: string | null;
-
-  static readonly fields = {
-    rev: { nullable: true, required: true },
-    events: { nullable: true, required: true },
-    error: { nullable: true, required: false },
-    status: { nullable: true, required: false },
-    scope: { nullable: true, required: false },
-  } as const;
 }
