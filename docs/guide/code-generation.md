@@ -38,7 +38,8 @@ A file under `out` with that first line which the generator no longer produces i
 deletes it. Other files under `out` are left alone. The output is the same for the same document and configuration:
 schemas and viewsets in name order, operations and fields in document order, class members in the order plugins add
 them. The built-in formatter breaks a code line over 120 characters at its first argument or parameter list, one item
-per line.
+per line. A line with a comment, a line inside a block comment or a multi-line template literal, and a line with a
+template literal nested in another stay as they are.
 
 ### In CI
 
