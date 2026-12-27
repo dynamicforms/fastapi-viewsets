@@ -189,15 +189,12 @@ discriminated unions, also through unregistered schemas; an unregistered schema 
 gets a plan function there (`materializeNodeRecord`). Every file using a registered class imports
 `record-plans.ts`.
 
-Fields of the generated classes are typed with the generated classes (`declare tags: TagRecord[]`), also where the
-value is materialized as a registered class: a form value or object literal without getters has to fit the generated
-class where it is also the input type. The application class narrows such a field with `declare`:
-
-```ts
-export class Account extends AccountRecord {
-  declare emails: Email[];
-}
-```
+Fields of a generated class whose schema is in an answer are typed with the registered classes
+(`declare emails: Email[]`), also in unregistered classes, so an answer is typed as it is materialized; `records.ts`
+imports the registered classes with `import type`. A schema only sent in request bodies keeps the generated classes
+(`TagRecord`); one also in an answer that holds a registered class, directly or nested, gets a `<X>Body` type
+([Answers and request bodies](#answers-and-request-bodies)), so a form value or object literal without getters fits the
+request body.
 
 ### Input types
 
@@ -220,8 +217,9 @@ pydantic's serialization schema leaves a field with a default out of `required`,
 `answersRequired: true` (the default) every field of a record class whose schema is in an answer (a response, or the
 `item` or `lookup_item` of a viewset, also nested) is required. A schema also sent in a request body (the request body
 of an operation, or the `item` or an `input` schema of a viewset with a write action: create, update or a bulk write)
-whose fields are not all required, or that holds such a schema, gets a `<X>Body` type with the fields optional as
-declared; request bodies and the factory's `TInput` / `TCreate` use it:
+whose fields are not all required (`answersRequired`), that holds a registered class, or that holds such a schema,
+gets a `<X>Body` type with the fields optional as declared; request bodies and the factory's `TInput` / `TCreate` use
+it:
 
 ```ts
 export class EmailRecord {
@@ -237,7 +235,8 @@ export type EmailBody = {
 };
 ```
 
-`XBody` types the fields holding nested schemas with their `Body` types, the record class with their record classes.
+`XBody` types the fields holding nested schemas with their `Body` types, the record class with their record classes
+and the registered classes.
 Set `answersRequired: false` for an application whose answers leave fields out (`response_model_exclude_unset`,
 `response_model_exclude_none`, `response_model_exclude_defaults`).
 

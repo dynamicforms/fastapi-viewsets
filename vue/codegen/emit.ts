@@ -90,6 +90,7 @@ function importsFor(body: string, file: string, model: CodegenModel, config: Res
   );
   const outDir = join(config.root, config.out);
   const groups = new Map<string, { names: string[]; typeOnly: boolean[] }>();
+  const registered = new Set(model.records.map((record) => record.registered?.name));
   for (const name of [...usedIdentifiers(body)].sort(compare)) {
     const symbol = model.symbols.get(name);
     if (!symbol || declared.has(name)) continue;
@@ -106,7 +107,8 @@ function importsFor(body: string, file: string, model: CodegenModel, config: Res
     }
     const group = groups.get(specifier) ?? { names: [], typeOnly: [] };
     group.names.push(name);
-    group.typeOnly.push(symbol.typeOnly);
+    // the records file names registered classes only as types: they extend its classes
+    group.typeOnly.push(symbol.typeOnly || (file === model.files.records && registered.has(name)));
     groups.set(specifier, group);
   }
   const rank = (specifier: string) => (specifier.startsWith('.') ? 1 : 0);

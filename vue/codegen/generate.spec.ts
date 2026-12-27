@@ -130,7 +130,10 @@ describe('records', () => {
     const email = await file('accounts/email.gen.ts', {}, writing);
     expect(email).toContain('restViewSet<EmailRecord, LookupItem, EmailBody>()');
     expect(email).toContain("import { type EmailBody, EmailRecord } from '../records';");
-    expect(await file('records.ts', { answersRequired: false }, writing)).not.toContain('Body');
+    // with answersRequired: false only a schema holding a registered class gets a Body type
+    const optional = await file('records.ts', { answersRequired: false }, writing);
+    expect(optional).not.toContain('EmailBody');
+    expect(optional).toContain('export type AddressBody = {\n  street?: string;\n  tag?: TagRecord;\n};');
     // the item schema of a viewset sending no record is not sent
     expect(await file('records.ts')).not.toContain('Body');
     expect(await file('accounts/email.gen.ts')).toContain('restViewSet<EmailRecord>()');
@@ -195,15 +198,21 @@ describe('records', () => {
 
   it('types additionalProperties as Record (6n) and wrappers as library generics, never as classes', async () => {
     const records = await file('records.ts');
-    expect(records).toContain('  declare tags_by_group: Record<string, TagRecord>;');
+    expect(records).toContain('  declare tags_by_group: Record<string, Tag>;');
     expect(records).not.toMatch(/ListOf|CursorPage_/);
     expect(await file('account.gen.ts')).toContain('[CursorListMixin, RetrieveMixin]');
   });
 
-  it('names generated classes in records and never imports application classes there', async () => {
+  it('names registered classes in the fields of a record class in an answer, imported as types', async () => {
     const records = await file('records.ts');
-    expect(records).toContain('  declare tags: TagRecord[];');
-    expect(records).not.toMatch(/^import/m);
+    expect(records).toContain('  declare tags: Tag[];');
+    expect(records).toContain("import type { Tag } from '../shop/tag';");
+    // a schema only sent keeps the generated classes
+    expect(
+      await file('records.ts', {}, (doc) => {
+        doc.components.schemas.Approval.properties.tag = { $ref: '#/components/schemas/Tag' };
+      }),
+    ).toContain('export class ApprovalRecord {\n  declare comment?: string;\n  declare tag?: TagRecord;');
   });
 
   it('labels the fields of a viewset item schema with labelKeyPrefix unless x-label names them', async () => {

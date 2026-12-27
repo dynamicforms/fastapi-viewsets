@@ -197,8 +197,9 @@ export interface RecordModel {
   /** TS source added to the class body. */
   extraMembers: string[];
   /**
-   * The `<Name>Body` type of a record class required by `answersRequired` whose schema is also in a request body: its
-   * fields optional as declared and typed with the `Body` types of nested schemas. Request bodies use it.
+   * The `<Name>Body` type of a record class in an answer (made required by `answersRequired`, or holding a registered
+   * class) whose schema is also in a request body: its fields optional as declared and typed with the `Body` types of
+   * nested schemas. Request bodies use it.
    */
   body: { name: string; fields: FieldModel[] } | null;
   /** The application class registered for the schema. */

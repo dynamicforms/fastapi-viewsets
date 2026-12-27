@@ -37,7 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `next()`, and `postprocess`; built-in `lookupPlugin()` and `eventsPlugin()`. `answersRequired` (default `true`):
   record classes of schemas in an answer declare every field required, and a schema also sent in a request body (the
   request body of an operation, or the item or an input schema of a viewset with a write action) gets an `XBody` type
-  with the fields optional as declared for the write signatures.
+  with the fields optional as declared for the write signatures. Fields of a record class in an answer name the
+  registered classes (`recordClasses`), so answers type nested values as the classes they are materialized as; a
+  schema also sent that holds a registered class gets an `XBody` type naming the generated classes.
 - TS record classes: the factory's third argument `{ record, lookupItem }` (`ViewSetFactoryOptions`) and
   `RequestOptions.record` make decoded answers instances of a class (`Object.setPrototypeOf`, no copy) or the result
   of a `(raw) => T` function, on both transports: lists and pages, `retrieve`, the write actions' answers, `lookup` /

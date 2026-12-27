@@ -150,12 +150,17 @@ export class Builder {
   /** Schemas reached again while their plan entry is built; `lazy`: the second pass names their plan function. */
   private readonly cyclic = new Set<string>();
   private readonly lazy = new Set<string>();
-  /** Schemas in an answer; with `answersRequired` their record classes declare every field required. */
+  /**
+   * Schemas in an answer; their record classes type the fields with the registered classes, and with
+   * `answersRequired` declare every field required.
+   */
   private readonly answered = new Set<string>();
   /** `<Name>Body` types by schema name; `input` types name them while `bodyTypes` is set. */
   private readonly bodyNames = new Map<string, string>();
   /** Unset while the fields of a record class are typed: they name the record classes, not the `Body` types. */
   private bodyTypes = true;
+  /** Set while the fields of a record class in an answer are typed: they name the registered classes. */
+  private answerFields = false;
 
   constructor(
     readonly document: OpenAPIDocument,
@@ -165,7 +170,7 @@ export class Builder {
     this.typeChain = config.plugins.filter((plugin) => plugin.typeFor);
     this.registerRecordClasses();
     for (const name of Object.keys(this.schemas)) if (!wrapperKind(name)) this.recordNames.set(name, this.nameOf(name));
-    if (config.answersRequired) this.findAnswerSchemas();
+    this.findAnswerSchemas();
   }
 
   /** The context of a plugin's points; `null` for the generator's own. */
@@ -239,7 +244,7 @@ export class Builder {
       const results = schema.properties?.results?.items;
       return `${wrapper}<${results ? this.typeFor(results, position) : 'unknown'}>`;
     }
-    const registered = position === 'output' ? this.registered.get(schemaName) : undefined;
+    const registered = position === 'output' || this.answerFields ? this.registered.get(schemaName) : undefined;
     if (registered) return registered.name;
     const body = position === 'input' && this.bodyTypes ? this.bodyNames.get(schemaName) : undefined;
     return body ?? this.recordNames.get(schemaName)!;
@@ -310,17 +315,20 @@ export class Builder {
       reach([meta.input, meta.input?.update || !writing.has(meta.name) ? null : meta.item], sent);
     }
 
-    // a schema needs a Body type for an optional field or for a nested schema needing one, also through a cycle
+    // a schema needs a Body type for an optional field (`answersRequired`), for a field holding a registered class or
+    // for a nested schema needing one, also through a cycle
     const candidates = [...this.recordNames.keys()].filter(
       (name) => this.answered.has(name) && sent.has(name) && this.recordKind(name) === 'class',
     );
+    const nested = new Map(candidates.map((name) => [name, this.nestedClasses(this.schemas[name].properties)]));
     const needing = new Set(
       candidates.filter((name) => {
+        if ([...nested.get(name)!].some((inner) => this.registered.has(inner))) return true;
         const required = new Set<string>(this.schemas[name].required ?? []);
-        return Object.keys(this.schemas[name].properties).some((field) => !required.has(field));
+        const optional = Object.keys(this.schemas[name].properties).some((field) => !required.has(field));
+        return this.config.answersRequired && optional;
       }),
     );
-    const nested = new Map(candidates.map((name) => [name, this.nestedClasses(this.schemas[name].properties)]));
     let grown: boolean;
     do {
       grown = false;
@@ -550,7 +558,8 @@ export class Builder {
       }
     } else {
       const required = new Set<string>(schema.required ?? []);
-      const allRequired = kind === 'class' && this.answered.has(schemaName);
+      const answered = kind === 'class' && this.answered.has(schemaName);
+      const allRequired = answered && this.config.answersRequired;
       const bodyName = this.bodyNames.get(schemaName);
       if (bodyName) record.body = { name: bodyName, fields: [] };
       for (const [field, property] of Object.entries<JsonSchema>(schema.properties)) {
@@ -561,8 +570,9 @@ export class Builder {
         meta.nullable = isNullable(property);
         meta.required = required.has(field);
         const doc = property.description ?? null;
-        // a record class in an answer names the record classes, one only sent the Body types
-        this.bodyTypes = !allRequired;
+        // a record class in an answer names the record and registered classes, one only sent the Body types
+        this.bodyTypes = !answered;
+        this.answerFields = answered;
         try {
           const type = this.typeFor(property, 'input');
           record.fields.push({
@@ -575,6 +585,7 @@ export class Builder {
           });
         } finally {
           this.bodyTypes = true;
+          this.answerFields = false;
         }
         if (record.body) {
           const type = this.typeFor(property, 'input');
