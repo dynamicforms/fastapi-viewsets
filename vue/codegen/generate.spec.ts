@@ -105,6 +105,15 @@ describe('output files', () => {
     });
     expect(JSON.stringify(doc)).toBe(before);
   });
+
+  it('refuses a document, or a preprocess result, that is not a JSON object', async () => {
+    for (const value of [null, [], 'openapi']) {
+      const run = generate(value as unknown as OpenAPIDocument, BASE);
+      await expect(run).rejects.toThrow(new CodegenError('the schema is not an OpenAPI document (a JSON object)'));
+    }
+    const run = generate(document(), { ...BASE, plugins: [{ name: 'list', preprocess: () => [] as never }] });
+    await expect(run).rejects.toThrow('the document [list] preprocess returned is not an OpenAPI document');
+  });
 });
 
 describe('records', () => {

@@ -43,6 +43,14 @@ function preprocessContext(
   };
 }
 
+/** `document`, or a `CodegenError` for a value that is not a JSON object. */
+function checkedDocument(document: unknown, what: string): OpenAPIDocument {
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+    throw new CodegenError(`${what} is not an OpenAPI document (a JSON object)`);
+  }
+  return document as OpenAPIDocument;
+}
+
 /** A path relative to `out`, or a `CodegenError` for one leaving it. */
 function outputPath(path: string): string {
   const normalized = normalize(path.replace(/\\/g, '/'));
@@ -59,11 +67,12 @@ function outputPath(path: string): string {
 export async function generate(document: OpenAPIDocument, config: CodegenConfig, root = '.'): Promise<GenerateResult> {
   const resolved = resolveConfig(config, root);
   const warnings: string[] = [];
-  let current: OpenAPIDocument = structuredClone(document);
+  let current = structuredClone(checkedDocument(document, 'the schema'));
   for (const plugin of resolved.plugins) {
     if (!plugin.preprocess) continue;
     const ctx = preprocessContext(plugin, resolved, current, warnings);
-    current = (await inPlugin(plugin, () => plugin.preprocess!(current, ctx))) ?? current;
+    const result = await inPlugin(plugin, () => plugin.preprocess!(current, ctx));
+    current = result == null ? current : checkedDocument(result, `the document [${plugin.name}] preprocess returned`);
   }
 
   const builder = new Builder(current, resolved);
