@@ -373,7 +373,7 @@ function applyChanges<T, K extends KeyType = KeyType>(
 
 `RECORDS_CHANGED` is `defineEvent('records_changed')`, the event
 [`watch()`](./vue-mixins#watch) subscribes a ViewSet's topic to (`options.topic`, else the
-ViewSet's `topic` option, else its `basePath`). The backend's
+ViewSet's `topic` option, else its `basePath` percent-decoded). The backend's
 `RecordsChanged` is version `1`, and `RecordsChanged<T, K>` is the payload of that version.
 `watch()` calls `onChange` for version `1` only and `onResync` for an event of any other version.
 

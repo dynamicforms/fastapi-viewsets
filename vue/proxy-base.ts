@@ -284,13 +284,24 @@ export interface ProxyBaseOptions {
   events?: EventClient;
   /**
    * The client topic `watch()` subscribes: the BE path relative to the app's `root_path`, without a
-   * Mount prefix. Default `basePath`.
+   * Mount prefix. Default `basePath` percent-decoded.
    */
   topic?: string;
   /** The record class (or function) of the ViewSet's records: list, retrieve and write answers become records. */
   record?: RecordSpec;
   /** The same for `lookup()` items. */
   lookupItem?: RecordSpec;
+}
+
+/**
+ * `path` with each run of `%XX` escapes decoded as UTF-8, an invalid sequence as U+FFFD: the path an ASGI server
+ * gives the BE (Python's `urllib.parse.unquote`).
+ */
+function decodedPath(path: string): string {
+  const utf8 = new TextDecoder();
+  return path.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) =>
+    utf8.decode(Uint8Array.from(run.slice(1).split('%'), (hex) => Number.parseInt(hex, 16))),
+  );
 }
 
 /**
@@ -575,7 +586,8 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   /**
-   * Subscribes to `records_changed` on `options.topic`, else `ProxyBaseOptions.topic`, else `basePath`.
+   * Subscribes to `records_changed` on `options.topic`, else `ProxyBaseOptions.topic`, else `basePath`
+   * percent-decoded, as the BE decodes a request path.
    * With `fetch`, a change without `record` is completed by `retrieve(pk)` (`fetch: true`) or the
    * `fetch` function, as background calls.
    */
@@ -585,7 +597,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
     void this.ensureSchemaCheck();
     return watchRecords<T, K>(
       {
-        topic: options.topic ?? this.topicOption ?? this.basePath,
+        topic: options.topic ?? this.topicOption ?? decodedPath(this.basePath),
         pkFieldName: this.pkFieldName,
         retrieve: (pk) => this.retrieve(pk),
       },
@@ -665,15 +677,15 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   retrieve(pk: K): ViewSetActionCall<T> {
-    return this.request<T>('GET', `/${pk}`, { record: this.recordOption });
+    return this.request<T>('GET', `/${encodeURIComponent(String(pk))}`, { record: this.recordOption });
   }
 
   update(pk: K, data: T): ViewSetActionCall<T> {
-    return this.request<T>('PUT', `/${pk}`, { body: data, record: this.recordOption });
+    return this.request<T>('PUT', `/${encodeURIComponent(String(pk))}`, { body: data, record: this.recordOption });
   }
 
   partialUpdate(pk: K, data: Partial<T>): ViewSetActionCall<T> {
-    return this.request<T>('PATCH', `/${pk}`, { body: data, record: this.recordOption });
+    return this.request<T>('PATCH', `/${encodeURIComponent(String(pk))}`, { body: data, record: this.recordOption });
   }
 
   bulkUpdate(records: Record<K, T>): ViewSetActionCall<T[]> {
@@ -685,7 +697,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   destroy(pk: K): ViewSetActionCall<DestroyReturnData<K>> {
-    return this.request<DestroyReturnData<K>>('DELETE', `/${pk}`);
+    return this.request<DestroyReturnData<K>>('DELETE', `/${encodeURIComponent(String(pk))}`);
   }
 
   bulkDestroy(pks: K[]): ViewSetActionCall<BulkDestroyReturnData<K>> {

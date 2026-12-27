@@ -127,6 +127,25 @@ describe('RestProxyImpl — direct instance', () => {
     expect(result).toEqual({ 1: null });
   });
 
+  it('a string pk is percent-encoded in the path', async () => {
+    const emails = new RestProxyImpl<string, Item, 'id'>({
+      basePath: '/emails',
+      pkFieldName: 'id',
+      axiosInstance: http as unknown as typeof axios,
+    });
+    const pk = 'a@b.si 50%/x';
+    const path = '/emails/a%40b.si%2050%25%2Fx';
+    for (const verb of ['get', 'put', 'patch', 'delete'] as const) http[verb].mockResolvedValue({ data: {} });
+    await emails.retrieve(pk);
+    await emails.update(pk, MOCK_ITEM);
+    await emails.partialUpdate(pk, {});
+    await emails.destroy(pk);
+    expect(http.get).toHaveBeenCalledWith(path, sent());
+    expect(http.put).toHaveBeenCalledWith(path, MOCK_ITEM, sent());
+    expect(http.patch).toHaveBeenCalledWith(path, {}, sent());
+    expect(http.delete).toHaveBeenCalledWith(path, sent());
+  });
+
   it('bulkCreate() — POST /items/bulk', async () => {
     http.post.mockResolvedValue({ data: MOCK_ITEMS });
     const result = await proxy.bulkCreate(MOCK_ITEMS);

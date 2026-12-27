@@ -210,7 +210,7 @@ the constructor options.
 | `validateSchema` | both | Set `false` to skip the schema check on the first request |
 | `repeat` | both | [`RepeatOptions`](../api/idempotency#repeatoptions) of a call whose attempt ended without an answer; default `{ withinMs: 600000, delayMs: 1000 }` |
 | `events` | both | The event client [`watch()`](#following-changes-watch) subscribes on; without it, a `muxwsViewSet` uses the client registered for its peer and a `restViewSet` throws from `watch()` |
-| `topic` | both | The client topic `watch()` subscribes: the BE path relative to the app's `root_path`, without a Starlette `Mount` prefix; default `basePath` |
+| `topic` | both | The client topic `watch()` subscribes: the BE path relative to the app's `root_path`, without a Starlette `Mount` prefix; default `basePath` percent-decoded |
 | `axiosInstance` | `restViewSet` | Custom axios instance; defaults to the global one |
 | `attemptTimeoutMs` | `restViewSet` | Timeout of one attempt in milliseconds without upload or download progress or a [sign of life](./idempotency#call-liveness) of the call; default `30000`, `0` for none |
 | `peer` | `muxwsViewSet` | The muxws peer, or a function returning one (required) |

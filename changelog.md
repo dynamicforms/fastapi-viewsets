@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - muxws: a command's `:path` is percent-decoded as an ASGI server decodes an HTTP request path, so a path parameter
   binds the same value on both transports (`/emails/a%40b.si` → pk `a@b.si`) and a write publishes its change events
   to the decoded path.
+- TS `retrieve`, `update`, `partialUpdate` and `destroy` percent-encode the pk (`encodeURIComponent(String(pk))`);
+  `watch()` subscribes the `basePath` percent-decoded when neither `topic` option is given.
 
 ## [0.16.10] - 2026-12-16
 

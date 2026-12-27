@@ -294,6 +294,21 @@ describe('watch() on a REST ViewSet', () => {
     expect(subscriptions.map(({ topic }) => topic)).toEqual(['/app/items', '/items', '/orgs/7/items']);
   });
 
+  it('subscribes basePath percent-decoded, the path the BE publishes to', () => {
+    const { client, subscriptions } = fakeClient();
+    const options = { pkFieldName: 'id' as const, validateSchema: false, events: client };
+    new RestProxyImpl<number, Item, 'id'>({ ...options, basePath: '/profiles/a%40b%25%2Fc/items' }).watch({
+      onChange() {},
+      onResync() {},
+    });
+    // not UTF-8: U+FFFD, as the BE decodes it
+    new RestProxyImpl<number, Item, 'id'>({ ...options, basePath: '/profiles/%E2%28/items' }).watch({
+      onChange() {},
+      onResync() {},
+    });
+    expect(subscriptions.map(({ topic }) => topic)).toEqual(['/profiles/a@b%/c/items', '/profiles/\uFFFD(/items']);
+  });
+
   describe('fetch: true', () => {
     function build(get: (url: string) => Promise<{ data: unknown }>) {
       const { client, subscriptions } = fakeClient();

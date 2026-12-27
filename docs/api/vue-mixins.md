@@ -230,7 +230,8 @@ type KeyOf<M> = M extends { retrieve(pk: infer K): any }
 ```
 
 `watch(options)` subscribes the ViewSet's topic, `options.topic`, else the ViewSet's `topic` option,
-else its `basePath`, to `records_changed`
+else its `basePath` percent-decoded (`/profiles/a%40b.si/emails` → `/profiles/a@b.si/emails`, the path the BE
+publishes to), to `records_changed`
 ([`RECORDS_CHANGED`](./vue-events#records-changed)) and returns the
 [`EventSubscription`](./vue-events#eventsubscription). The event client is `events` from the
 ViewSet's options; without it, a muxws ViewSet uses `eventsOf(peer)`, and a REST ViewSet throws.
@@ -241,7 +242,7 @@ ViewSet's options; without it, a muxws ViewSet uses `eventsOf(peer)`, and a REST
 | `onResync` | Required. Called on a resync of the topic, and for a `records_changed` event whose version is not `1`, with or without `fetch`: the caller re-reads what it displays |
 | `fetch` | `true`: every `created` and `updated` change without `record` is completed with `retrieve(pk)`, issued inside [`inBackground`](./idempotency#frontend) so call activity reports it as a background call, before `onChange`, and the changes whose retrieve answers 404 follow the event in a second `onChange` with `op: 'deleted'` and the same `meta`; when every retrieve answers 404 only that one is called. A retrieve that fails with another error is passed to `onError` and the event ends in `onResync` instead of `onChange`. A `FetchRows` function: called once per `created` or `updated` event with the pks of its changes without `record`, inside `inBackground`; its rows are matched to the changes by the ViewSet's `pkFieldName`, and a pk without a row follows in the `deleted` `onChange` as a 404 does; a rejection is passed to `onError` and the event ends in `onResync`. With a function, `onChange` receives the rows it returns, whatever their type. Default `false` |
 | `onError` | Called with the error of a refused `subscribe` or `poll` of the topic, of a failed `fetch` retrieve, and of a rejected `fetch` function |
-| `topic` | The client topic to subscribe: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default the ViewSet's `topic` option, else its `basePath` |
+| `topic` | The client topic to subscribe: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default the ViewSet's `topic` option, else its `basePath` percent-decoded |
 
 `onChange` and `onResync` are called in the order their events arrived, also while `fetch` waits for
 a retrieve. With `fetch`, `onChange` is called for an event whose changes were all dropped, with an

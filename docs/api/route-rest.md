@@ -34,7 +34,7 @@ interface RestProxyOptions {
   repeat?: RepeatOptions;
   /** The event client watch() subscribes on; without it, watch() throws. */
   events?: EventClient;
-  /** The client topic watch() subscribes; default basePath. */
+  /** The client topic watch() subscribes; default basePath percent-decoded. */
   topic?: string;
   /** Optional: existing axios instance. Defaults to the global axios. */
   axiosInstance?: AxiosInstance;
@@ -54,7 +54,7 @@ interface RestProxyOptions {
 | `attemptTimeoutMs` | `number` | Options object only. Timeout of one attempt in milliseconds without progress, counted from its start or its last upload or download progress event; default `30000`, `0` for none |
 | `repeat` | [`RepeatOptions`](./idempotency#repeatoptions) | Options object only. Default `{ withinMs: 600000, delayMs: 1000 }` |
 | `events` | `EventClient` | Options object only. The event client [`watch()`](./vue-mixins#watch) subscribes on; without it, `watch()` throws |
-| `topic` | `string` | Options object only. The client topic `watch()` subscribes: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default `basePath` |
+| `topic` | `string` | Options object only. The client topic `watch()` subscribes: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default `basePath` percent-decoded |
 
 ## Return value
 
@@ -120,6 +120,8 @@ its `error.response.data` is the object a JSON call has. A repeat is sent with t
 | `bulkDestroy(pks[])` | `DELETE` | `{basePath}/bulk` (body: pk array) |
 | `lookup()` | `GET` | `{basePath}/lookup` |
 
+`{pk}` is `encodeURIComponent(String(pk))`.
+
 `watch(options)` sends no request to `{basePath}`: it subscribes the topic `options.topic`, else
-the `topic` option, else `basePath`, on the ViewSet's event client; see
+the `topic` option, else `basePath` percent-decoded, on the ViewSet's event client; see
 [`watch()`](./vue-mixins#watch).

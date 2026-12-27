@@ -34,7 +34,7 @@ interface MuxwsProxyOptions {
   repeat?: RepeatOptions;
   /** The event client watch() subscribes on; without it, the client registered for the peer. */
   events?: EventClient;
-  /** The client topic watch() subscribes; default basePath. */
+  /** The client topic watch() subscribes; default basePath percent-decoded. */
   topic?: string;
   peer: MuxwsPeerSource;
   /** Per-attempt timeout in milliseconds, the wait for the reply headers included. */
@@ -47,7 +47,7 @@ interface MuxwsProxyOptions {
 | Option | Description |
 | --- | --- |
 | `peer` | A muxws `Peer`, or a function returning one or a promise of one. A function's result is kept while its peer lives, reconnects included; the first call after the peer closed for good (`onClose` with `willRetry: false`, or `isClosed` true) calls the function again, as does the first call after it threw or its promise rejected. A call in progress keeps the peer it started on, and a repeat waiting for a reconnect rejects on the final close. A bare peer is kept after its final close. A function that returns its peer synchronously lets the first call open its stream synchronously |
-| `topic` | The client topic [`watch()`](./vue-mixins#watch) subscribes: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default `basePath` |
+| `topic` | The client topic [`watch()`](./vue-mixins#watch) subscribes: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default `basePath` percent-decoded |
 | `timeoutMs` | Bounds an attempt from opening the stream to the last byte of the reply, whatever [signs of life](../guide/idempotency#call-liveness) the call receives; muxws resets the stream with `TIMEOUT` and the call is repeated at once, or rejects with that `StreamTimeout` when it is not repeated. Unset, an attempt has no timeout |
 | `headers` | Sent on every call; a pseudo-header (`:method`, `:path`, `:query`) and `Idempotency-Key` (in any letter case) cannot be overridden |
 | `repeat` | [`RepeatOptions`](./idempotency#repeatoptions); default `{ withinMs: 600000, delayMs: 1000 }` |
