@@ -319,7 +319,7 @@ params, { encode })` writes such a member; `encode: false` leaves the parameters
 | --- | --- | --- |
 | `preprocess(document, ctx)` | The OpenAPI document | Edit it, or return a replacement |
 | `transform(model, ctx)` | The `CodegenModel` | Rename, move, exclude, add class members, change types, metadata and imports |
-| `typeFor(schema, ctx, next)` | One schema, `ctx.position` (`input` / `output`) and `ctx.formField` (a field of a multipart body schema) | Return a TS type, or `next(schema)` |
+| `typeFor(schema, ctx, next)` | One schema, `ctx.position` (`input` / `output`) and `ctx.formField` (a field of a multipart body schema no JSON answer holds) | Return a TS type, or `next(schema)` |
 | `postprocess(files, ctx)` | `Map<path, content>` | Change, add or remove files |
 | `format(file, ctx, next)` | `{ path, content }` | Return the formatted content; `next(file)` runs the next formatter, the last the built-in one |
 
