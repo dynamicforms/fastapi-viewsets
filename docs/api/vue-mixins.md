@@ -115,10 +115,12 @@ interface RequestOptions {
   onUploadProgress?: (loaded: number, total: number | undefined) => void;
   /** Default 'json'. With 'blob' (REST only) the call resolves to a FileDownload. */
   responseType?: 'json' | 'blob';
+  /** The decoded body is materialized by this plan before the call resolves; see Record classes. */
+  record?: MaterializePlan;
 }
 
-/** The options of a call that answers with a file. */
-type BlobRequestOptions = RequestOptions & { responseType: 'blob' };
+/** The options of a call that answers with a file; it takes no `record`. */
+type BlobRequestOptions = Omit<RequestOptions, 'record'> & { responseType: 'blob'; record?: never };
 
 /** The response shapes of `GET {basePath}`, as the BE names them in `X-List-Shape`. */
 type ListShape = 'plain' | 'paginated' | 'cursor';
@@ -132,16 +134,22 @@ interface ViewSetMixinDeclaration {
 type ActionName = keyof ActionSurface<KeyType, unknown, never, string>;
 
 /** The members of the mixins whose actions are in `A`, intersected: the public surface of a factory-built ViewSet. */
-type ActionSurface<K extends KeyType, T, PK extends keyof T, A, L = LookupItem> = ('create' extends A
-  ? CreateMixin<T, PK>
-  : unknown) &
-  ('bulkCreate' extends A ? BulkOnlyCreateMixin<T, PK> : unknown) &
+type ActionSurface<
+  K extends KeyType,
+  T,
+  PK extends keyof T,
+  A,
+  L = LookupItem,
+  TInput = T,
+  TCreate = Omit<TInput, PK>,
+> = ('create' extends A ? CreateMixin<T, PK, TInput, TCreate> : unknown) &
+  ('bulkCreate' extends A ? BulkOnlyCreateMixin<T, PK, TInput, TCreate> : unknown) &
   ('list' extends A ? ListMixin<T> : unknown) &
   ('listPage' extends A ? PaginatedListMixin<T> : unknown) &
   ('listCursor' extends A ? CursorListMixin<T> : unknown) &
   ('retrieve' extends A ? RetrieveMixin<K, T> : unknown) &
-  ('update' extends A ? UpdateMixin<K, T> : unknown) &
-  ('bulkUpdate' extends A ? BulkOnlyUpdateMixin<K, T> : unknown) &
+  ('update' extends A ? UpdateMixin<K, T, TInput> : unknown) &
+  ('bulkUpdate' extends A ? BulkOnlyUpdateMixin<K, T, TInput> : unknown) &
   ('destroy' extends A ? DestroyMixin<K> : unknown) &
   ('bulkDestroy' extends A ? BulkOnlyDestroyMixin<K> : unknown) &
   ('lookup' extends A ? LookupMixin<L> : unknown);
@@ -222,7 +230,8 @@ type KeyOf<M> = M extends { retrieve(pk: infer K): any }
 ```
 
 `watch(options)` subscribes the ViewSet's topic, `options.topic`, else the ViewSet's `topic` option,
-else its `basePath`, to `records_changed`
+else its `basePath` percent-decoded (`/profiles/a%40b.si/emails` → `/profiles/a@b.si/emails`, the path the BE
+publishes to), to `records_changed`
 ([`RECORDS_CHANGED`](./vue-events#records-changed)) and returns the
 [`EventSubscription`](./vue-events#eventsubscription). The event client is `events` from the
 ViewSet's options; without it, a muxws ViewSet uses `eventsOf(peer)`, and a REST ViewSet throws.
@@ -233,7 +242,7 @@ ViewSet's options; without it, a muxws ViewSet uses `eventsOf(peer)`, and a REST
 | `onResync` | Required. Called on a resync of the topic, and for a `records_changed` event whose version is not `1`, with or without `fetch`: the caller re-reads what it displays |
 | `fetch` | `true`: every `created` and `updated` change without `record` is completed with `retrieve(pk)`, issued inside [`inBackground`](./idempotency#frontend) so call activity reports it as a background call, before `onChange`, and the changes whose retrieve answers 404 follow the event in a second `onChange` with `op: 'deleted'` and the same `meta`; when every retrieve answers 404 only that one is called. A retrieve that fails with another error is passed to `onError` and the event ends in `onResync` instead of `onChange`. A `FetchRows` function: called once per `created` or `updated` event with the pks of its changes without `record`, inside `inBackground`; its rows are matched to the changes by the ViewSet's `pkFieldName`, and a pk without a row follows in the `deleted` `onChange` as a 404 does; a rejection is passed to `onError` and the event ends in `onResync`. With a function, `onChange` receives the rows it returns, whatever their type. Default `false` |
 | `onError` | Called with the error of a refused `subscribe` or `poll` of the topic, of a failed `fetch` retrieve, and of a rejected `fetch` function |
-| `topic` | The client topic to subscribe: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default the ViewSet's `topic` option, else its `basePath` |
+| `topic` | The client topic to subscribe: the BE path relative to the application's `root_path`, without a Starlette `Mount` prefix. Default the ViewSet's `topic` option, else its `basePath` percent-decoded |
 
 `onChange` and `onResync` are called in the order their events arrived, also while `fetch` waits for
 a retrieve. With `fetch`, `onChange` is called for an event whose changes were all dropped, with an
@@ -361,21 +370,25 @@ function applyErrorBody(root: FieldBase, error: unknown): ErrorDescription[];
 
 ## Individual operation mixins
 
-### CreateMixin `<T, PK extends keyof T>`
+The write actions take an input type: `TInput` is the body of `update()` (default `T`), `TCreate` the body of
+`create()` (default `Omit<TInput, PK>`). A record class with getters needs its own input type, as `Omit<T, PK>` of a
+class keeps the getters as required properties.
+
+### CreateMixin `<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
 ```ts
-create(data: Omit<T, PK>): ViewSetActionCall<T>;
+create(data: TCreate): ViewSetActionCall<T>;
 ```
 
-### BulkOnlyCreateMixin `<T, PK extends keyof T>`
+### BulkOnlyCreateMixin `<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
 ```ts
-bulkCreate(data: Omit<T, PK>[]): ViewSetActionCall<T[]>;
+bulkCreate(data: TCreate[]): ViewSetActionCall<T[]>;
 ```
 
-### BulkCreateMixin `<T, PK extends keyof T>`
+### BulkCreateMixin `<T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
-Interface extends `CreateMixin<T, PK>` and `BulkOnlyCreateMixin<T, PK>`; `actions` spreads both.
+Interface extends `CreateMixin` and `BulkOnlyCreateMixin`; `actions` spreads both.
 
 ### ListMixin `<T>`
 
@@ -414,7 +427,8 @@ type ListAction = 'list' | 'listPage' | 'listCursor';
 type DefaultSortOf<A> = [Extract<A, ListAction>] extends [never] ? unknown : ListDefaultSort;
 ```
 
-`defaultSort()` resolves to the BE viewset's `default_sort`, `[]` when it declares none. It reads the
+`defaultSort()` resolves to the BE viewset's `default_sort`, `[]` when it declares none. With the factory option
+`defaultSort` (set by the code generator) it parses that value and sends no request. Otherwise it reads the
 `sort` parameter's default of `GET {base}` in the viewset's `/schema`, fetched over the ViewSet's
 transport once per instance and shared with the schema check. When the shared request fails,
 `defaultSort()` issues one of its own, repeated as any other call is; when that fails too, it rejects,
@@ -433,23 +447,23 @@ missing direction is `asc`, and an empty entry or one with any other direction i
 retrieve(pk: K): ViewSetActionCall<T>;
 ```
 
-### UpdateMixin `<K extends KeyType, T>`
+### UpdateMixin `<K extends KeyType, T, TInput = T>`
 
 ```ts
-update(pk: K, data: T): ViewSetActionCall<T>;
-partialUpdate(pk: K, data: Partial<T>): ViewSetActionCall<T>;
+update(pk: K, data: TInput): ViewSetActionCall<T>;
+partialUpdate(pk: K, data: Partial<TInput>): ViewSetActionCall<T>;
 ```
 
-### BulkOnlyUpdateMixin `<K extends KeyType, T>`
+### BulkOnlyUpdateMixin `<K extends KeyType, T, TInput = T>`
 
 ```ts
-bulkUpdate(records: Record<K, T>): ViewSetActionCall<T[]>;
-bulkPartialUpdate(records: Record<K, Partial<T>>): ViewSetActionCall<T[]>;
+bulkUpdate(records: Record<K, TInput>): ViewSetActionCall<T[]>;
+bulkPartialUpdate(records: Record<K, Partial<TInput>>): ViewSetActionCall<T[]>;
 ```
 
-### BulkUpdateMixin `<K extends KeyType, T>`
+### BulkUpdateMixin `<K extends KeyType, T, TInput = T>`
 
-Interface extends `UpdateMixin<K, T>` and `BulkOnlyUpdateMixin<K, T>`; `actions` spreads both.
+Interface extends `UpdateMixin` and `BulkOnlyUpdateMixin`; `actions` spreads both.
 
 ### DestroyMixin `<K extends KeyType>`
 
@@ -585,12 +599,12 @@ exactly one place.
 
 Interface extends `ListMixin<T>` and `RetrieveMixin<K, T>`; `actions` spreads both.
 
-### ViewSetMixin `<K extends KeyType, T, PK extends keyof T>`
+### ViewSetMixin `<K extends KeyType, T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
-Interface extends `ReadOnlyViewSetMixin<K, T>`, `CreateMixin<T, PK>`, `UpdateMixin<K, T>` and `DestroyMixin<K>`;
-`actions` spreads all four.
+Interface extends `ReadOnlyViewSetMixin<K, T>`, `CreateMixin<T, PK, TInput, TCreate>`, `UpdateMixin<K, T, TInput>` and
+`DestroyMixin<K>`; `actions` spreads all four.
 
-### BulkViewSetMixin `<K extends KeyType, T, PK extends keyof T>`
+### BulkViewSetMixin `<K extends KeyType, T, PK extends keyof T, TInput = T, TCreate = Omit<TInput, PK>>`
 
-Interface extends `ViewSetMixin<K, T, PK>`, `BulkOnlyCreateMixin<T, PK>`, `BulkOnlyUpdateMixin<K, T>` and
+Interface extends `ViewSetMixin`, `BulkOnlyCreateMixin`, `BulkOnlyUpdateMixin` (with the same input types) and
 `BulkOnlyDestroyMixin<K>`; `actions` spreads all four.

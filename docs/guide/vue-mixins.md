@@ -207,10 +207,10 @@ the constructor options.
 | Option | Factory | Description |
 | --- | --- | --- |
 | `basePath` | both | Base path to the resource, e.g. `'/items'` |
-| `validateSchema` | both | Set `false` to skip the schema check on the first request |
+| `validateSchema` | both | Set `false` to skip the schema check on the first request; default set by [`setViewSetDefaults`](../api/viewset-factory#setviewsetdefaults), else `true` |
 | `repeat` | both | [`RepeatOptions`](../api/idempotency#repeatoptions) of a call whose attempt ended without an answer; default `{ withinMs: 600000, delayMs: 1000 }` |
 | `events` | both | The event client [`watch()`](#following-changes-watch) subscribes on; without it, a `muxwsViewSet` uses the client registered for its peer and a `restViewSet` throws from `watch()` |
-| `topic` | both | The client topic `watch()` subscribes: the BE path relative to the app's `root_path`, without a Starlette `Mount` prefix; default `basePath` |
+| `topic` | both | The client topic `watch()` subscribes: the BE path relative to the app's `root_path`, without a Starlette `Mount` prefix; default `basePath` percent-decoded |
 | `axiosInstance` | `restViewSet` | Custom axios instance; defaults to the global one |
 | `attemptTimeoutMs` | `restViewSet` | Timeout of one attempt in milliseconds without upload or download progress or a [sign of life](./idempotency#call-liveness) of the call; default `30000`, `0` for none |
 | `peer` | `muxwsViewSet` | The muxws peer, or a function returning one (required) |
@@ -262,7 +262,8 @@ async function reload() {
 ```
 
 `defaultSort()` reads the viewset's `/schema`, fetched once per ViewSet instance and shared with the
-schema check. A list call without `sort` is ordered by `default_sort` on the BE either way.
+schema check. A generated ViewSet carries the default in its class and sends no request. A list call
+without `sort` is ordered by `default_sort` on the BE either way.
 The reference is [`ListDefaultSort`](../api/vue-mixins#listdefaultsort).
 
 ### Overriding a declared action

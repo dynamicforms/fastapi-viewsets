@@ -13,6 +13,7 @@ from typing import Any, get_args
 
 from fastapi import APIRouter
 
+from ..openapi_extensions import check_name
 from .lifecycle_runner import LifecycleType
 
 _PATH = re.compile(r"[A-Za-z0-9_.~-]+")
@@ -39,6 +40,10 @@ class SubViewSet:
     """None takes the value the parent is routed with."""
     action_configuration: dict[Any, Any] = field(default_factory=dict)
     """Configuration of the parent's action `path`, merged over the parent's class-level `@action_configuration`."""
+    name: str | None = None
+    """The routing's name in `x-viewset`; None takes the class name without `ViewSet`."""
+    openapi_extra: dict[str, Any] | None = None
+    """Published as `x-viewset.extra`."""
 
 
 class ViewSetRouter(APIRouter):
@@ -59,6 +64,8 @@ class ViewSetRouter(APIRouter):
         register_muxws: bool | None = None,
         register_rest: bool | None = None,
         action_configuration: dict[Any, Any] | None = None,
+        name: str | None = None,
+        openapi_extra: dict[str, Any] | None = None,
     ) -> SubViewSet:
         """
         Mounts `viewset` (a class, or an instance used as the singleton) at `{base_path}/{path}`. Arguments are
@@ -66,7 +73,8 @@ class ViewSetRouter(APIRouter):
         parent's action `path`.
 
         Raises `ValueError` for a `path` that is not one segment of `[A-Za-z0-9_.~-]`, for `schema`, for a path
-        already mounted, an unknown `lifecycle`, or an instance with a non-singleton lifecycle; `TypeError` for
+        already mounted, an unknown `lifecycle`, an instance with a non-singleton lifecycle, or a `name` that
+        `route_viewset` rejects; `TypeError` for
         a `viewset` that is neither a class nor an instance.
         """
         segment = path.strip("/")
@@ -78,6 +86,8 @@ class ViewSetRouter(APIRouter):
             raise ValueError(f"sub_viewset path {path!r} is already mounted on this router")
         if lifecycle not in get_args(LifecycleType):
             raise ValueError(f"unknown lifecycle {lifecycle!r}; one of: {', '.join(get_args(LifecycleType))}")
+        if name is not None:
+            check_name(name, f"sub_viewset {path!r} name")
         if isinstance(viewset, type):
             cls, instance = viewset, None
         elif hasattr(viewset, "__dict__"):
@@ -97,6 +107,8 @@ class ViewSetRouter(APIRouter):
             register_muxws=register_muxws,
             register_rest=register_rest,
             action_configuration=dict(action_configuration or {}),
+            name=name,
+            openapi_extra=openapi_extra,
         )
         self.sub_viewsets[segment] = mount
         return mount

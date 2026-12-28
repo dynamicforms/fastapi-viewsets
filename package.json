@@ -1,12 +1,13 @@
 {
   "name": "@dynamicforms/fastapi-viewsets",
   "private": false,
-  "version": "0.16.10",
+  "version": "0.17.0",
   "type": "module",
   "description": "RESTful viewsets for Vue",
   "author": "Jure Erznožnik",
   "files": [
-    "dist/*"
+    "dist/*",
+    "bin/*"
   ],
   "main": "./dist/fastapi-viewsets.js",
   "types": "./dist/index.d.ts",
@@ -19,7 +20,17 @@
       "types": "./dist/vue-forms.d.ts",
       "default": "./dist/vue-forms.js"
     },
+    "./codegen": {
+      "types": "./dist/codegen.d.ts",
+      "default": "./dist/codegen.js"
+    },
     "./package.json": "./package.json"
+  },
+  "bin": {
+    "fastapi-viewsets-codegen": "./bin/fastapi-viewsets-codegen.js"
+  },
+  "engines": {
+    "node": ">=22.18"
   },
   "workspaces": [
     "docs",

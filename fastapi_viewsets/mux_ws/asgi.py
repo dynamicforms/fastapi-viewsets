@@ -7,6 +7,7 @@ import json
 import logging
 
 from typing import Any
+from urllib.parse import unquote
 
 from starlette.types import ASGIApp
 
@@ -49,9 +50,12 @@ async def call_asgi(
     peer: Any = None,
 ) -> AsgiResponse:
     """
-    One ASGI round trip. `client`/`server` default to `("muxws", 0)`; `state` (lifespan state) is
-    copied shallowly; `peer` goes to `scope[PEER_SCOPE_KEY]`. An exception after the response started
-    (Starlette's 500) is logged and the response returned; one before it propagates.
+    One ASGI round trip. `path` is percent-encoded, as in an HTTP request line: the scope's `path` is
+    its decoded form and `raw_path` the bytes as given, as an ASGI server sets them for HTTP, so
+    routing and path parameters are the same on both transports. `client`/`server` default to
+    `("muxws", 0)`; `state` (lifespan state) is copied shallowly; `peer` goes to `scope[PEER_SCOPE_KEY]`. An
+    exception after the response started (Starlette's 500) is logged and the response returned; one before it
+    propagates.
     """
     scope = {
         "type": "http",
@@ -59,7 +63,7 @@ async def call_asgi(
         "http_version": "1.1",
         "method": method,
         "scheme": "http",
-        "path": path,
+        "path": unquote(path),
         "raw_path": path.encode(),
         "query_string": query_string,
         "root_path": "",

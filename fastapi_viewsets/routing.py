@@ -31,6 +31,7 @@ from .error_responses import (
     translate_error,
     uniform_exception_handlers,
 )
+from .openapi_extensions import complete_viewset_document
 
 try:
     from fastapi.routing import _effective_route_context_var
@@ -283,9 +284,9 @@ SCHEMA_ENDPOINT_DOCS: dict[str, Any] = {
 
 class OpenAPIBuild:
     """
-    The OpenAPI document of `route_kwargs` (`add_api_route` form), built on first request so the list may be
-    filled later. One build runs at a time: every caller during it, on any thread or event loop, gets that
-    build's document. A failed build is not kept; the next call builds again.
+    The OpenAPI document of `route_kwargs` (`add_api_route` form), with `complete_viewset_document()` applied,
+    built on first request so the list may be filled later. One build runs at a time: every caller during it, on
+    any thread or event loop, gets that build's document. A failed build is not kept; the next call builds again.
     """
 
     def __init__(self, route_kwargs: list[dict[str, Any]]):
@@ -297,7 +298,7 @@ class OpenAPIBuild:
         app = FastAPI(openapi_tags=viewset_tags())
         for kwargs in self.route_kwargs:
             app.router.add_api_route(**kwargs, route_class_override=BodyDocsRoute)
-        return app.openapi()
+        return complete_viewset_document(app.openapi())
 
     def _run(self, pending: Future[dict[str, Any]]) -> None:
         try:

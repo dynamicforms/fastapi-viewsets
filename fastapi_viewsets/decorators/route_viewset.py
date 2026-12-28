@@ -1,6 +1,7 @@
 import copy
 import inspect
 import re
+import warnings
 
 from dataclasses import dataclass
 from functools import wraps
@@ -42,6 +43,14 @@ from fastapi_viewsets.mixins import (
     ViewSetBase,
 )
 from fastapi_viewsets.mux_ws import register_viewset, resolve_register_muxws, resolve_register_rest
+from fastapi_viewsets.openapi_extensions import (
+    check_name,
+    METHOD_EXTENSION,
+    ROUTINGS_ATTRIBUTE,
+    TRANSPORTS_EXTENSION,
+    VIEWSET_EXTENSION,
+    viewset_name,
+)
 from fastapi_viewsets.response_classes import merge_responses
 from fastapi_viewsets.routing import (
     BODY_DOCS_ATTRIBUTE,
@@ -271,6 +280,8 @@ def route_viewset(
     pk_field_name: str = None,
     register_muxws: bool = None,
     register_rest: bool = None,
+    name: str | None = None,
+    openapi_extra: dict[str, Any] | None = None,
 ):
     """
     Routes a viewset class on `router` at `base_path`, its sub-viewsets first.
@@ -278,13 +289,27 @@ def route_viewset(
     `register_rest` / `register_muxws`: None defers, REST to True and muxws to
     `settings.viewsets_register_muxws`; `@transports(...)` overrides per endpoint. Sets
     `cls.__viewset_metadata__` and marks each endpoint with `__viewset_class__` and `__viewset_action__`.
+    `name` names the routing in `x-viewset` (default: the class name without `ViewSet`); `openapi_extra` is
+    published as `x-viewset.extra`. Raises `ValueError` for a `name` not matching `openapi_extensions.NAME`.
     """
 
     if lifecycle not in get_args(LifecycleType):
         raise ValueError(f"unknown lifecycle {lifecycle!r}; one of: {', '.join(get_args(LifecycleType))}")
+    if name is not None:
+        check_name(name, "route_viewset name")
 
     def decorator(cls: type[T]):
-        return _route(router, base_path, cls, None, lifecycle, pk_field_name, register_muxws, register_rest)
+        return _route(
+            router,
+            base_path,
+            cls,
+            None,
+            lifecycle,
+            pk_field_name,
+            register_muxws,
+            register_rest,
+            routing=_Routing(name, openapi_extra),
+        )
 
     return decorator
 
@@ -299,6 +324,7 @@ def _route(
     register_muxws: bool | None,
     register_rest: bool | None,
     parent: "_Parent | None" = None,
+    routing: "_Routing | None" = None,
 ) -> type[T]:
     """
     Routes `cls` at `base_path`, sub-viewsets first. `instance` is the singleton when given; `parent` is
@@ -306,6 +332,8 @@ def _route(
     """
     if instance is None and lifecycle == "singleton":
         instance = cls()
+    routing = routing or _Routing()
+    routing_name = routing.name or viewset_name(cls)
 
     type_map = build_type_map(cls)
 
@@ -538,6 +566,7 @@ def _route(
         disable_response_model=any_modifies_response_shape(settings.viewsets_command_middleware),
         middleware_responses=middleware_responses,
     )
+    extension = _viewset_extension(cls, instance, router, base_path, pk_field_name, routing_name, routing, parent)
 
     def is_schema_route(route) -> bool:
         return getattr(route.endpoint, "__viewset_schema_endpoint__", False)
@@ -591,11 +620,15 @@ def _route(
                     part for part in (parent.summary_prefix if parent else "", _summary_label(mount.path)) if part
                 ),
                 chain=chain,
+                name=routing_name,
+                mount=mount.path,
             ),
+            _Routing(mount.name, mount.openapi_extra),
         )
 
     rest_routes = []
     muxws_routes = []
+    transports_used: set[str] = set()
     documented = set()
     # action name -> the route's path relative to base_path
     paths: dict[str, str] = {}
@@ -636,6 +669,15 @@ def _route(
             default_summary = (route_kwargs.get("name") or action_name).replace("_", " ").title()
             route_kwargs["summary"] = f"{parent.summary_prefix}: {default_summary}"
         on_rest = resolve_register_rest(route.endpoint, register_rest)
+        on_muxws = resolve_register_muxws(route.endpoint, register_muxws)
+        if is_schema_route(route):
+            route_kwargs["openapi_extra"] = {**(route_kwargs.get("openapi_extra") or {}), VIEWSET_EXTENSION: extension}
+        else:
+            route_transports = [transport for transport, on in ((REST, on_rest), (MUXWS, on_muxws)) if on]
+            transports_used.update(route_transports)
+            route_kwargs["openapi_extra"] = _operation_extensions(
+                cls, action_name, route_kwargs.get("openapi_extra"), routing_name, route_transports
+            )
 
         if is_schema_route(route):
             # One /schema route per transport, each listing that transport's endpoints, itself included
@@ -650,7 +692,6 @@ def _route(
                 add_route(muxws_schema_kwargs, {MUXWS}, action_name)
             continue
 
-        on_muxws = resolve_register_muxws(route.endpoint, register_muxws)
         transports = set()
         if on_rest:
             transports.add(REST)
@@ -674,6 +715,11 @@ def _route(
 
     if muxws_routes:
         register_viewset(cls, base_path, muxws_routes, default_tags)
+
+    extension["transports"] = [transport for transport in (REST, MUXWS) if transport in transports_used]
+    if ROUTINGS_ATTRIBUTE not in cls.__dict__:
+        setattr(cls, ROUTINGS_ATTRIBUTE, [])
+    cls.__dict__[ROUTINGS_ATTRIBUTE].append(extension)
 
     cls.__viewset_metadata__ = {
         "base_path": base_path,
@@ -782,6 +828,107 @@ class _Parent:
     """What a default summary of the sub-viewset's routes starts with: `Members`, `Members / Active`."""
     chain: tuple[type, ...]
     """The classes above the sub-viewset, the outermost first."""
+    name: str = ""
+    """The routing name of the viewset that mounts the sub-viewset."""
+    mount: str = ""
+    """The sub-viewset's path segment under it."""
+
+
+@dataclass(frozen=True)
+class _Routing:
+    """The `x-viewset` arguments of one routing."""
+
+    name: str | None = None
+    openapi_extra: dict[str, Any] | None = None
+
+
+def _described_viewset(cls: type, instance: Any) -> Any:
+    """
+    The object `x-viewset` reads instance attributes from: `instance`, else a new instance (constructed once at
+    routing), else the class, with a warning, when the constructor raises.
+    """
+    if instance is not None:
+        return instance
+    try:
+        return cls()
+    except Exception as exc:
+        warnings.warn(
+            f"{cls.__name__}() raised {exc!r} at routing; x-viewset reads pk_field_name and lookup_limit from the "
+            "class.",
+            stacklevel=2,
+        )
+        return cls
+
+
+def _effective_pk_field_name(viewset: Any, pk_field_name: str | None) -> str | None:
+    """
+    The pk field name `ChangeEvents.pk_field_for` resolves: `pk_field_name`, else the viewset's `pk_field_name`,
+    else its `pk_field`.
+    """
+    if pk_field_name is not None:
+        return pk_field_name
+    for attribute in ("pk_field_name", "pk_field"):
+        try:
+            value = getattr(viewset, attribute, None)
+        except Exception:  # e.g. DjangoORMViewSet over a model with a composite primary key
+            value = None
+        if isinstance(value, str):
+            return value
+    return None
+
+
+def _viewset_extension(
+    cls: type,
+    instance: Any,
+    router: APIRouter,
+    base_path: str,
+    pk_field_name: str | None,
+    name: str,
+    routing: _Routing,
+    parent: _Parent | None,
+) -> dict[str, Any]:
+    """
+    The `x-viewset` object of a routing; `_route` sets `transports` once the routes are added. A key without a value
+    holds None, which the OpenAPI document leaves out.
+    """
+    from fastapi_viewsets.events.scopes import scope_of
+    from fastapi_viewsets.mixins import ListMixin, LookupMixin
+
+    has_pk = any("{pk}" in route.path for route in cls.__router.routes)
+    shapes = None
+    if issubclass(cls, ListMixin):
+        default, allowed = cls.resolve_shapes()
+        shapes = {"default": default, "allowed": list(allowed)}
+    scope = scope_of(cls)
+    has_lookup = issubclass(cls, LookupMixin)
+    viewset = cls
+    if has_lookup or (has_pk and pk_field_name is None):
+        viewset = _described_viewset(cls, instance)
+    extension = {
+        "name": name,
+        "pk_field_name": _effective_pk_field_name(viewset, pk_field_name) if has_pk else None,
+        "list_shapes": shapes,
+        "lookup_limit": getattr(viewset, "lookup_limit", None) if has_lookup else None,
+        "transports": [],
+        "events": {"scope": scope.name} if scope is not None else None,
+        "parent": {"name": parent.name, "mount": parent.mount} if parent is not None else None,
+        "sub_viewsets": list(sub_viewsets_of(cls)),
+        "path_params": re.findall(r"{([^}:]+)", f"{router.prefix}{base_path}"),
+    }
+    if routing.openapi_extra:
+        extension["extra"] = copy.deepcopy(routing.openapi_extra)
+    return extension
+
+
+def _operation_extensions(
+    cls: type, action_name: str, openapi_extra: dict[str, Any] | None, name: str, transports: list[str]
+) -> dict[str, Any]:
+    """`openapi_extra` with an operation's `x-viewset`, `x-transports` and, for a `client_name`, `x-viewset-method`."""
+    extra = {**(openapi_extra or {}), VIEWSET_EXTENSION: name, TRANSPORTS_EXTENSION: transports}
+    client_name = docs_for(cls, action_name).get("client_name")
+    if client_name:
+        extra[METHOD_EXTENSION] = client_name
+    return extra
 
 
 def _documented(requirement: list | None) -> list:

@@ -51,11 +51,14 @@ export default defineConfig({
       entry: {
         'fastapi-viewsets': resolve(import.meta.dirname, 'vue/index.ts'),
         'vue-forms': resolve(import.meta.dirname, 'vue/vue-forms.ts'),
+        // Node only: the generator and its CLI, which bin/fastapi-viewsets-codegen.js runs
+        codegen: resolve(import.meta.dirname, 'vue/codegen/index.ts'),
+        'codegen-cli': resolve(import.meta.dirname, 'vue/codegen/cli.ts'),
       },
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['axios', '@dynamicforms/vue-forms'],
+      external: ['axios', '@dynamicforms/vue-forms', /^node:/],
       output: { chunkFileNames: 'chunks/[name]-[hash].js' },
     }
   },
@@ -63,6 +66,8 @@ export default defineConfig({
     // The library's own specs only. demo/e2e is Playwright, which vitest would otherwise collect
     // and fail to run - two runners fighting over the same *.spec.ts glob.
     include: ['vue/**/*.spec.ts'],
+    // the generated clients of demo/codegen import the package by name
+    alias: [{ find: /^@dynamicforms\/fastapi-viewsets$/, replacement: resolve(import.meta.dirname, 'vue/index.ts') }],
     coverage: {
       provider: 'v8',
       include: [

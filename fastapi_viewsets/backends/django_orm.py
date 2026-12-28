@@ -6,6 +6,8 @@ class attribute on `ListMixin`. Requires the `django` extra; every ORM call uses
 `sync_to_async`.
 """
 
+import inspect
+
 from typing import Any, ClassVar, Generic, TYPE_CHECKING
 
 from asgiref.sync import sync_to_async
@@ -13,6 +15,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import router, transaction
 from django.db.models import BooleanField, F, Func, Q, Value
 from django.db.models.fields import AutoFieldMixin
+from django.utils import translation
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 from typing_extensions import TypeVar
@@ -41,6 +44,7 @@ from ..filters import (
 )
 from ..list_query import ListQuery, ListRecords
 from ..mixins import filter_set_for, ImplMixin, SortDirection
+from ..openapi_extensions import BLANK_EXTENSION, LABEL_EXTENSION
 
 try:
     from django.db.models import CompositePrimaryKey
@@ -73,7 +77,8 @@ class DjangoORMViewSet(ImplMixin[K, T], Generic[K, T]):
     Viewset over `model`, converting rows into `schema`.
 
     A relation field appears in `schema` under its name and carries the related row's key (`owner: int`);
-    declaring the column name (`owner_id`) raises `TypeError` at class definition.
+    declaring the column name (`owner_id`) raises `TypeError` at class definition. The JSON schema of each `schema`
+    field named as a concrete model field gets `x-label` and `x-blank` from it (`label_fields`).
     """
 
     model: ClassVar[type["Model"]]
@@ -88,6 +93,7 @@ class DjangoORMViewSet(ImplMixin[K, T], Generic[K, T]):
         declared = getattr(getattr(cls, "schema", None), "model_fields", None)
         if model is None or declared is None:
             return
+        label_fields(cls.schema, model)
         columns = [field for field in _model_columns(model) if field.attname != field.name]
         for field in columns:
             if field.attname in declared:
@@ -371,6 +377,48 @@ def _merged_row_error(entry: dict, prefix: tuple) -> dict:
     if entry.get("input", ...) is None:
         error["input"] = None
     return {**error, "loc": (*prefix, *entry["loc"])}
+
+
+def label_fields(schema: type[BaseModel], model: type["Model"]) -> None:
+    """
+    Adds `x-label` (`verbose_name` as its source text, whatever language is active) and `x-blank` (`blank`) of the
+    model field of the same name to the JSON schema of each `schema` field named as a concrete field of `model`.
+    Values the schema already sets (field or model `json_schema_extra`) are kept. The labels are set in `schema`'s
+    own `model_config`, so subclasses and models derived from its config carry them until labelled over another
+    model; `schema` is not rebuilt.
+    """
+    columns = {field.name: field for field in _model_columns(model)}
+    own = schema.model_config.get("json_schema_extra")
+    own = getattr(own, "own_extra", own)
+
+    def extra(json_schema: dict[str, Any], cls: type[Any]) -> None:
+        _apply_extra(own, json_schema, cls)
+        properties = json_schema.get("properties", {})
+        for name, info in cls.model_fields.items():
+            column = columns.get(name)
+            key = next((key for key in (info.alias, name) if key in properties), None)
+            if column is None or key is None:
+                continue
+            with translation.override(None):
+                label = str(column.verbose_name)
+            properties[key].setdefault(LABEL_EXTENSION, label)
+            properties[key].setdefault(BLANK_EXTENSION, bool(column.blank))
+
+    extra.own_extra = own
+    schema.model_config = {**schema.model_config, "json_schema_extra": extra}
+
+
+def _apply_extra(own: Any, json_schema: dict[str, Any], cls: type[Any]) -> None:
+    """Applies a model `json_schema_extra` (dict or one- or two-argument callable) the way pydantic does."""
+    if isinstance(own, (staticmethod, classmethod)):
+        own = own.__get__(cls)
+    if isinstance(own, dict):
+        json_schema.update(own)
+    elif callable(own):
+        if len(inspect.signature(own).parameters) > 1:
+            own(json_schema, cls)
+        else:
+            own(json_schema)
 
 
 def _model_columns(model: type["Model"]) -> list:

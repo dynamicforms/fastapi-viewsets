@@ -1,0 +1,483 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Shop", "version": "1" },
+  "paths": {
+    "/api/items/schema": {
+      "get": {
+        "operationId": "item_schema",
+        "x-viewset-action": "schema",
+        "x-viewset": {
+          "name": "Item",
+          "pk_field_name": "id",
+          "item": { "$ref": "#/components/schemas/Item-Output" },
+          "input": {
+            "create": { "$ref": "#/components/schemas/ItemNoPK" },
+            "update": { "$ref": "#/components/schemas/Item-Input" },
+            "partial_update": { "$ref": "#/components/schemas/ItemPartial" }
+          },
+          "lookup_item": { "$ref": "#/components/schemas/TagLookup" },
+          "list_shapes": { "default": "plain", "allowed": ["plain", "paginated"] },
+          "lookup_limit": 50,
+          "transports": ["rest", "muxws"],
+          "events": { "scope": "shop" },
+          "parent": null,
+          "sub_viewsets": [],
+          "path_params": []
+        },
+        "responses": { "200": { "content": { "application/json": { "schema": {} } } } }
+      }
+    },
+    "/api/items": {
+      "get": {
+        "operationId": "item_list_items",
+        "x-viewset": "Item",
+        "x-viewset-action": "list_items",
+        "parameters": [
+          { "name": "sort", "in": "query", "required": false, "schema": { "type": "string", "default": "name:asc,id:desc" } }
+        ],
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListOf_Item_" } } } } }
+      },
+      "post": {
+        "operationId": "item_create",
+        "x-viewset": "Item",
+        "x-viewset-action": "create",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ItemNoPK" } } } },
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Item-Output" } } } } }
+      }
+    },
+    "/api/items/lookup": {
+      "get": {
+        "operationId": "item_lookup",
+        "x-viewset": "Item",
+        "x-viewset-action": "lookup",
+        "responses": { "200": { "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/TagLookup" } } } } } }
+      }
+    },
+    "/api/items/top-rated": {
+      "get": {
+        "operationId": "item_top_rated",
+        "summary": "The best rated items",
+        "x-viewset": "Item",
+        "x-viewset-action": "top_rated",
+        "parameters": [
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer" } },
+          { "name": "Idempotency-Key", "in": "header", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListOf_Item_" } } } } }
+      }
+    },
+    "/api/items/export": {
+      "get": {
+        "operationId": "item_export",
+        "x-viewset": "Item",
+        "x-viewset-action": "export",
+        "responses": { "200": { "content": { "application/pdf": { "schema": { "type": "string", "format": "binary" } } } } }
+      }
+    },
+    "/api/items/stats": {
+      "get": {
+        "operationId": "item_stats",
+        "x-viewset": "Item",
+        "x-viewset-action": "stats",
+        "responses": { "200": { "content": { "application/json": { "schema": {} } } } }
+      }
+    },
+    "/api/items/dismiss": {
+      "post": {
+        "operationId": "item_dismiss",
+        "x-viewset": "Item",
+        "x-viewset-action": "dismiss",
+        "x-response": "void",
+        "responses": { "200": { "content": { "application/json": { "schema": {} } } } }
+      }
+    },
+    "/api/items/page": {
+      "get": {
+        "operationId": "item_page",
+        "x-viewset": "Item",
+        "x-viewset-action": "page",
+        "responses": { "200": { "content": { "text/html": { "schema": { "type": "string" } } } } }
+      }
+    },
+    "/api/items/stripe": {
+      "post": {
+        "operationId": "item_stripe_webhook",
+        "x-viewset": "Item",
+        "x-viewset-action": "stripe_webhook",
+        "responses": { "200": { "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/items/{pk}": {
+      "get": {
+        "operationId": "item_retrieve",
+        "x-viewset": "Item",
+        "x-viewset-action": "retrieve",
+        "parameters": [{ "name": "pk", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Item-Output" } } } } }
+      },
+      "put": {
+        "operationId": "item_update",
+        "x-viewset": "Item",
+        "x-viewset-action": "update",
+        "parameters": [{ "name": "pk", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Item-Input" } } } },
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Item-Output" } } } } }
+      },
+      "patch": {
+        "operationId": "item_partial_update",
+        "x-viewset": "Item",
+        "x-viewset-action": "partial_update",
+        "parameters": [{ "name": "pk", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ItemPartial" } } } },
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Item-Output" } } } } }
+      },
+      "delete": {
+        "operationId": "item_destroy",
+        "x-viewset": "Item",
+        "x-viewset-action": "destroy",
+        "parameters": [{ "name": "pk", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "content": { "application/json": { "schema": { "type": "object", "additionalProperties": { "type": "null" } } } } } }
+      }
+    },
+    "/api/items/{pk}/approve": {
+      "post": {
+        "operationId": "item_approve",
+        "x-viewset": "Item",
+        "x-viewset-action": "approve",
+        "x-transports": ["rest"],
+        "parameters": [{ "$ref": "#/components/parameters/ItemPk" }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Approval" } } } },
+        "responses": { "204": { "description": "Approved" } }
+      }
+    },
+    "/api/items/{pk}/image": {
+      "post": {
+        "operationId": "item_upload_image",
+        "x-viewset": "Item",
+        "x-viewset-action": "upload_image",
+        "x-viewset-method": "uploadPicture",
+        "parameters": [{ "name": "pk", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "multipart/form-data": { "schema": { "type": "object" } } } },
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Item-Output" } } } } }
+      }
+    },
+    "/api/items/{pk}/compute": {
+      "post": {
+        "operationId": "item_compute",
+        "x-viewset": "Item",
+        "x-viewset-action": "compute",
+        "parameters": [
+          { "name": "pk", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "period", "in": "query", "required": true, "schema": { "type": "string", "enum": ["week", "month"] } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [{ "$ref": "#/components/schemas/CountMetric" }, { "$ref": "#/components/schemas/RateMetric" }],
+                  "discriminator": {
+                    "propertyName": "key",
+                    "mapping": { "count": "#/components/schemas/CountMetric", "rate": "#/components/schemas/RateMetric" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/balance/schema": {
+      "get": {
+        "operationId": "balance_schema",
+        "x-viewset": {
+          "name": "Balance",
+          "pk_field_name": null,
+          "item": { "$ref": "#/components/schemas/BalanceRow" },
+          "list_shapes": { "default": "plain", "allowed": ["plain"] },
+          "transports": ["rest"],
+          "path_params": []
+        },
+        "responses": { "200": { "content": { "application/json": { "schema": {} } } } }
+      }
+    },
+    "/api/balance": {
+      "get": {
+        "operationId": "balance_list_items",
+        "x-viewset": "Balance",
+        "x-viewset-action": "list_items",
+        "responses": { "200": { "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/BalanceRow" } } } } } }
+      }
+    },
+    "/api/balance/summary": {
+      "get": {
+        "operationId": "balance_summary",
+        "x-viewset": "Balance",
+        "x-viewset-action": "summary",
+        "responses": { "200": { "content": { "application/json": { "schema": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Tag" } } } } } }
+      }
+    },
+    "/api/accounts/{account_pk}/email/schema": {
+      "get": {
+        "operationId": "account_email_schema",
+        "parameters": [{ "name": "account_pk", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "x-viewset": {
+          "name": "AccountEmail",
+          "pk_field_name": "email",
+          "item": { "$ref": "#/components/schemas/Email" },
+          "list_shapes": { "default": "plain", "allowed": ["plain"] },
+          "transports": ["rest"],
+          "path_params": ["account_pk"]
+        },
+        "responses": { "200": { "content": { "application/json": { "schema": {} } } } }
+      }
+    },
+    "/api/accounts/{account_pk}/email": {
+      "get": {
+        "operationId": "account_email_list_items",
+        "x-viewset": "AccountEmail",
+        "x-viewset-action": "list_items",
+        "parameters": [{ "name": "account_pk", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListOf_Email_" } } } } }
+      }
+    },
+    "/api/accounts/{account_pk}/email/{pk}": {
+      "get": {
+        "operationId": "account_email_retrieve",
+        "x-viewset": "AccountEmail",
+        "x-viewset-action": "retrieve",
+        "parameters": [
+          { "name": "account_pk", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "pk", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Email" } } } } }
+      }
+    },
+    "/api/accounts/{account_pk}/email/{pk}/resend": {
+      "post": {
+        "operationId": "account_email_resend",
+        "x-viewset": "AccountEmail",
+        "x-viewset-action": "resend",
+        "parameters": [
+          { "name": "account_pk", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "pk", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Email" } } } } }
+      }
+    },
+    "/schema": {
+      "get": {
+        "operationId": "account_schema",
+        "x-viewset": {
+          "name": "Account",
+          "pk_field_name": "id",
+          "item": { "$ref": "#/components/schemas/Account" },
+          "list_shapes": { "default": "cursor", "allowed": ["cursor"] },
+          "transports": ["rest"],
+          "sub_viewsets": ["members"],
+          "path_params": []
+        },
+        "responses": { "200": { "content": { "application/json": { "schema": {} } } } }
+      }
+    },
+    "/": {
+      "get": {
+        "operationId": "account_list_items",
+        "x-viewset": "Account",
+        "x-viewset-action": "list_items",
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CursorPage_Account_" } } } } }
+      }
+    },
+    "/{pk}": {
+      "get": {
+        "operationId": "account_retrieve",
+        "x-viewset": "Account",
+        "x-viewset-action": "retrieve",
+        "parameters": [{ "name": "pk", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } } }
+      }
+    },
+    "/members/schema": {
+      "get": {
+        "operationId": "members_schema",
+        "x-viewset": {
+          "name": "Members",
+          "pk_field_name": "id",
+          "item": { "$ref": "#/components/schemas/Member" },
+          "list_shapes": { "default": "plain", "allowed": ["plain"] },
+          "transports": ["rest", "muxws"],
+          "parent": { "name": "Account", "mount": "members" },
+          "path_params": []
+        },
+        "responses": { "200": { "content": { "application/json": { "schema": {} } } } }
+      }
+    },
+    "/members": {
+      "get": {
+        "operationId": "members_list_items",
+        "x-viewset": "Members",
+        "x-viewset-action": "list_items",
+        "responses": { "200": { "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Member" } } } } } }
+      }
+    },
+    "/events/schema": {
+      "get": {
+        "operationId": "events_schema",
+        "x-viewset": { "name": "Events", "pk_field_name": null, "transports": ["rest"], "path_params": [] },
+        "responses": { "200": { "content": { "application/json": { "schema": {} } } } }
+      }
+    },
+    "/events/poll": {
+      "post": {
+        "operationId": "events_poll",
+        "x-viewset": "Events",
+        "x-viewset-action": "poll",
+        "responses": { "200": { "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_check",
+        "summary": "Whether the service is up",
+        "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } } }
+      }
+    },
+    "/api/reports/{year}": {
+      "get": {
+        "operationId": "report_download",
+        "parameters": [
+          { "name": "year", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "format", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "content": { "text/csv": { "schema": { "type": "string" } } } } }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "ItemPk": { "name": "pk", "in": "path", "required": true, "schema": { "type": "integer" } }
+    },
+    "schemas": {
+      "Item-Output": {
+        "type": "object",
+        "description": "An item for sale.",
+        "properties": {
+          "id": { "type": "integer", "description": "The item's id." },
+          "name": { "type": "string", "x-label": "shop.fields.name", "x-blank": false },
+          "price": { "type": "string", "pattern": "^-?\\d+(\\.\\d+)?$" },
+          "status": { "$ref": "#/components/schemas/Status" },
+          "color": { "anyOf": [{ "$ref": "#/components/schemas/Color" }, { "type": "null" }] },
+          "size": { "type": "string", "enum": ["s", "m", "l"] },
+          "kind": { "const": "item" },
+          "tags": { "type": "array", "items": { "$ref": "#/components/schemas/Tag" } },
+          "main_tag": { "anyOf": [{ "$ref": "#/components/schemas/Tag" }, { "type": "null" }] },
+          "tags_by_group": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Tag" } },
+          "notes": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+        },
+        "required": ["id", "name", "price", "status", "color", "size", "kind", "tags", "main_tag", "tags_by_group", "notes"]
+      },
+      "Item-Input": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "price": { "anyOf": [{ "type": "number" }, { "type": "string" }] },
+          "notes": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+        },
+        "required": ["id", "name", "price"]
+      },
+      "ItemNoPK": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "price": { "anyOf": [{ "type": "number" }, { "type": "string" }] }
+        },
+        "required": ["name", "price"]
+      },
+      "ItemPartial": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "price": { "anyOf": [{ "type": "number" }, { "type": "string" }] }
+        }
+      },
+      "ListOf_Item_": { "type": "array", "items": { "$ref": "#/components/schemas/Item-Output" } },
+      "ListOf_Email_": { "type": "array", "items": { "$ref": "#/components/schemas/Email" } },
+      "CursorPage_Account_": {
+        "type": "object",
+        "properties": {
+          "results": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } },
+          "next": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+        }
+      },
+      "Tag": {
+        "type": "object",
+        "properties": { "id": { "type": "integer" }, "title": { "type": "string" } },
+        "required": ["id", "title"]
+      },
+      "TagLookup": {
+        "type": "object",
+        "properties": { "pk": { "type": "integer" }, "title": { "type": "string" }, "tag": { "$ref": "#/components/schemas/Tag" } },
+        "required": ["pk", "title"]
+      },
+      "Status": {
+        "type": "integer",
+        "enum": [1, 2, 3],
+        "x-enum-varnames": ["DRAFT", "PUBLISHED", "ARCHIVED"],
+        "description": "The publication state."
+      },
+      "Color": { "type": "string", "enum": ["red", "green"] },
+      "Approval": {
+        "type": "object",
+        "properties": { "comment": { "type": "string" } }
+      },
+      "CountMetric": {
+        "type": "object",
+        "properties": { "key": { "const": "count" }, "count": { "type": "integer" } },
+        "required": ["key", "count"]
+      },
+      "RateMetric": {
+        "type": "object",
+        "properties": { "key": { "const": "rate" }, "rate": { "type": "number" } },
+        "required": ["key", "rate"]
+      },
+      "BalanceRow": {
+        "type": "object",
+        "properties": { "account": { "type": "string" }, "amount": { "type": "number" } },
+        "required": ["account", "amount"]
+      },
+      "Email": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string" },
+          "verified": { "type": "boolean", "default": false }
+        },
+        "required": ["email"]
+      },
+      "Account": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "emails": { "type": "array", "items": { "$ref": "#/components/schemas/Email" } },
+          "address": { "$ref": "#/components/schemas/Address" }
+        },
+        "required": ["id", "name", "emails"]
+      },
+      "Address": {
+        "type": "object",
+        "properties": { "street": { "type": "string" }, "tag": { "$ref": "#/components/schemas/Tag" } }
+      },
+      "Member": {
+        "type": "object",
+        "properties": { "id": { "type": "integer" }, "first_name": { "type": "string" } },
+        "required": ["id", "first_name"]
+      },
+      "Health": {
+        "type": "object",
+        "properties": { "ok": { "type": "boolean" } },
+        "required": ["ok"]
+      }
+    }
+  }
+}

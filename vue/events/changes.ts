@@ -63,7 +63,7 @@ export interface WatchOptions<T, K extends KeyType = KeyType> {
   onError?: (error: unknown) => void;
   /**
    * The topic: the viewset's BE path relative to `root_path`, without a Starlette `Mount` prefix.
-   * Default `ProxyBaseOptions.topic`, else the ViewSet's `basePath`.
+   * Default `ProxyBaseOptions.topic`, else the ViewSet's `basePath` percent-decoded.
    */
   topic?: string;
 }

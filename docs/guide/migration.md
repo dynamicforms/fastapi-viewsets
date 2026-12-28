@@ -78,7 +78,7 @@ releases at once, work from the bottom of the page upwards.
 
   ```ts
   reset(pk: string) {
-    return this.request<Setting>('POST', `/${pk}/reset`);
+    return this.request<Setting>('POST', `/${encodeURIComponent(String(pk))}/reset`);
   }
   ```
 

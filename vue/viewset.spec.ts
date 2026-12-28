@@ -150,6 +150,24 @@ describe('restViewSet', () => {
     expect(warnSpy.mock.calls[0][0] as string).toContain("no 'count()' method");
   });
 
+  it('matches a renamed custom endpoint by its x-viewset-method, not by its action', async () => {
+    const renamed = { get: { 'x-viewset-action': 'count_all', 'x-viewset-method': 'count' } };
+    startSchemaCheck(build({ paths: { ...READONLY_LOOKUP_SCHEMA.paths, '/items/count': renamed } }));
+    await vi.waitFor(() => expect(http.get).toHaveBeenCalledWith('/items/schema', sent()));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    class CountAll extends restViewSet<Item>()('id', [ReadOnlyViewSetMixin, LookupMixin]) {
+      countAll() {
+        return this.request<number>('GET', '/count');
+      }
+    }
+    mockSchema({ paths: { ...READONLY_LOOKUP_SCHEMA.paths, '/items/count': renamed } });
+    startSchemaCheck(new CountAll({ basePath: '/items', axiosInstance: http as unknown as typeof axios }));
+    await vi.waitFor(() => expect(warnSpy).toHaveBeenCalled());
+    expect(warnSpy.mock.calls[0][0] as string).toContain("no 'count()' method");
+  });
+
   it('narrows by calling the factory again, not by subclassing', async () => {
     // `declares` is pinned to the factory's tuple, so restating it in a subclass is TS2417.
     class ItemDbApi extends restViewSet<Item>()('id', [CursorListMixin]) {}
@@ -168,9 +186,12 @@ describe('restViewSet', () => {
         'attemptTimeoutMs',
         'basePath',
         'declaredMixins',
+        'defaultSortOption',
         'eventClientOption',
         'http',
+        'lookupItemOption',
         'pkFieldName',
+        'recordOption',
         'repeatOptions',
         'schemaCheck',
         'schemaRequest',

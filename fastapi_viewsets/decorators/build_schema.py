@@ -12,6 +12,7 @@ from starlette.responses import Response
 
 from ..endpoint_docs import action_declares_body, docs_for, operation_docs_for, SCHEMA_ACTION, viewset_tags
 from ..middleware import unwrap_viewset_result_type
+from ..openapi_extensions import ACTION_EXTENSION, RESPONSE_EXTENSION
 from ..response_classes import CURSOR_ERROR_RESPONSES, merge_responses, with_error_responses
 from ..routing import BODY_DOCS_ATTRIBUTE, BodyDocs, BodyDocsRoute, SCHEMA_ENDPOINT_DOCS
 
@@ -88,16 +89,12 @@ def route_to_add_api_route_kwargs(route: APIRoute, **kwargs) -> dict:
     return result
 
 
-ACTION_EXTENSION = "x-viewset-action"
-"""
-The OpenAPI extension naming the viewset method serving an operation (`top_rated` for `GET /tracks/top-rated`),
-by which a client matches a custom endpoint; the path may hold parameters or differ from the method name.
-"""
-
-
-def action_openapi_extra(action_name: str, openapi_extra: dict | None) -> dict:
-    """`openapi_extra` with the operation's `x-viewset-action` set to `action_name`."""
-    return {**(openapi_extra or {}), ACTION_EXTENSION: action_name}
+def action_openapi_extra(action_name: str, openapi_extra: dict | None, void: bool = False) -> dict:
+    """`openapi_extra` with `x-viewset-action` set to `action_name`, and with `x-response: void` when `void`."""
+    extra = {**(openapi_extra or {}), ACTION_EXTENSION: action_name}
+    if void:
+        extra[RESPONSE_EXTENSION] = "void"
+    return extra
 
 
 def _own_error_responses(cls, route: APIRoute) -> dict:
@@ -230,12 +227,14 @@ def build_schema(
 
             endpoint_wrapper, resolved_response_model = get_wrapper(route.endpoint, route.path, route.methods)
 
+            void = False
             if disable_response_model:
                 response_model = None
             else:
                 # A model still holding a TypeVar is the mixin's generic one; use what route_viewset resolved.
                 use_resolved = route.response_model is None or has_typevars(route.response_model)
                 response_model = resolved_response_model if use_resolved else route.response_model
+                void = use_resolved and resolved_response_model in (None, type(None))
                 # route.response_model is inferred from the original annotation, so unwrap ViewSetResult[X] too.
                 response_model = unwrap_viewset_result_type(response_model)
                 # A Response return type is served as is, as FastAPI does.
@@ -261,6 +260,7 @@ def build_schema(
                     action_openapi_extra(
                         action_name,
                         getattr(endpoint_wrapper, "__shape_openapi_extra__", None) or route.openapi_extra,
+                        void=void,
                     ),
                 ),
             }

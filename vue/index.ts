@@ -87,18 +87,32 @@ export type {
   ProxyBaseOptions,
   QueryParams,
   RequestOptions,
+  ViewSetDefaults,
   ViewSetMixinDeclaration,
 } from './proxy-base';
 export {
   ListShapeMismatchError,
   parseTotalCount,
+  setViewSetDefaults,
   ViewSetInternals,
   ViewSetProxyBase,
   ViewSetRequestError,
 } from './proxy-base';
 
-export type { PkFieldName, ViewSetClass, ViewSetMixinClass } from './viewset';
+export type {
+  CreateInput,
+  PkFieldName,
+  PkLessAction,
+  ViewSetClass,
+  ViewSetClassWithoutPk,
+  ViewSetFactory,
+  ViewSetFactoryOptions,
+  ViewSetMixinClass,
+} from './viewset';
 export { muxwsViewSet, restViewSet } from './viewset';
+
+export type { BodyOf, MaterializePlan, RecordFieldPlans, RecordSpec } from './record';
+export { materialize, registerRecordPlan } from './record';
 
 export type { RestProxy, RestProxyOptions } from './rest-proxy';
 export { route_rest, RestProxyImpl } from './rest-proxy';

@@ -24,6 +24,8 @@ def route_viewset(
     pk_field_name: str | None = None,
     register_muxws: bool | None = None,
     register_rest: bool | None = None,
+    name: str | None = None,
+    openapi_extra: dict | None = None,
 ) -> Callable[[type], type]:
 ```
 
@@ -37,6 +39,8 @@ def route_viewset(
 | `pk_field_name` | `str \| None` | `None` | Name of the PK field; when set, a `POST` request body does not carry it — see below |
 | `register_muxws` | `bool \| None` | `None` | Publish on the [muxws transport](./muxws); `None` defers to `settings.viewsets_register_muxws` |
 | `register_rest` | `bool \| None` | `None` | Publish on REST; `None` means yes |
+| `name` | `str \| None` | `None` | Name of the routing in [`x-viewset`](./openapi-extensions#x-viewset); `None` takes the class name without `ViewSet`. A second routing of the same class needs one |
+| `openapi_extra` | `dict \| None` | `None` | The application's own metadata, published as [`x-viewset.extra`](./openapi-extensions#x-viewset) |
 
 ### Usage
 

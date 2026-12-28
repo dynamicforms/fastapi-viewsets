@@ -31,6 +31,7 @@ import type {
   PaginatedListMixin,
   ListDefaultSort,
 } from './mixins';
+import { materialize, type MaterializePlan, type RecordSpec } from './record';
 import { parseSort, type SortState } from './sort';
 
 export { ViewSetRequestError } from './errors';
@@ -42,7 +43,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type QueryParams = Record<string, string | number | boolean | null | undefined | Array<string | number>>;
 
 /** Options of a `request()` call that downloads a file. */
-export type BlobRequestOptions = RequestOptions & { responseType: 'blob' };
+export type BlobRequestOptions = Omit<RequestOptions, 'record'> & { responseType: 'blob'; record?: never };
 
 /** Options of one `request()` call. */
 export interface RequestOptions {
@@ -78,6 +79,8 @@ export interface RequestOptions {
    * listener that follows the work behind a call (e.g. a server-side operation) leaves the call out. Default true.
    */
   tracked?: boolean;
+  /** The decoded body is materialized by this plan before the call resolves; see record.ts. Not for `'blob'`. */
+  record?: MaterializePlan;
 }
 
 /** The response shapes of `GET {basePath}`, as the BE names them in `X-List-Shape`. */
@@ -132,6 +135,9 @@ const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', '
 
 /** The OpenAPI extension in which the BE names the method serving an operation, e.g. `top_rated`. */
 const ACTION_EXTENSION = 'x-viewset-action';
+
+/** The OpenAPI extension naming the FE method of a renamed operation (`@endpoint_docs` `client_name`). */
+const METHOD_EXTENSION = 'x-viewset-method';
 
 /**
  * The BE methods of the mixins (`fastapi_viewsets/mixins.py`). An operation on a mixin path (root, `/{pk}`, `/bulk`,
@@ -259,13 +265,37 @@ function declaredActions(instance: object, fromOptions?: readonly ViewSetMixinDe
   return actions;
 }
 
+/** Application-wide defaults of ViewSet options, set by `setViewSetDefaults()`. */
+export interface ViewSetDefaults {
+  /** Default of `ProxyBaseOptions.validateSchema`; `true` until set. */
+  validateSchema: boolean;
+}
+
+const viewSetDefaults: ViewSetDefaults = { validateSchema: true };
+
+/**
+ * Sets the given application-wide defaults of ViewSet options; a key given as `undefined` keeps its default. An option
+ * given to a constructor overrides its default. An instance reads a default at its first request, so instances
+ * constructed earlier (module-level constants) use it too. Returns the previous defaults.
+ */
+export function setViewSetDefaults(defaults: Partial<ViewSetDefaults>): ViewSetDefaults {
+  const previous = { ...viewSetDefaults };
+  for (const [name, value] of Object.entries(defaults)) {
+    if (value !== undefined) Object.assign(viewSetDefaults, { [name]: value });
+  }
+  return previous;
+}
+
 /** Options of a ViewSet proxy, common to both transports. */
 export interface ProxyBaseOptions {
   /** Base path to the resource, e.g. '/items'. */
   basePath: string;
   /** Name of the PK field on the model, e.g. 'id'. */
   pkFieldName: string;
-  /** Set false to skip the schema check on the first request (it is advisory and costs one request). */
+  /**
+   * Set false to skip the schema check on the first request (it is advisory and costs one request); default
+   * `ViewSetDefaults.validateSchema`.
+   */
   validateSchema?: boolean;
   /** The mixins the ViewSet declares, for `route_rest` / `route_muxws`, whose bare proxy has no `static declares`. */
   declares?: readonly ViewSetMixinDeclaration[];
@@ -278,9 +308,29 @@ export interface ProxyBaseOptions {
   events?: EventClient;
   /**
    * The client topic `watch()` subscribes: the BE path relative to the app's `root_path`, without a
-   * Mount prefix. Default `basePath`.
+   * Mount prefix. Default `basePath` percent-decoded.
    */
   topic?: string;
+  /** The record class (or function) of the ViewSet's records: list, retrieve and write answers become records. */
+  record?: RecordSpec;
+  /** The same for `lookup()` items. */
+  lookupItem?: RecordSpec;
+  /**
+   * The BE list's `default_sort` as the `sort` parameter writes it, `''` for none: `defaultSort()` answers it without
+   * fetching `/schema`. Generated ViewSets set it.
+   */
+  defaultSort?: string;
+}
+
+/**
+ * `path` with each run of `%XX` escapes decoded as UTF-8, an invalid sequence as U+FFFD: the path an ASGI server
+ * gives the BE (Python's `urllib.parse.unquote`).
+ */
+function decodedPath(path: string): string {
+  const utf8 = new TextDecoder();
+  return path.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) =>
+    utf8.decode(Uint8Array.from(run.slice(1).split('%'), (hex) => Number.parseInt(hex, 16))),
+  );
 }
 
 /**
@@ -332,7 +382,8 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   /** Which field of `T` is the primary key, e.g. `'id'`; public for generic callers such as a grid. */
   readonly pkFieldName: string;
 
-  private readonly schemaValidationEnabled: boolean;
+  /** `ProxyBaseOptions.validateSchema`; `undefined` = the application-wide default. */
+  private readonly schemaValidationEnabled: boolean | undefined;
 
   private readonly declaredMixins?: readonly ViewSetMixinDeclaration[];
 
@@ -345,6 +396,15 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   /** `ProxyBaseOptions.topic`. */
   protected readonly topicOption?: string;
 
+  /** `ProxyBaseOptions.record`. */
+  protected readonly recordOption?: RecordSpec;
+
+  /** `ProxyBaseOptions.lookupItem`. */
+  protected readonly lookupItemOption?: RecordSpec;
+
+  /** `ProxyBaseOptions.defaultSort`. */
+  private readonly defaultSortOption?: string;
+
   /** The BE schema, once fetched; see `schemaDocument()`. */
   private schemaRequest?: Promise<SchemaDocument>;
 
@@ -353,23 +413,33 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
   /**
    * Binds every method of the class chain, subclass included, to put its call's `key` on the returned
-   * promise, and wraps the transport's `request()` method to start the schema check on the first call. A
-   * `request` class field replaces the wrapper.
+   * promise, and wraps the transport's `request()` method to start the schema check on the first call and to
+   * materialize the body by `RequestOptions.record`. A `request` class field replaces the wrapper.
    */
   protected constructor(options: ProxyBaseOptions) {
     super(options.basePath);
     this.pkFieldName = options.pkFieldName;
-    this.schemaValidationEnabled = options.validateSchema !== false;
+    this.schemaValidationEnabled = options.validateSchema;
     this.declaredMixins = options.declares;
     this.repeatOptions = options.repeat;
     this.eventClientOption = options.events;
     this.topicOption = options.topic;
+    this.recordOption = options.record;
+    this.lookupItemOption = options.lookupItem;
+    this.defaultSortOption = options.defaultSort;
     bindCallKeys(this, Object.prototype);
     const send = this.request;
     Object.defineProperty(this, 'request', {
       value: function <R>(this: ViewSetProxyBase<K, T, PK>, ...args: Parameters<typeof send>): ViewSetCall<R> {
         void this.ensureSchemaCheck();
-        return send.apply(this, args) as ViewSetCall<R>;
+        const call = send.apply(this, args) as ViewSetCall<R>;
+        const options = args[2] as RequestOptions | undefined;
+        const plan = options?.responseType === 'blob' ? undefined : options?.record;
+        if (!plan) return call;
+        return Object.assign(
+          call.then((body) => materialize<R>(body, plan)),
+          { key: call.key },
+        );
       },
       writable: true,
       configurable: true,
@@ -377,13 +447,13 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   /**
-   * Starts the advisory schema check unless `validateSchema: false`, and returns it. The check sends its
-   * request after the current synchronous code, as a background call, and settles without error. It runs
-   * once per instance; a check whose `/schema` request gets no answer is discarded, so the next call
+   * Starts the advisory schema check unless `validateSchema` (the option, else its default) is false, and returns
+   * it. The check sends its request after the current synchronous code, as a background call, and settles without
+   * error. It runs once per instance; a check whose `/schema` request gets no answer is discarded, so the next call
    * starts it again (see `schemaAnswered()`).
    */
   protected ensureSchemaCheck(): Promise<void> {
-    if (!this.schemaValidationEnabled) return Promise.resolve();
+    if (!(this.schemaValidationEnabled ?? viewSetDefaults.validateSchema)) return Promise.resolve();
     if (!this.schemaCheck) {
       const check: Promise<void> = Promise.resolve()
         .then(() => this.validateAgainstSchema())
@@ -429,7 +499,12 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
       const beActions = new Set<string>();
       const beAlternatives: { endpoint: string; actions: readonly string[] }[] = [];
-      const customEndpoints: { endpoint: string; action: string }[] = [];
+      const customEndpoints: { endpoint: string; names: string[] }[] = [];
+      const custom = (verb: string, path: string, operation: Record<string, unknown> | undefined, action: string) => {
+        const method = operation?.[METHOD_EXTENSION];
+        const names = typeof method === 'string' && method ? [method] : customMethodNames(action);
+        customEndpoints.push({ endpoint: `${verb.toUpperCase()} ${path}`, names });
+      };
 
       for (const [path, pathItem] of Object.entries(paths)) {
         const suffix = path.slice(base.length).replace(/^\//, '');
@@ -449,18 +524,20 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
         } else {
           // A custom endpoint, named by the operation's `x-viewset-action`; one without it is not checked.
           for (const verb of verbs) {
-            const action = (pathItem[verb] as { [ACTION_EXTENSION]?: unknown } | undefined)?.[ACTION_EXTENSION];
+            const operation = pathItem[verb] as Record<string, unknown> | undefined;
+            const action = operation?.[ACTION_EXTENSION];
             if (typeof action !== 'string' || !action) continue;
-            customEndpoints.push({ endpoint: `${verb.toUpperCase()} ${path}`, action });
+            custom(verb, path, operation, action);
           }
           continue;
         }
 
         const methodMap = ENDPOINT_TO_FE_METHOD[pathType] ?? {};
         for (const verb of verbs) {
-          const action = (pathItem[verb] as { [ACTION_EXTENSION]?: unknown } | undefined)?.[ACTION_EXTENSION];
+          const operation = pathItem[verb] as Record<string, unknown> | undefined;
+          const action = operation?.[ACTION_EXTENSION];
           if (typeof action === 'string' && action && !MIXIN_BE_ACTIONS.has(action)) {
-            customEndpoints.push({ endpoint: `${verb.toUpperCase()} ${path}`, action });
+            custom(verb, path, operation, action);
             continue;
           }
           const actions = methodMap[verb.toUpperCase()];
@@ -484,8 +561,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
         }
       }
 
-      for (const { endpoint, action } of customEndpoints) {
-        const names = customMethodNames(action);
+      for (const { endpoint, names } of customEndpoints) {
         if (!names.some((name) => typeof (this as unknown as Record<string, unknown>)[name] === 'function')) {
           warnings.push(`BE serves '${endpoint}' but the ViewSet has no '${names.join("()' or '")}()' method`);
         }
@@ -519,6 +595,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
   /** See `ListDefaultSort.defaultSort`. */
   async defaultSort(): Promise<SortState> {
+    if (this.defaultSortOption !== undefined) return parseSort(this.defaultSortOption);
     // Read before the first await: the repeat after a failed request is issued outside `inBackground`.
     const options = { background: insideInBackground() };
     const document = await this.schemaDocument(options).catch(() => this.schemaDocument(options));
@@ -544,16 +621,18 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   /**
-   * Subscribes to `records_changed` on `options.topic`, else `ProxyBaseOptions.topic`, else `basePath`.
+   * Subscribes to `records_changed` on `options.topic`, else `ProxyBaseOptions.topic`, else `basePath`
+   * percent-decoded, as the BE decodes a request path.
    * With `fetch`, a change without `record` is completed by `retrieve(pk)` (`fetch: true`) or the
    * `fetch` function, as background calls.
    */
   watch(options: WatchOptions<T, K>): EventSubscription {
+    if (!this.pkFieldName) throw new Error(`[ViewSet ${this.basePath}] watch() needs the ViewSet's pk field`);
     const client = this.eventClient();
     void this.ensureSchemaCheck();
     return watchRecords<T, K>(
       {
-        topic: options.topic ?? this.topicOption ?? this.basePath,
+        topic: options.topic ?? this.topicOption ?? decodedPath(this.basePath),
         pkFieldName: this.pkFieldName,
         retrieve: (pk) => this.retrieve(pk),
       },
@@ -563,11 +642,11 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   create(data: Omit<T, PK>): ViewSetActionCall<T> {
-    return this.request<T>('POST', '', { body: data });
+    return this.request<T>('POST', '', { body: data, record: this.recordOption });
   }
 
   bulkCreate(data: Omit<T, PK>[]): ViewSetActionCall<T[]> {
-    return this.request<T[]>('POST', '/bulk', { body: data });
+    return this.request<T[]>('POST', '/bulk', { body: data, record: this.recordOption });
   }
 
   /**
@@ -578,6 +657,8 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
     const body = await this.request<unknown>('GET', '', { query, headers: { 'X-List-Shape': shape } });
     const received = listShapeOf(body);
     if (received !== shape) throw new ListShapeMismatchError(shape, received);
+    if (this.recordOption)
+      materialize(shape === 'plain' ? body : (body as { results: unknown[] }).results, this.recordOption);
     return body as R;
   }
 
@@ -631,27 +712,27 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   retrieve(pk: K): ViewSetActionCall<T> {
-    return this.request<T>('GET', `/${pk}`);
+    return this.request<T>('GET', `/${encodeURIComponent(String(pk))}`, { record: this.recordOption });
   }
 
   update(pk: K, data: T): ViewSetActionCall<T> {
-    return this.request<T>('PUT', `/${pk}`, { body: data });
+    return this.request<T>('PUT', `/${encodeURIComponent(String(pk))}`, { body: data, record: this.recordOption });
   }
 
   partialUpdate(pk: K, data: Partial<T>): ViewSetActionCall<T> {
-    return this.request<T>('PATCH', `/${pk}`, { body: data });
+    return this.request<T>('PATCH', `/${encodeURIComponent(String(pk))}`, { body: data, record: this.recordOption });
   }
 
   bulkUpdate(records: Record<K, T>): ViewSetActionCall<T[]> {
-    return this.request<T[]>('PUT', '/bulk', { body: records });
+    return this.request<T[]>('PUT', '/bulk', { body: records, record: this.recordOption });
   }
 
   bulkPartialUpdate(records: Record<K, Partial<T>>): ViewSetActionCall<T[]> {
-    return this.request<T[]>('PATCH', '/bulk', { body: records });
+    return this.request<T[]>('PATCH', '/bulk', { body: records, record: this.recordOption });
   }
 
   destroy(pk: K): ViewSetActionCall<DestroyReturnData<K>> {
-    return this.request<DestroyReturnData<K>>('DELETE', `/${pk}`);
+    return this.request<DestroyReturnData<K>>('DELETE', `/${encodeURIComponent(String(pk))}`);
   }
 
   bulkDestroy(pks: K[]): ViewSetActionCall<BulkDestroyReturnData<K>> {
@@ -660,7 +741,11 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
   /** `I` is the BE viewset's lookup item type; a factory-built ViewSet takes it from `restViewSet<T, L>()`. */
   lookup<I = LookupItem>(params?: LookupParams, options?: LookupOptions): ViewSetActionCall<I[]> {
-    return this.request<I[]>('GET', '/lookup', { query: params, onResponseHeaders: options?.onResponseHeaders });
+    return this.request<I[]>('GET', '/lookup', {
+      query: params,
+      onResponseHeaders: options?.onResponseHeaders,
+      record: this.lookupItemOption,
+    });
   }
 
   /**

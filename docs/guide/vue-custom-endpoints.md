@@ -93,7 +93,7 @@ class ReportApi extends restViewSet<Report>()('id', []) {
   }
 
   async approve(pk: number): Promise<Report> {
-    return this.request<Report>('POST', `/${pk}/approve`);
+    return this.request<Report>('POST', `/${encodeURIComponent(String(pk))}/approve`);
   }
 }
 
@@ -116,7 +116,7 @@ muxws.
 | Argument | Value |
 | --- | --- |
 | `method` | `'GET'` \| `'POST'` \| `'PUT'` \| `'PATCH'` \| `'DELETE'` |
-| `path` | relative to `basePath`: `''` for the collection, `'/search'`, `` `/${pk}/history` `` |
+| `path` | relative to `basePath`, sent as given (the caller percent-encodes path values): `''` for the collection, `'/search'`, `` `/${encodeURIComponent(String(pk))}/history` `` |
 | `options` | `{ query?, body?, headers?, key?, repeat?, background?, tracked?, onUploadProgress?, responseType? }`, all optional |
 
 `body` is sent as JSON, or, when it is a `FormData`, as `multipart/form-data` (REST only).
@@ -205,7 +205,7 @@ import type { FileDownload, ViewSetCall } from '@dynamicforms/fastapi-viewsets';
 class TrackApi extends restViewSet<Track>()('id', [ReadOnlyViewSetMixin]) {
   /** Served by the BE method `pdf` (GET /tracks/{pk}/pdf). */
   pdf(pk: number): ViewSetCall<FileDownload> {
-    return this.request('GET', `/${pk}/pdf`, { responseType: 'blob' });
+    return this.request('GET', `/${encodeURIComponent(String(pk))}/pdf`, { responseType: 'blob' });
   }
 }
 

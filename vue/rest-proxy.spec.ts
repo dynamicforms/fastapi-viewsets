@@ -16,7 +16,7 @@ import {
   RetrieveMixin,
   ViewSetMixin,
 } from './mixins';
-import { ListShapeMismatchError } from './proxy-base';
+import { ListShapeMismatchError, setViewSetDefaults, type ViewSetDefaults } from './proxy-base';
 import { RestProxyImpl, route_rest } from './rest-proxy';
 import { restViewSet } from './viewset';
 
@@ -125,6 +125,25 @@ describe('RestProxyImpl — direct instance', () => {
     const result = await proxy.destroy(1);
     expect(http.delete).toHaveBeenCalledWith('/items/1', sent());
     expect(result).toEqual({ 1: null });
+  });
+
+  it('a string pk is percent-encoded in the path', async () => {
+    const emails = new RestProxyImpl<string, Item, 'id'>({
+      basePath: '/emails',
+      pkFieldName: 'id',
+      axiosInstance: http as unknown as typeof axios,
+    });
+    const pk = 'a@b.si 50%/x';
+    const path = '/emails/a%40b.si%2050%25%2Fx';
+    for (const verb of ['get', 'put', 'patch', 'delete'] as const) http[verb].mockResolvedValue({ data: {} });
+    await emails.retrieve(pk);
+    await emails.update(pk, MOCK_ITEM);
+    await emails.partialUpdate(pk, {});
+    await emails.destroy(pk);
+    expect(http.get).toHaveBeenCalledWith(path, sent());
+    expect(http.put).toHaveBeenCalledWith(path, MOCK_ITEM, sent());
+    expect(http.patch).toHaveBeenCalledWith(path, {}, sent());
+    expect(http.delete).toHaveBeenCalledWith(path, sent());
   });
 
   it('bulkCreate() — POST /items/bulk', async () => {
@@ -985,6 +1004,57 @@ describe('schema validation — when the check starts', () => {
     expect(schemaCalls()).toBe(0);
   });
 
+  describe('setViewSetDefaults()', () => {
+    let restore: ViewSetDefaults | undefined;
+
+    afterEach(() => {
+      if (restore) setViewSetDefaults(restore);
+      restore = undefined;
+    });
+
+    it('sends the /schema request when no default is set', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      await makeApi().retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(1);
+    });
+
+    it('sends no /schema request with the default false, also for an instance built before the call', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      const api = makeApi();
+      restore = setViewSetDefaults({ validateSchema: false });
+      await api.retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(0);
+    });
+
+    it('lets validateSchema: true of the constructor override the default false', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      restore = setViewSetDefaults({ validateSchema: false });
+      await makeApi({ validateSchema: true }).retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(1);
+    });
+
+    it('keeps the default for a key given as undefined', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      restore = setViewSetDefaults({ validateSchema: false });
+      expect(setViewSetDefaults({ validateSchema: undefined })).toEqual({ validateSchema: false });
+      expect(setViewSetDefaults({})).toEqual({ validateSchema: false });
+      await makeApi().retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(0);
+    });
+
+    it('lets validateSchema: false of the constructor override the default true', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      restore = setViewSetDefaults({ validateSchema: true });
+      await makeApi({ validateSchema: false }).retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(0);
+    });
+  });
+
   it('starts from a custom endpoint that calls request()', async () => {
     class WithCustom extends Declared {
       ping(): Promise<unknown> {
@@ -1120,6 +1190,18 @@ describe('defaultSort()', () => {
     });
     // @ts-expect-error a proxy without a list action has no defaultSort
     void lookupOnly.defaultSort;
+  });
+
+  it('answers the factory option defaultSort without a request', async () => {
+    const options = { basePath: '/items', validateSchema: false, axiosInstance: http as unknown as typeof axios };
+    const Sorted = restViewSet<Item>()('id', [ReadOnlyViewSetMixin], { defaultSort: 'year:desc,title' });
+    const Unsorted = restViewSet<Item>()('id', [ReadOnlyViewSetMixin], { defaultSort: '' });
+    await expect(new Sorted(options).defaultSort()).resolves.toEqual([
+      { columnName: 'year', direction: 'desc' },
+      { columnName: 'title', direction: 'asc' },
+    ]);
+    await expect(new Unsorted(options).defaultSort()).resolves.toEqual([]);
+    expect(http.get).not.toHaveBeenCalled();
   });
 
   it('rejects when /schema cannot be fetched, and the next call fetches again', async () => {

@@ -5,12 +5,16 @@
     "paths": {
       "@/*": ["./vue/*"],
       "~/*": ["./node_modules/*"],
+      "@dynamicforms/fastapi-viewsets": ["./vue/index.ts"],
     },
     "types": ["vitest/globals"],
     "skipLibCheck": true
   },
   "include": ["vue/**/*"],
   "exclude": [
+    "vue/codegen/cli.ts",
+    "vue/codegen/cli.spec.ts",
+    "vue/codegen/klubis.spec.ts",
     "dist",
     "coverage",
     "node_modules",

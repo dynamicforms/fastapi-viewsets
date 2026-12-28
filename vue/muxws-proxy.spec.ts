@@ -92,6 +92,22 @@ describe('MuxwsProxyImpl — envelope', () => {
     expect(mock.last.headers[':path']).toBe('/items/1');
   });
 
+  it('a string pk is percent-encoded in the path', async () => {
+    const emails = new MuxwsProxyImpl<string, Item, 'id'>({
+      basePath: '/emails',
+      pkFieldName: 'id',
+      peer: mock.peer,
+      validateSchema: false,
+    });
+    const pk = 'a@b.si 50%/x';
+    mock.reply({});
+    await emails.retrieve(pk);
+    await emails.update(pk, MOCK_ITEM);
+    await emails.partialUpdate(pk, {});
+    await emails.destroy(pk);
+    expect(mock.opened.map((stream) => stream.headers[':path'])).toEqual(Array(4).fill('/emails/a%40b.si%2050%25%2Fx'));
+  });
+
   it('create() — the body is the payload, not a header', async () => {
     mock.reply(MOCK_ITEM);
     await proxy.create(MOCK_ITEM);

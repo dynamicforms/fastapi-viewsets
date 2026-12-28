@@ -13,8 +13,10 @@ import pytest
 
 # Django is configured once per session in the repo-root conftest.py.
 from django.db import connection, models
+from django.utils import translation
+from django.utils.translation import gettext_lazy
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from ..cursor import CursorPredicate, decode_cursor
 from ..decorators.celery_viewset.transport import ActionCodec
@@ -1392,3 +1394,115 @@ def test_a_sub_viewset_lists_annotated_rows_of_the_parent_s_model(note_rows):
     assert client.get(f"/owners/{note_rows[2].pk}").json() == {"id": note_rows[2].pk, "name": "Owner 3"}
     by_count = client.get("/owners/rows", params={"sort": "note_count:desc,id:asc", "note_count": 3}).json()
     assert [row["name"] for row in by_count["results"]] == ["Owner 1", "Owner 2", "Owner 3"]
+
+
+class LabelledModel(models.Model):
+    title = models.CharField("Song title", max_length=200, blank=True)
+    year = models.IntegerField()
+
+    class Meta:
+        app_label = "backends"
+
+
+def test_schema_fields_named_as_model_fields_get_label_and_blank():
+    class Labelled(BaseModel):
+        id: int
+        title: str = Field(json_schema_extra={"x-label": "tracks.fields.title"})
+        year: int
+        plays: int = 0
+
+    class LabelledViewSet(DjangoORMViewSet[int, Labelled]):
+        model = LabelledModel
+        schema = Labelled
+
+    fields = Labelled.model_json_schema()["properties"]
+    assert (fields["title"]["x-label"], fields["title"]["x-blank"]) == ("tracks.fields.title", True)
+    assert (fields["year"]["x-label"], fields["year"]["x-blank"]) == ("year", False)
+    assert "x-label" not in fields["plays"]
+    assert "x-blank" not in fields["plays"]
+
+
+class TranslatedLabelModel(models.Model):
+    username = models.CharField(gettext_lazy("username"), max_length=150)
+
+    class Meta:
+        app_label = "backends"
+
+
+def test_a_translated_verbose_name_is_labelled_with_its_source_text():
+    class Account(BaseModel):
+        id: int
+        username: str
+
+    class AccountViewSet(DjangoORMViewSet[int, Account]):
+        model = TranslatedLabelModel
+        schema = Account
+
+    with translation.override("sl"):
+        assert str(gettext_lazy("username")) != "username"
+        fields = Account.model_json_schema()["properties"]
+    assert fields["username"]["x-label"] == "username"
+
+
+class LabelledAlbum(models.Model):
+    title = models.CharField("Album title", max_length=200)
+
+    class Meta:
+        app_label = "backends"
+
+
+def test_schema_subclass_over_another_model_gets_that_models_labels():
+    from fastapi import APIRouter, FastAPI
+
+    from ..decorators import route_viewset
+    from ..mixins import UpdateMixin
+
+    class SongRow(BaseModel):
+        id: int
+        title: str
+
+    class AlbumRow(SongRow):
+        pass
+
+    router = APIRouter()
+
+    @route_viewset(router, "/albums", pk_field_name="id")
+    class AlbumViewSet(DjangoORMViewSet[int, AlbumRow], UpdateMixin[int, AlbumRow]):
+        model = LabelledAlbum
+        schema = AlbumRow
+
+    @route_viewset(router, "/songs", pk_field_name="id")
+    class SongViewSet(DjangoORMViewSet[int, SongRow], UpdateMixin[int, SongRow]):
+        model = LabelledModel
+        schema = SongRow
+
+    app = FastAPI()
+    app.include_router(router)
+    schemas = app.openapi()["components"]["schemas"]
+    labels = {
+        name: (schema["properties"]["title"]["x-label"], schema["properties"]["title"]["x-blank"])
+        for name, schema in schemas.items()
+        if "title" in schema.get("properties", {})
+    }
+    assert labels["SongRow"] == ("Song title", True)
+    assert labels["AlbumRow"] == ("Album title", False)
+    assert labels["AlbumRowPartial"] == ("Album title", False)
+
+
+def test_schema_with_unresolved_forward_reference_defines_its_viewset():
+    class TaggedRow(BaseModel):
+        id: int
+        title: str
+        tags: list["RowTag"] = []
+
+    class TaggedViewSet(DjangoORMViewSet[int, TaggedRow]):
+        model = LabelledModel
+        schema = TaggedRow
+
+    class RowTag(BaseModel):
+        name: str
+
+    TaggedRow.model_rebuild(_types_namespace={"RowTag": RowTag})
+    fields = TaggedRow.model_json_schema()["properties"]
+    assert fields["title"]["x-label"] == "Song title"
+    assert TaggedRow(id=1, title="a", tags=[{"name": "x"}]).tags == [RowTag(name="x")]

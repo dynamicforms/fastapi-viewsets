@@ -637,7 +637,7 @@ wheels = [
 
 [[package]]
 name = "dynamicforms-fastapi-viewsets"
-version = "0.16.10"
+version = "0.17.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

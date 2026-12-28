@@ -71,7 +71,9 @@ WebSocket uses; a command with neither `connection` nor `app` raises `ValueError
 
 A command's `:path` is the path the application routes, as for an HTTP request to it: a router
 included with `app.include_router(router, prefix="/api")` serves `/api/music`, over REST and over
-muxws alike. A client therefore uses one `basePath` for both transports.
+muxws alike. A client therefore uses one `basePath` for both transports. `:path` is percent-encoded as in an HTTP
+request line and decoded as an ASGI server decodes one, so `/emails/a%40b.si` binds the pk `a@b.si` on both
+transports and `%2F` is a `/` that separates path segments.
 
 ## What the transport does
 

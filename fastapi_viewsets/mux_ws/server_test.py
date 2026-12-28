@@ -13,7 +13,7 @@ from ..collection_viewset import CollectionViewSet
 from ..conf import settings
 from ..context import Context
 from ..decorators import route_viewset
-from ..mixins import BulkViewSetMixin, LookupItem, LookupMixin
+from ..mixins import BulkViewSetMixin, LookupItem, LookupMixin, ViewSetMixin
 from .registry import is_registered, registered_viewsets, reset_registry, schema_for
 from .server import process_command
 from .transports import transports
@@ -112,6 +112,32 @@ async def test_retrieve_binds_the_path_parameter():
     await process_command(ABSENT, stream, app=app_of(cls))
     assert stream.status == 200
     assert stream.payload == {"id": 2, "title": "Blue Train"}
+
+
+class Email(BaseModel):
+    email: str
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "status"),
+    [("/emails/a%40b.si", 200), ("/emails/a%20b", 200), ("/emails/50%25", 200), ("/emails/a%2Fb", 404)],
+)
+async def test_a_percent_encoded_pk_binds_as_over_rest(path, status):
+    database = {pk: Email(email=pk) for pk in ("a@b.si", "a b", "50%", "a/b")}
+    router = APIRouter()
+
+    @route_viewset(router, base_path="/emails", pk_field_name="email")
+    class EmailViewSet(CollectionViewSet[str, Email], ViewSetMixin[str, Email]):
+        def __init__(self):
+            super().__init__(container=database, pk_field="email")
+
+    app = app_of(EmailViewSet)
+    rest = TestClient(app).get(path)
+    stream = FakeStream({":method": "GET", ":path": path})
+    await process_command(ABSENT, stream, app=app)
+    assert (stream.status, stream.payload) == (rest.status_code, rest.json())
+    assert stream.status == status
 
 
 @pytest.mark.asyncio

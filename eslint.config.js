@@ -19,6 +19,13 @@ export default [
     },
   },
   {
+    files: ['vue/codegen/cli.ts', 'vue/codegen/cli.spec.ts', 'vue/codegen/klubis.spec.ts'],
+    languageOptions: {
+      parserOptions: { project: './vue/codegen/tsconfig.node.json' },
+      globals: { process: 'readonly' },
+    },
+  },
+  {
     rules: {
       'no-redeclare': 'off',
       '@typescript-eslint/no-redeclare': 'error',

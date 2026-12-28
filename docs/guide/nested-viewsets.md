@@ -79,6 +79,8 @@ one on a model field is pushed down to the database.
 | `register_muxws` | `None` | As for `route_viewset`; `None` takes the value the parent is routed with |
 | `register_rest` | `None` | As for `route_viewset`; `None` takes the value the parent is routed with |
 | `action_configuration` | `None` | Configuration of the parent's action `path`; see [Checks](#checks) |
+| `name` | `None` | As for `route_viewset`; a class mounted under two parents needs one under the second |
+| `openapi_extra` | `None` | As for `route_viewset` |
 
 Code the parent and the sub-viewset share, a queryset scope or a conversion, goes into a common base
 class or mixin of the two.

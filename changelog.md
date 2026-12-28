@@ -6,6 +6,76 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-28
+
+### Added
+
+- OpenAPI extensions for client generators (docs guide *OpenAPI extensions and the dump command*): `x-viewset` on
+  each routing's `GET {base_path}/schema` operation (name, effective pk field, record, input and lookup item schemas,
+  list shapes, lookup limit, transports, event scope, parent and sub-viewsets, path parameters, `extra`), and
+  `x-viewset` (the routing's name), `x-transports` and, with the new `@endpoint_docs` key `client_name`,
+  `x-viewset-method` on each of its operations. `x-response: "void"` on an action annotated `-> None`.
+- `route_viewset(..., name=, openapi_extra=)` and `sub_viewset(..., name=, openapi_extra=)`: the routing's name in
+  `x-viewset` (default: the class name without `ViewSet`) and the application's metadata as `x-viewset.extra`. A
+  `name` that is not a name of letters, digits and `_` raises `ValueError`.
+- `fastapi_viewsets.openapi_extensions`: `complete_viewset_document(document)` fills in the schemas of `x-viewset` and
+  raises `ValueError` for two routings of one name; every viewset's `/schema` answer applies it.
+  `viewset_operation_id`, a `generate_unique_id_function` naming viewset operations `<name>_<action>`.
+  `EnumVarNames`, an `Enum` mixin publishing the member names as `x-enum-varnames`.
+- `fastapi-viewsets openapi dump --app module:attribute [--out path] [--check] [--processor module:function ...]`
+  (`[project.scripts]`): writes the completed OpenAPI document as JSON to the file or, without `--out` or with
+  `--out -`, to standard output (the application's prints go to standard error), or with `--check` exits with 1 when
+  the file differs; exits with 2 when the document has no `x-viewset`.
+- `DjangoORMViewSet` publishes `x-label` (`verbose_name`) and `x-blank` (`blank`) on each `schema` field named as a
+  concrete model field (`label_fields(schema, model)`); values the field sets in `json_schema_extra` are kept.
+- npm `bin` `fastapi-viewsets-codegen [--check] [--config path]` and entry `@dynamicforms/fastapi-viewsets/codegen`
+  (Node 22.18 or later, `engines.node`): generates from an OpenAPI document the component schemas the generated code
+  names, also through other schemas (record classes, `XBody` / `XNoPK` / `XInput` types derived from them with `BodyOf`,
+  an `XPartial` only where the code names it: `partialUpdate()` sends `Partial<TInput>`; enums, aliases; `static fields`
+  with `x-label`, `x-blank`, `nullable` and `required` of each field under `fieldMeta: true`, labelled by
+  `labelKeyPrefix`), a `restViewSet` / `muxwsViewSet` base class per viewset described by `x-viewset` (mixins, typed
+  custom actions, `static basePath()`, `record` of registered classes, the list's `defaultSort`, record plans) and a
+  client of the operations outside a viewset; path parameters are percent-encoded (`encodeURIComponent()`), except in
+  `static topic()` of `eventsPlugin()`. `--check` compares with the files on disk and reports stale generated files.
+  Configuration `viewsets.codegen.ts` typed by `defineCodegenConfig`; its `schema` is a JSON file or `{ command, cwd }`,
+  a shell command whose standard output is the document (its standard error is forwarded; e.g. `fastapi-viewsets openapi
+  dump`), so an application does not store its own document. Plugins run in list order with the points `preprocess`,
+  `transform` (the exported `CodegenModel`), `typeFor` and `format` chains with `next()`, and `postprocess` (a record
+  `ctx.typeFor` names in `transform` is emitted); built-in `lookupPlugin()` and `eventsPlugin()`. `answersRequired`
+  (default `true`): record classes of schemas in an answer declare every field required, and a schema also sent in a
+  request body (the request body of an operation, or the item or an input schema of a viewset with a write action) gets
+  an `XBody` type with the fields optional as declared for the write signatures. Fields of a record class in an answer
+  name the registered classes (`recordClasses`), so answers type nested values as the classes they are materialized as;
+  a schema also sent that holds a registered class gets an `XBody` type naming the generated classes.
+- TS `BodyOf<R, Required, Omitted>`: the fields of a record type as a request body sends them (the keys `Required` as
+  `R` declares them, the others optional, the keys `Omitted` left out), keeping their documentation.
+- TS factory option `defaultSort` (`ViewSetFactoryOptions`, `ProxyBaseOptions`): the BE list's `default_sort` as the
+  `sort` parameter writes it, `''` for none; `defaultSort()` resolves to it parsed without a `/schema` request.
+- TS record classes: the factory's third argument `{ record, lookupItem }` (`ViewSetFactoryOptions`) and
+  `RequestOptions.record` make decoded answers instances of a class (`Object.setPrototypeOf`, no copy) or the result
+  of a `(raw) => T` function, on both transports: lists and pages, `retrieve`, the write actions' answers, `lookup` /
+  `lookupPage`, custom actions and `watch()` with `fetch: true`. `materialize(data, plan)` for data from other
+  sources; `registerRecordPlan(Class, plans)` names the record classes of nested fields (`MaterializePlan`: a class
+  or function, `{ values }`, `{ discriminator, mapping }`, `{ fields }`; arrays element by element).
+- TS separate write bodies: `restViewSet<T, L, TInput, TCreate>()` and `muxwsViewSet` (new generics appended, defaults
+  `TInput = T`, `TCreate` = `TInput` without the pk) type `create`, `bulkCreate`, `update`, `partialUpdate` and the
+  bulk updates by them; also on the mixins, `ViewSetClass` and `ActionSurface`.
+- TS factory without a pk field: `restViewSet<T>()([ListMixin, LookupMixin, CreateMixin])` declares the actions that
+  need no pk (`PkLessAction`) and custom endpoints; no `pkFieldName`, no `watch()`.
+- TS schema check: a custom endpoint carrying `x-viewset-method` needs a method of exactly that name.
+- TS `setViewSetDefaults({ validateSchema })` (`ViewSetDefaults`): the application-wide default of the constructor
+  option `validateSchema` (`true` until set), for every ViewSet; read at an instance's first request, overridden by the
+  constructor option; a key given as `undefined` keeps its default.
+  `setViewSetDefaults({ validateSchema: import.meta.env.DEV })` runs the schema check in development only.
+
+### Fixed
+
+- muxws: a command's `:path` is percent-decoded as an ASGI server decodes an HTTP request path, so a path parameter
+  binds the same value on both transports (`/emails/a%40b.si` → pk `a@b.si`) and a write publishes its change events
+  to the decoded path.
+- TS `retrieve`, `update`, `partialUpdate` and `destroy` percent-encode the pk (`encodeURIComponent(String(pk))`);
+  `watch()` subscribes the `basePath` percent-decoded when neither `topic` option is given.
+
 ## [0.16.10] - 2026-12-16
 
 ### Added

@@ -10,6 +10,7 @@ import re
 
 from typing import Any, TypedDict
 
+from .openapi_extensions import check_name, MIXIN_ACTIONS
 from .response_classes import merge_responses
 
 DOCS_ATTRIBUTE = "__endpoint_docs__"
@@ -55,6 +56,8 @@ class EndpointDoc(TypedDict, total=False):
     """Merged into the operation: `parameters` lists concatenated, dicts merged per key, other values replaced."""
     body: BodyDoc
     """The request body; `name` only for a body schema FastAPI generates, not under `'*'`."""
+    client_name: str
+    """The client method name of the endpoint, published as `x-viewset-method`; not under `'*'` or a mixin action."""
 
 
 ENDPOINT_DOC_KEYS = frozenset(EndpointDoc.__annotations__)
@@ -65,8 +68,9 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
     """
     Attach per-action documentation to a viewset; the key `'*'` documents every action but `schema`. Must go
     below `@route_viewset`, which reads it while building routes; the other order raises `ValueError`, as does
-    a key of an entry outside `EndpointDoc`, a `body` that `_check_body` rejects and a `replace_responses` that
-    `_check_replace_responses` rejects.
+    a key of an entry outside `EndpointDoc`, a `body` that `_check_body` rejects, a `replace_responses` that
+    `_check_replace_responses` rejects and a `client_name` under `'*'`, on a mixin action or not matching
+    `openapi_extensions.NAME`.
     """
     for action, entry in docs.items():
         unknown = set(entry) - ENDPOINT_DOC_KEYS
@@ -79,6 +83,18 @@ def endpoint_docs(docs: dict[str, EndpointDoc]):
             _check_body(action, entry["body"])
         if "replace_responses" in entry:
             _check_replace_responses(action, entry["replace_responses"])
+        if "client_name" in entry:
+            if action == EVERY_ACTION:
+                raise ValueError(
+                    f"@endpoint_docs entry {EVERY_ACTION!r} cannot set client_name: one method name cannot name "
+                    f"several endpoints"
+                )
+            if action in MIXIN_ACTIONS:
+                raise ValueError(
+                    f"@endpoint_docs entry {action!r} cannot set client_name: a client names the methods of mixin "
+                    f"actions itself"
+                )
+            check_name(entry["client_name"], f"@endpoint_docs entry {action!r}: client_name")
 
     def decorator(cls):
         if getattr(cls, "__viewset_metadata__", None) is not None:
@@ -241,9 +257,9 @@ def operation_docs_for(
     cls: type, action: str, responses: dict | None = None, openapi_extra: dict | None = None
 ) -> dict[str, Any]:
     """
-    `docs_for` without `parameters` and `body`, as keyword arguments of `add_api_route`: `responses` without the
-    statuses of its `replace_responses`, then its `replace_responses` entries, then its `responses` merged over them
-    with `merge_responses()`, its `openapi_extra` merged into `openapi_extra` with
+    `docs_for` without `parameters`, `body` and `client_name`, as keyword arguments of `add_api_route`: `responses`
+    without the statuses of its `replace_responses`, then its `replace_responses` entries, then its `responses` merged
+    over them with `merge_responses()`, its `openapi_extra` merged into `openapi_extra` with
     `merge_openapi_extra()`; both keys are always present. A list the documentation declares in `openapi_extra`,
     other than the top-level `parameters`, replaces the generated operation's list (e.g. the `security` of
     `settings.viewsets_security_scheme`) instead of being appended to it.
@@ -251,6 +267,7 @@ def operation_docs_for(
     docs = docs_for(cls, action)
     docs.pop("parameters", None)
     docs.pop("body", None)
+    docs.pop("client_name", None)
     replace = docs.pop("replace_responses", {})
     kept = {status: value for status, value in (responses or {}).items() if str(status) not in replace}
     replacements = {status: value for status, value in replace.items() if value is not None}

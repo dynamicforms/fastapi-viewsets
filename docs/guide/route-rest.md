@@ -45,7 +45,7 @@ function route_rest<M>(
 | `viewSetClass` | class | The viewset class (used only as a type token; not instantiated) |
 | `basePath` | `string` | Base URL path, e.g. `'/items'` |
 | `pkFieldName` | `string` | Name of the PK field on the model, e.g. `'id'` |
-| `validateSchema` | `boolean` | Set `false` to skip the schema check on the first request |
+| `validateSchema` | `boolean` | Set `false` to skip the schema check on the first request; default set by [`setViewSetDefaults`](../api/viewset-factory#setviewsetdefaults), else `true` |
 | `declares` | `readonly ViewSetMixinDeclaration[]` | The mixins the ViewSet declares, for that check |
 | `axiosInstance` | `AxiosInstance` | Optional custom axios instance (defaults to global axios) |
 
@@ -182,7 +182,7 @@ proxy = new RestProxyImpl<number, Item, 'id'>({
 | --- | --- | --- |
 | `basePath` | `string` | Base URL path, e.g. `'/items'` |
 | `pkFieldName` | `string` | Name of the PK field on the model, e.g. `'id'` |
-| `validateSchema` | `boolean` | Set `false` to skip the schema check on the first request |
+| `validateSchema` | `boolean` | Set `false` to skip the schema check on the first request; default set by [`setViewSetDefaults`](../api/viewset-factory#setviewsetdefaults), else `true` |
 | `declares` | `readonly ViewSetMixinDeclaration[]` | The mixins the ViewSet declares, for that check |
 | `axiosInstance` | `AxiosInstance` | Optional custom axios instance (defaults to global axios) |
 | `attemptTimeoutMs` | `number` | Timeout of one attempt in milliseconds without progress, counted from its start, its last upload or download progress event, or the call's last [sign of life](./idempotency#call-liveness); default `30000`, `0` for none |
@@ -344,4 +344,11 @@ which narrows by being called again and has no such restriction:
 class ItemDbApi extends restViewSet<Item>()('id', [CursorListMixin]) {}
 ```
 
-Set `validateSchema: false` to skip the check entirely.
+Set `validateSchema: false` to skip the check entirely. The default for every ViewSet is set once at startup with
+[`setViewSetDefaults`](../api/viewset-factory#setviewsetdefaults); the check is meant for development:
+
+```ts
+import { setViewSetDefaults } from '@dynamicforms/fastapi-viewsets';
+
+setViewSetDefaults({ validateSchema: import.meta.env.DEV }); // Vite; other bundlers: their development flag
+```
