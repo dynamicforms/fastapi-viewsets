@@ -791,3 +791,28 @@ async def test_a_viewset_under_a_parametrized_prefix_is_followed_on_the_path_wit
     assert outsider["/orgs/7/tracks"]["error"]["detail_code"] == "fastapi-viewsets.not_authorized"
     member = (await application.rest("/events/poll", body, **{"x-user": "ana"})).json()["topics"]
     assert [event["payload"]["op"] for event in member["/orgs/7/tracks"]["events"]] == ["deleted"]
+
+
+@pytest.mark.asyncio
+async def test_a_path_value_with_whitespace_is_followed_on_the_decoded_path():
+    application = Application()
+    router = APIRouter()
+
+    @route_viewset(router, base_path="/tracks", pk_field_name="id")
+    class ClubTracksViewSet(CollectionViewSet[int, Track], ViewSetMixin[int, Track]):
+        def __init__(self):
+            super().__init__(container={1: Track(id=1, title="Blue Train")}, pk_field="id")
+
+    application.app.include_router(router, prefix="/clubs/{club}")
+    settings.viewsets_command_middleware = [ChangeEvents()]
+    settings.viewsets_event_authorizers = [ViewsetTopics(), allow_all]
+
+    peer = FakePeer()
+    stream = await application.command("/events/subscribe", {"topic": "/clubs/a b/tracks"}, peer)
+    assert (stream.status, stream.payload) == (200, {"rev": 0})
+
+    assert (await application.rest("/clubs/a%20b/tracks/1", None, method="DELETE")).status_code == 200
+    await wait_for_pushes()
+    assert [headers[":topic"] for _payload, headers in peer.pushes] == ["/clubs/a b/tracks"]
+    polled = (await application.rest("/events/poll", {"cursors": {"/clubs/a b/tracks": 0}})).json()["topics"]
+    assert [event["payload"]["op"] for event in polled["/clubs/a b/tracks"]["events"]] == ["deleted"]

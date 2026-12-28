@@ -301,12 +301,20 @@ describe('watch() on a REST ViewSet', () => {
       onChange() {},
       onResync() {},
     });
+    new RestProxyImpl<number, Item, 'id'>({ ...options, basePath: '/clubs/a%20b%09c/items' }).watch({
+      onChange() {},
+      onResync() {},
+    });
     // not UTF-8: U+FFFD, as the BE decodes it
     new RestProxyImpl<number, Item, 'id'>({ ...options, basePath: '/profiles/%E2%28/items' }).watch({
       onChange() {},
       onResync() {},
     });
-    expect(subscriptions.map(({ topic }) => topic)).toEqual(['/profiles/a@b%/c/items', '/profiles/\uFFFD(/items']);
+    expect(subscriptions.map(({ topic }) => topic)).toEqual([
+      '/profiles/a@b%/c/items',
+      '/clubs/a b\tc/items',
+      '/profiles/\uFFFD(/items',
+    ]);
   });
 
   describe('fetch: true', () => {

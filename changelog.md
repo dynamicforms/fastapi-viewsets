@@ -75,6 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the decoded path.
 - TS `retrieve`, `update`, `partialUpdate` and `destroy` percent-encode the pk (`encodeURIComponent(String(pk))`);
   `watch()` subscribes the `basePath` percent-decoded when neither `topic` option is given.
+- Events: a viewset topic is `/` followed by any characters, and a scope key any non-empty string, so a path
+  parameter or scope key holding whitespace or a control character (`/clubs/a%20b/tracks`) publishes, subscribes and
+  polls on the decoded path (`/clubs/a b/tracks`) instead of failing every write with `ValueError` and refusing the
+  topic with `fastapi-viewsets.event_topic_invalid`.
 
 ## [0.16.10] - 2026-12-16
 

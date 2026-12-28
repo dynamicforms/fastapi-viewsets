@@ -126,14 +126,15 @@ async def test_resolve_scope_awaits_and_normalizes_the_key():
     assert await resolve_scope(EventScope("s", asynchronous), None, context) == "7"
     assert await resolve_scope(EventScope("s", lambda _r, _c: "seven"), None, context) == "seven"
     assert await resolve_scope(EventScope("s", lambda _r, _c: None), None, context) is None
-    for key, error in [(True, TypeError), (7.0, TypeError), ("", ValueError), ("a b", ValueError)]:
+    assert await resolve_scope(EventScope("s", lambda _r, _c: "a b"), None, context) == "a b"
+    for key, error in [(True, TypeError), (7.0, TypeError), ("", ValueError)]:
         with pytest.raises(error):
             await resolve_scope(EventScope("s", lambda _r, _c, key=key: key), None, context)
 
 
 # the application: a tags viewset on a header-scoped route and on a path-scoped route
 
-MEMBERS = {"ana": {"7"}, "bor": {"8"}, "root": {"7", "8"}}
+MEMBERS = {"ana": {"7"}, "bor": {"8"}, "root": {"7", "8"}, "eva": {"a b"}}
 
 
 class Tag(BaseModel):
@@ -268,6 +269,20 @@ async def test_a_write_on_either_route_reaches_every_form_of_its_scope_and_no_ot
     await wait_for_pushes()
     assert pushed(other) == [("/orgs/8/tags", "8", "created")]
     assert len(by_header.pushes) == len(by_path.pushes) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_scope_key_with_whitespace_reaches_both_forms_of_its_scope():
+    app = Scoped()
+    by_header, by_path = FakePeer(), FakePeer()
+    assert (await app.subscribe("/api/v1/tags", by_header, **user("eva", "a b"))).payload == {"rev": 0, "scope": "a b"}
+    assert (await app.subscribe("/orgs/a b/tags", by_path, **user("eva"))).payload == {"rev": 0, "scope": "a b"}
+
+    assert (await app.rest("/orgs/a%20b/tags", {"title": "jazz"}, **user("eva"))).status_code == 200
+    assert (await app.command("/orgs/a%20b/tags", {"title": "blues"}, None, **user("eva"))).status == 200
+    await wait_for_pushes()
+    assert pushed(by_header) == [("/api/v1/tags", "a b", "created")] * 2
+    assert pushed(by_path) == [("/orgs/a b/tags", "a b", "created")] * 2
 
 
 @pytest.mark.asyncio
