@@ -252,6 +252,8 @@ export class Builder {
   private readonly formSchemas = new Set<string>();
   /** Set while the fields of a schema in `formSchemas` are typed: `TypeContext.formField`. */
   private formField = false;
+  /** The schemas `refuseAllOfCycle` found to name no cycle through `allOf`. */
+  private readonly allOfAcyclic = new Set<string>();
 
   constructor(
     readonly document: OpenAPIDocument,
@@ -422,6 +424,7 @@ export class Builder {
 
   /** Stops the generator when schema `name` names itself through `allOf` members: its alias names itself. */
   private refuseAllOfCycle(name: string, path: string[]): void {
+    if (this.allOfAcyclic.has(name)) return;
     if (path.includes(name)) {
       this.fail(`allOf cycle: ${[...path.slice(path.indexOf(name)), name].join(' → ')}`);
     }
@@ -435,6 +438,7 @@ export class Builder {
     for (const member of members(this.schemas[name])) {
       if (this.schemas[member]) this.refuseAllOfCycle(member, [...path, name]);
     }
+    this.allOfAcyclic.add(name);
   }
 
   /** Adds schema `name` to `found` with the schemas it names; returns the names added. */
