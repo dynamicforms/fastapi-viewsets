@@ -111,11 +111,28 @@ const MIXINS: [string, string[]][] = [
   ['LookupMixin', ['lookup']],
 ];
 
+/** Keywords whose value maps names to schemas: its keys are names, not keywords. */
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', 'dependentSchemas', '$defs', 'definitions']);
+
+/** `schema` as a string independent of key order and without the `title` and `description` annotations. */
+function canonicalSchema(schema: unknown): string {
+  const canonical = (value: unknown, names: boolean): unknown => {
+    if (Array.isArray(value)) return value.map((item) => canonical(item, false));
+    if (value === null || typeof value !== 'object') return value;
+    const entries = Object.entries(value)
+      .filter(([key]) => names || (key !== 'title' && key !== 'description'))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, nested]) => [key, canonical(nested, !names && SCHEMA_MAPS.has(key))]);
+    return Object.fromEntries(entries);
+  };
+  return JSON.stringify(canonical(schema, false));
+}
+
 /**
  * The component schemas with every schema holding own `properties` next to an `allOf` of object schemas (FastAPI's
  * `Body_…` of a `Form()` model with a file) replaced by one object schema: the members' properties, then its own, and
- * their `required` fields; of a property in several parts with different schemas the last one is kept and `warn`
- * names it. A schema with an `allOf` member that is not an object schema is kept.
+ * their `required` fields; of a property in several parts with different schemas (`title` and `description` aside) the
+ * last one is kept and `warn` names it. A schema with an `allOf` member that is not an object schema is kept.
  */
 function mergeObjectAllOf(
   schemas: Record<string, JsonSchema>,
@@ -148,7 +165,7 @@ function mergeObjectAllOf(
     const properties: Record<string, JsonSchema> = {};
     for (const part of parts) {
       for (const [property, propertySchema] of Object.entries<JsonSchema>(part.properties)) {
-        if (property in properties && JSON.stringify(properties[property]) !== JSON.stringify(propertySchema)) {
+        if (property in properties && canonicalSchema(properties[property]) !== canonicalSchema(propertySchema)) {
           warn(`${name}: allOf property '${property}' has different schemas; the last one is used`);
         }
         properties[property] = propertySchema;

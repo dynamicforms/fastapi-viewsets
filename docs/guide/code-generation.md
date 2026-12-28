@@ -126,11 +126,12 @@ the schemas it names. An object schema becomes a record class, `-Input`, `NoPK` 
 ([Derived types](#derived-types)), an enum with `x-enum-varnames` an `as const` object with its union type, any other
 schema a type alias. An object schema with own `properties` next to an `allOf` of object schemas (FastAPI's `Body_…`
 schema of a `Form()` model with a file) is one object schema with the members' fields and its own; of a field in two
-parts with different schemas the last one is used, with a warning. With an `allOf` member that is not an object schema
-it is the type alias `Member & { …its own fields }`. `X-Output` is named as `X`, `X-Input` as `XInput`. A record class
-is named `<X>Record` (a name ending in `Record` is kept); the derived types use the schema's base name without that
-suffix: `XNoPK`, `XPartial`, `XInput` and `XBody` for the record class `XRecord` (`BillingRecordNoPK` for
-`BillingRecord`). Two schemas producing one name stop the generator, as do schemas naming each other through `allOf`.
+parts with different schemas (`title`, `description` and key order aside) the last one is used, with a warning. With
+an `allOf` member that is not an object schema it is the type alias `Member & { …its own fields }`. `X-Output` is
+named as `X`, `X-Input` as `XInput`. A record class is named `<X>Record` (a name ending in `Record` is kept); the
+derived types use the schema's base name without that suffix: `XNoPK`, `XPartial`, `XInput` and `XBody` for the
+record class `XRecord` (`BillingRecordNoPK` for `BillingRecord`). Two schemas producing one name stop the generator, as
+do schemas naming each other through `allOf`.
 The `ListOf_X_`, `PaginatedList_X_` and `CursorPage_X_` wrappers are not declared: they are `X[]`, `PaginatedList<X>`
 and `CursorPage<X>`.
 

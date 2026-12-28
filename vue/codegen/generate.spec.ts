@@ -271,14 +271,27 @@ describe('records', () => {
     expect(records).toContain('export type MetaAlias = MetaRecord;');
   });
 
-  it('warns of an allOf property with different schemas in two parts and keeps the last one', async () => {
+  it('warns of an allOf property with different schemas in two parts, titles and key order aside', async () => {
     const result = await generate(
       document((doc) => {
         Object.assign(doc.components.schemas, {
-          Left: { type: 'object', properties: { shared: { type: 'string' }, same: { type: 'string' } } },
+          Left: {
+            type: 'object',
+            properties: {
+              shared: { type: 'string' },
+              same: { type: 'string' },
+              reordered: { type: 'string', maxLength: 5 },
+              annotated: { type: 'string', title: 'Left', description: 'In Left.' },
+            },
+          },
           Merged: {
             allOf: [{ $ref: '#/components/schemas/Left' }],
-            properties: { shared: { type: 'integer' }, same: { type: 'string' } },
+            properties: {
+              shared: { type: 'integer' },
+              same: { type: 'string' },
+              reordered: { maxLength: 5, type: 'string' },
+              annotated: { type: 'string', title: 'Merged' },
+            },
             type: 'object',
           },
         });
