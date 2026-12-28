@@ -375,6 +375,12 @@ def _task_ids(celery_app, key, which: str, name: str) -> list[str]:
     return [task["id"] for node_tasks in tasks.values() for task in node_tasks if task["name"] == name]
 
 
+def _task_id(celery_app, key, which: str, name: str) -> str:
+    task_ids = _eventually(lambda: _task_ids(celery_app, key, which, name))
+    assert task_ids, f"the worker lists no {which} {name} task"
+    return task_ids[0]
+
+
 def test_cookies_an_action_sets_and_deletes_in_the_worker_reach_the_response(client):
     from starlette.responses import Response
 
@@ -430,8 +436,8 @@ def test_a_lost_worker_process(client, probe, key):
 
 def test_a_terminated_execution(client, probe, key, celery_app):
     thread, outcome = _in_background(lambda: client.post("/jobs/long", params={"seconds": 30}))
-    task_ids = _eventually(lambda: _task_ids(celery_app, key, "active", f"{key}.long"))
-    celery_app.control.revoke(task_ids[0], terminate=True)
+    task_id = _task_id(celery_app, key, "active", f"{key}.long")
+    celery_app.control.revoke(task_id, terminate=True)
     thread.join(timeout=20)
     assert _error(outcome["response"]) == (503, "fastapi-viewsets.action_interrupted", "terminated")
     assert _eventually(lambda: ["interrupted", "long", "terminated"] in _entries(probe, key, "transitions"))
@@ -447,8 +453,8 @@ def test_a_call_revoked_before_it_started(client, probe, key, celery_app):
     blocker, blocked = _in_background(lambda: client.post("/jobs/long", params={"seconds": 2}))
     _eventually(lambda: _task_ids(celery_app, key, "active", f"{key}.long"))
     thread, outcome = _in_background(lambda: client.post("/jobs/quick"))
-    task_ids = _eventually(lambda: _task_ids(celery_app, key, "reserved", f"{key}.quick"))
-    celery_app.control.revoke(task_ids[0])
+    task_id = _task_id(celery_app, key, "reserved", f"{key}.quick")
+    celery_app.control.revoke(task_id)
     thread.join(timeout=20)
     blocker.join(timeout=20)
     assert blocked["response"].status_code == 200
@@ -557,8 +563,8 @@ def test_a_hard_time_limit_in_an_async_process(client, probe, key):
 @in_async_processes
 def test_a_terminated_execution_in_an_async_process(client, probe, key, celery_app):
     thread, outcome = _in_background(lambda: client.post("/jobs/long", params={"seconds": 30}))
-    task_ids = _eventually(lambda: _task_ids(celery_app, key, "active", f"{key}.long"))
-    celery_app.control.revoke(task_ids[0], terminate=True)
+    task_id = _task_id(celery_app, key, "active", f"{key}.long")
+    celery_app.control.revoke(task_id, terminate=True)
     thread.join(timeout=20)
     assert _error(outcome["response"]) == (503, "fastapi-viewsets.action_interrupted", "terminated")
     assert _eventually(lambda: ["long", "ActionInterruptedError", "terminated"] in _entries(probe, key, "execute"))
