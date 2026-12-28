@@ -613,7 +613,13 @@ injects). `ActionTransition` (in `fastapi_viewsets.middleware`) is a frozen data
 
 In the worker, `on_transition()` runs after the caller was sent `transition.error`, on an event loop
 of its own on a thread of the process, one transition at a time, each call bounded to 5 seconds. An
-exception it raises, or a timeout, is logged and changes nothing. A worker process that shuts down
+exception it raises, or a timeout, is logged and changes nothing. While `executor_started()` and the
+listeners of a transition run, `os.fork()` in the process waits for them, up to 5 seconds
+(`TRANSITION_LISTENER_TIMEOUT`), so a pool process the prefork supervisor starts does not inherit a lock they hold (e.g.
+that of a redis-py connection pool). A listener still running after 5 seconds, e.g. one blocked in a synchronous call,
+can leave a lock held in the child, and the forking thread (under prefork, the supervisor's main thread) waits the
+full 5 seconds. A listener that waits for another thread of the process which forks stalls that fork for 5
+seconds, and the fork proceeds with a logged warning. A worker process that shuts down
 waits up to 10 seconds (`TRANSITION_DRAIN_TIMEOUT`) for the transitions it has not reported yet: on
 Celery's `worker_shutdown` and `worker_process_shutdown`, and at interpreter exit. A process killed
 with SIGKILL reports none of them.

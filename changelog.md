@@ -81,6 +81,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   topic with `fastapi-viewsets.event_topic_invalid`. A write to a path that Starlette routes with a final `%0A`
   (`POST /tracks%0A` on the create route of `/tracks`) publishes to the routed base path (`/tracks`); `match_viewset`
   matches a topic only as a whole, so `/tracks\n` is not that viewset's topic.
+- `celery_viewset`: a fork in a worker process waits, up to 5 seconds, for the `executor_started()` and
+  `on_transition()` listeners the process runs, so a pool process the prefork supervisor starts, e.g. after a hard time
+  limit, does not inherit a lock a listener holds; a listener still running after 5 seconds can leave its lock held in
+  the child. A listener holding the lock of a redis-py connection pool it shares with the pool processes left a
+  pool process blocked forever on its first command.
 
 ## [0.16.10] - 2026-12-16
 
