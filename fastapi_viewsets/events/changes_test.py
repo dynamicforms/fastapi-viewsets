@@ -540,6 +540,22 @@ async def test_a_path_parameter_with_whitespace_publishes_to_the_decoded_path_on
     ]
 
 
+@pytest.mark.asyncio
+async def test_a_write_to_a_path_with_a_trailing_newline_publishes_to_the_routed_base_path():
+    """Starlette routes `/orgs/9/tracks%0A` to the create route of `/orgs/{org_id}/tracks`."""
+    router = APIRouter()
+    collection_viewset(router, base_path="/orgs/{org_id}/tracks", register_muxws=True)
+    app = app_for(router)
+    assert TestClient(app).post("/orgs/9/tracks%0A", json={"title": "Three"}).status_code == 200
+    stream = FakeStream({":method": "DELETE", ":path": "/orgs/9/tracks/1"})
+    await process_command(ABSENT, stream, app=app)
+    assert stream.status == 200
+    entries = await get_store().since("/orgs/9/tracks", 0)
+    assert [entry.payload["op"] for entry in entries] == ["created", "deleted"]
+    assert await get_store().since("/orgs/9/tracks\n", 0) == []
+    assert find_viewset(app, "/orgs/9/tracks\n") is None
+
+
 def test_every_action_finds_the_routed_base_path_in_the_context():
     """A custom endpoint publishes itself, to the topic `__call__` placed in the context."""
     router = APIRouter()

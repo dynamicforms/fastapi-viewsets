@@ -843,7 +843,9 @@ the routed base path:
 the request's path, relative to the application's `root_path`, with as many trailing segments
 removed as the action's path in `__viewset_metadata__["paths"]` has. Each path parameter of that
 path matches one segment; a `{name:path}` parameter is not supported. Path parameters of the prefix
-and of `base_path` keep their values: `/orgs/7/tracks` for a request to `/orgs/7/tracks/1`.
+and of `base_path` keep their values: `/orgs/7/tracks` for a request to `/orgs/7/tracks/1`. A final
+`\n` that is not the end of the route's last path parameter is removed first: Starlette routes
+`/orgs/7/tracks%0A` to the route of `/orgs/{org_id}/tracks`, and the call publishes to `/orgs/7/tracks`.
 
 For a class without `@event_scope`, `execute()` publishes to, in order:
 

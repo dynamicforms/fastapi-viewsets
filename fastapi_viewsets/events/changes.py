@@ -81,8 +81,8 @@ def routed_base_path(request: "Request") -> str | None:
     """
     The routed base path of the viewset `request` was routed to, with path parameters filled in:
     `/api/music` for `/api/music/3`, `/orgs/7/tracks` for a viewset at `/orgs/{org_id}/tracks`. It is
-    the path below `root_path` minus the action's relative path segments. None for a route that
-    `route_viewset` did not register.
+    the path below `root_path` minus the action's relative path segments and a final `\\n` the route did not
+    match. None for a route that `route_viewset` did not register.
     """
     scope = request.scope
     endpoint = getattr(scope.get("route"), "endpoint", None)
@@ -93,8 +93,22 @@ def routed_base_path(request: "Request") -> str | None:
     if relative is None:
         return None
     path = _path_below_root(scope)
+    if path.endswith("\n") and not _route_matched_final_newline(scope):
+        path = path[:-1]
     segments = relative.count("/")
     return path.rsplit("/", segments)[0] if segments else path
+
+
+def _route_matched_final_newline(scope: Mapping[str, Any]) -> bool:
+    """
+    Whether the path's final `\\n` is the end of the value of the route's last path parameter. A route regex
+    ends with `$`, which also matches before a final `\\n`: `/tracks` routes `/tracks\\n`.
+    """
+    path_format = getattr(scope.get("route"), "path_format", "")
+    if not path_format.endswith("}"):
+        return False
+    value = scope.get("path_params", {}).get(path_format[path_format.rindex("{") + 1 : -1])
+    return isinstance(value, str) and value.endswith("\n")
 
 
 def _path_below_root(scope: Mapping[str, Any]) -> str:

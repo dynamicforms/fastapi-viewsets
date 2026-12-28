@@ -308,7 +308,7 @@ async def test_a_topic_matches_a_routed_base_path_with_path_parameters():
     found = match_viewset(app, "/orgs/7/music")
     assert (found.viewset_class, found.action, found.path_params) == (cls, "list_items", {"org_id": 7})
     assert find_viewset(app, "/orgs/7/music") == (cls, "list_items")
-    for topic in ("/orgs/seven/music", "/orgs/7/music/1", "/orgs/music"):
+    for topic in ("/orgs/seven/music", "/orgs/7/music/1", "/orgs/music", "/orgs/7/music\n"):
         assert match_viewset(app, topic) is None, topic
 
 
