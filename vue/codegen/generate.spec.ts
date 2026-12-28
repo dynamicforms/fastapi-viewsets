@@ -271,6 +271,33 @@ describe('records', () => {
     expect(records).toContain('export type MetaAlias = MetaRecord;');
   });
 
+  it('warns of an allOf property with different schemas in two parts and keeps the last one', async () => {
+    const result = await generate(
+      document((doc) => {
+        Object.assign(doc.components.schemas, {
+          Left: { type: 'object', properties: { shared: { type: 'string' }, same: { type: 'string' } } },
+          Merged: {
+            allOf: [{ $ref: '#/components/schemas/Left' }],
+            properties: { shared: { type: 'integer' }, same: { type: 'string' } },
+            type: 'object',
+          },
+        });
+        doc.paths['/api/merged'] = {
+          post: {
+            operationId: 'merged',
+            requestBody: {
+              content: { 'multipart/form-data': { schema: { $ref: '#/components/schemas/Merged' } } },
+            },
+            responses: { '204': { description: 'Done' } },
+          },
+        };
+      }),
+      BASE,
+    );
+    expect(result.files.get('records.ts')).toContain('  declare shared?: number;');
+    expect(result.warnings).toEqual(["Merged: allOf property 'shared' has different schemas; the last one is used"]);
+  });
+
   it('requires every field of a record class in an answer and gives one also sent a Body type', async () => {
     // AccountEmail and Account also update their items
     const writing = (doc: any) => {

@@ -114,11 +114,16 @@ const MIXINS: [string, string[]][] = [
 /**
  * The component schemas with every schema holding own `properties` next to an `allOf` of object schemas (FastAPI's
  * `Body_…` of a `Form()` model with a file) replaced by one object schema: the members' properties, then its own, and
- * their `required` fields. A schema with an `allOf` member that is not an object schema is kept.
+ * their `required` fields; of a property in several parts with different schemas the last one is kept and `warn`
+ * names it. A schema with an `allOf` member that is not an object schema is kept.
  */
-function mergeObjectAllOf(schemas: Record<string, JsonSchema>): Record<string, JsonSchema> {
+function mergeObjectAllOf(
+  schemas: Record<string, JsonSchema>,
+  warn: (message: string) => void,
+): Record<string, JsonSchema> {
   const merged: Record<string, JsonSchema> = { ...schemas };
   const merging = new Set<string>();
+  const done = new Set<string>();
   const objectOf = (member: JsonSchema): JsonSchema | null => {
     const name = typeof member?.$ref === 'string' ? refSchemaName(member.$ref) : null;
     if (name !== null && !(name in schemas)) return null;
@@ -130,9 +135,9 @@ function mergeObjectAllOf(schemas: Record<string, JsonSchema>): Record<string, J
   const mergeOne = (name: string): JsonSchema => {
     const schema = schemas[name];
     const members: JsonSchema[] | undefined = schema?.allOf;
-    if (!Array.isArray(members) || !schema.properties || schema.anyOf || schema.oneOf || merging.has(name)) {
-      return merged[name];
-    }
+    if (!Array.isArray(members) || !schema.properties || schema.anyOf || schema.oneOf) return merged[name];
+    if (merging.has(name) || done.has(name)) return merged[name];
+    done.add(name);
     merging.add(name);
     const objects = members.map(objectOf);
     merging.delete(name);
@@ -140,10 +145,19 @@ function mergeObjectAllOf(schemas: Record<string, JsonSchema>): Record<string, J
     const rest = { ...schema };
     delete rest.allOf;
     const parts = [...(objects as JsonSchema[]), schema];
+    const properties: Record<string, JsonSchema> = {};
+    for (const part of parts) {
+      for (const [property, propertySchema] of Object.entries<JsonSchema>(part.properties)) {
+        if (property in properties && JSON.stringify(properties[property]) !== JSON.stringify(propertySchema)) {
+          warn(`${name}: allOf property '${property}' has different schemas; the last one is used`);
+        }
+        properties[property] = propertySchema;
+      }
+    }
     merged[name] = {
       ...rest,
       type: 'object',
-      properties: Object.assign({}, ...parts.map((part) => part.properties)),
+      properties,
       required: [...new Set(parts.flatMap((part) => part.required ?? []))],
     };
     return merged[name];
@@ -226,7 +240,7 @@ export class Builder {
     readonly document: OpenAPIDocument,
     readonly config: ResolvedCodegenConfig,
   ) {
-    this.schemas = mergeObjectAllOf(document.components?.schemas ?? {});
+    this.schemas = mergeObjectAllOf(document.components?.schemas ?? {}, (message) => this.warnings.push(message));
     this.typeChain = config.plugins.filter((plugin) => plugin.typeFor);
     this.registerRecordClasses();
     for (const name of Object.keys(this.schemas)) if (!wrapperKind(name)) this.recordNames.set(name, this.nameOf(name));
