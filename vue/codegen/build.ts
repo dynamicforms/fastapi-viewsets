@@ -111,6 +111,47 @@ const MIXINS: [string, string[]][] = [
   ['LookupMixin', ['lookup']],
 ];
 
+/**
+ * The component schemas with every schema holding own `properties` next to an `allOf` of object schemas (FastAPI's
+ * `Body_…` of a `Form()` model with a file) replaced by one object schema: the members' properties, then its own, and
+ * their `required` fields. A schema with an `allOf` member that is not an object schema is kept.
+ */
+function mergeObjectAllOf(schemas: Record<string, JsonSchema>): Record<string, JsonSchema> {
+  const merged: Record<string, JsonSchema> = { ...schemas };
+  const merging = new Set<string>();
+  const objectOf = (member: JsonSchema): JsonSchema | null => {
+    const name = typeof member?.$ref === 'string' ? refSchemaName(member.$ref) : null;
+    if (name !== null && !(name in schemas)) return null;
+    const schema = name === null ? member : mergeOne(name);
+    if (!schema || typeof schema !== 'object' || schema.$ref || schema.allOf || schema.anyOf || schema.oneOf)
+      return null;
+    return (schema.type === 'object' || schema.type === undefined) && schema.properties ? schema : null;
+  };
+  const mergeOne = (name: string): JsonSchema => {
+    const schema = schemas[name];
+    const members: JsonSchema[] | undefined = schema?.allOf;
+    if (!Array.isArray(members) || !schema.properties || schema.anyOf || schema.oneOf || merging.has(name)) {
+      return merged[name];
+    }
+    merging.add(name);
+    const objects = members.map(objectOf);
+    merging.delete(name);
+    if (objects.some((object) => object === null)) return merged[name];
+    const rest = { ...schema };
+    delete rest.allOf;
+    const parts = [...(objects as JsonSchema[]), schema];
+    merged[name] = {
+      ...rest,
+      type: 'object',
+      properties: Object.assign({}, ...parts.map((part) => part.properties)),
+      required: [...new Set(parts.flatMap((part) => part.required ?? []))],
+    };
+    return merged[name];
+  };
+  for (const name of Object.keys(schemas)) mergeOne(name);
+  return merged;
+}
+
 /** The arguments a generated method has besides its path parameters. */
 const METHOD_ARGUMENTS = ['body', 'query', 'options'];
 
@@ -185,7 +226,7 @@ export class Builder {
     readonly document: OpenAPIDocument,
     readonly config: ResolvedCodegenConfig,
   ) {
-    this.schemas = document.components?.schemas ?? {};
+    this.schemas = mergeObjectAllOf(document.components?.schemas ?? {});
     this.typeChain = config.plugins.filter((plugin) => plugin.typeFor);
     this.registerRecordClasses();
     for (const name of Object.keys(this.schemas)) if (!wrapperKind(name)) this.recordNames.set(name, this.nameOf(name));

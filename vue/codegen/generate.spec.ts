@@ -221,6 +221,56 @@ describe('records', () => {
     expect(email).toContain('  declare maybe_raw: string | null;');
   });
 
+  it('merges an allOf of object schemas with own properties into one record class', async () => {
+    // FastAPI 0.162 Body_… of `f: UploadFile, meta: Annotated[Meta, Form()]`
+    const raw = { type: 'string', contentMediaType: 'application/octet-stream' };
+    const records = await file('records.ts', {}, (doc) => {
+      Object.assign(doc.components.schemas, {
+        Meta: {
+          type: 'object',
+          properties: { data: { ...raw, title: 'Data' }, note: { type: 'string', title: 'Note' } },
+          required: ['data'],
+          title: 'Meta',
+        },
+        Body_nested_nested_post: {
+          allOf: [{ $ref: '#/components/schemas/Meta' }],
+          properties: { f: { ...raw, title: 'F' } },
+          type: 'object',
+          required: ['f'],
+          title: 'Body_nested_nested_post',
+        },
+        MetaAlias: { allOf: [{ $ref: '#/components/schemas/Meta' }] },
+      });
+      doc.paths['/api/meta'] = {
+        get: {
+          operationId: 'meta',
+          responses: {
+            '200': {
+              description: 'Done',
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/MetaAlias' } } },
+            },
+          },
+        },
+      };
+      doc.paths['/api/nested'] = {
+        post: {
+          operationId: 'nested',
+          requestBody: {
+            required: true,
+            content: { 'multipart/form-data': { schema: { $ref: '#/components/schemas/Body_nested_nested_post' } } },
+          },
+          responses: { '204': { description: 'Done' } },
+        },
+      };
+    });
+    const start = records.indexOf('export class Body_nested_nested_postRecord {');
+    expect(start).toBeGreaterThan(-1);
+    const body = records.slice(start, records.indexOf('\n}', start));
+    for (const line of ['data: Blob;', 'note?: string;', 'f: Blob;']) expect(body).toContain(`  declare ${line}`);
+    expect(records).not.toContain('export type Body_nested_nested_post');
+    expect(records).toContain('export type MetaAlias = MetaRecord;');
+  });
+
   it('requires every field of a record class in an answer and gives one also sent a Body type', async () => {
     // AccountEmail and Account also update their items
     const writing = (doc: any) => {
