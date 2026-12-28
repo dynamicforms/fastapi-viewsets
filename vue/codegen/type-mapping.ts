@@ -16,9 +16,22 @@ export function union(types: string[]): string {
   return unique.length ? unique.join(' | ') : 'never';
 }
 
-/** A string of raw bytes: `format: binary` (OpenAPI 3.0) or `contentMediaType` without `contentEncoding` (3.1). */
+const TEXT_FORMATS = ['base64', 'base64url', 'byte'];
+const TEXT_MEDIA = /^(text\/|application\/(json|xml)$)|\+(json|xml)$/;
+
+/**
+ * A string of raw bytes: `format: binary` (OpenAPI 3.0), or `contentMediaType` (3.1) of a non-textual media type
+ * without `contentEncoding` and without `format: base64`, `base64url` or `byte`.
+ */
 function isBinary(schema: JsonSchema): boolean {
-  return schema.format === 'binary' || (schema.contentMediaType !== undefined && schema.contentEncoding === undefined);
+  if (schema.format === 'binary') return true;
+  const media = schema.contentMediaType;
+  return (
+    typeof media === 'string' &&
+    schema.contentEncoding === undefined &&
+    !TEXT_FORMATS.includes(schema.format) &&
+    !TEXT_MEDIA.test(media.split(';')[0].trim().toLowerCase())
+  );
 }
 
 function parenthesized(type: string): string {
@@ -58,7 +71,7 @@ export function builtinTypeFor(schema: JsonSchema, ctx: TypeContext, refType: (s
   }
   switch (schema.type) {
     case 'string':
-      return isBinary(schema) ? 'Blob' : 'string';
+      return ctx.formField && isBinary(schema) ? 'Blob' : 'string';
     case 'integer':
     case 'number':
       return 'number';

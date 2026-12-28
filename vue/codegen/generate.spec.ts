@@ -147,28 +147,68 @@ describe('records', () => {
     expect(records).toContain('    notes: { nullable: true, required: true },');
   });
 
-  it('types a string of raw bytes as Blob and an encoded string as string', async () => {
+  it('types raw bytes as Blob in a form body schema and as string elsewhere', async () => {
+    // FastAPI 0.162 / pydantic 2.14 shapes: UploadFile and bytes have one schema in a form and in a JSON model
+    const raw = { type: 'string', contentMediaType: 'application/octet-stream' };
+    const form = (name: string, media: string) => ({
+      post: {
+        operationId: name,
+        requestBody: { required: true, content: { [media]: { schema: { $ref: `#/components/schemas/${name}` } } } },
+        responses: { '204': { description: 'Done' } },
+      },
+    });
     const records = await file('records.ts', {}, (doc) => {
-      const raw = { type: 'string', contentMediaType: 'application/octet-stream' };
+      Object.assign(doc.components.schemas, {
+        Body_upload: {
+          type: 'object',
+          properties: {
+            one: raw,
+            maybe: { anyOf: [raw, { type: 'null' }] },
+            files: { type: 'array', items: raw },
+            legacy: { type: 'string', format: 'binary' },
+            b64: { type: 'string', format: 'base64', contentMediaType: 'application/octet-stream' },
+            js: { type: 'string', contentMediaType: 'application/json', contentSchema: { type: 'object' } },
+            txt: { type: 'string', contentMediaType: 'text/plain' },
+            note: { type: 'string' },
+          },
+          required: ['one', 'maybe', 'files', 'legacy', 'b64', 'js', 'txt', 'note'],
+        },
+        Body_login: { type: 'object', properties: { key: raw }, required: ['key'] },
+      });
+      doc.paths['/api/upload'] = form('Body_upload', 'multipart/form-data');
+      doc.paths['/api/login'] = form('Body_login', 'application/x-www-form-urlencoded');
       Object.assign(doc.components.schemas.Email.properties, {
-        upload: { type: 'string', format: 'binary' },
-        file: raw,
-        maybe_file: { anyOf: [raw, { type: 'null' }] },
-        files: { type: 'array', items: raw },
+        raw,
+        maybe_raw: { anyOf: [raw, { type: 'null' }] },
+        legacy: { type: 'string', format: 'binary' },
+        b64: { type: 'string', format: 'base64', contentMediaType: 'application/octet-stream' },
         encoded: { type: 'string', contentMediaType: 'image/png', contentEncoding: 'base64' },
-        bytes: { type: 'string', format: 'byte' },
+        js: { type: 'string', contentMediaType: 'application/json', contentSchema: { type: 'object' } },
+        txt: { type: 'string', contentMediaType: 'text/plain' },
       });
     });
+    const declarations = (className: string) => {
+      const start = records.indexOf(`export class ${className} {`);
+      return records.slice(start, records.indexOf('\n}', start));
+    };
+    const upload = declarations('Body_uploadRecord');
     for (const line of [
-      'upload: Blob;',
-      'file: Blob;',
-      'maybe_file: Blob | null;',
+      'one: Blob;',
+      'maybe: Blob | null;',
       'files: Blob[];',
-      'encoded: string;',
-      'bytes: string;',
+      'legacy: Blob;',
+      'b64: string;',
+      'js: string;',
+      'txt: string;',
+      'note: string;',
     ]) {
-      expect(records).toContain(`  declare ${line}`);
+      expect(upload).toContain(`  declare ${line}`);
     }
+    expect(declarations('Body_loginRecord')).toContain('  declare key: Blob;');
+    const email = declarations('EmailRecord');
+    for (const name of ['raw', 'legacy', 'b64', 'encoded', 'js', 'txt'])
+      expect(email).toContain(`  declare ${name}: string;`);
+    expect(email).toContain('  declare maybe_raw: string | null;');
   });
 
   it('requires every field of a record class in an answer and gives one also sent a Body type', async () => {

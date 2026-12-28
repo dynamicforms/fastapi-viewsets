@@ -130,9 +130,12 @@ that suffix: `XNoPK`, `XPartial`, `XInput` and `XBody` for the record class `XRe
 `BillingRecord`). Two schemas producing one name stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
 `CursorPage_X_` wrappers are not declared: they are `X[]`, `PaginatedList<X>` and `CursorPage<X>`.
 
-A string of raw bytes is `Blob`: `format: binary` (OpenAPI 3.0) or `contentMediaType` without `contentEncoding`
-(OpenAPI 3.1, e.g. FastAPI's `UploadFile`). A string with `contentEncoding` (e.g. `base64`) or `format: byte` is
-`string`.
+A field of a `multipart/form-data` or `application/x-www-form-urlencoded` request body schema (FastAPI's `Body_…`
+schema of a form endpoint, also renamed) holding raw bytes is `Blob`, also in an array or with `null`: a string with
+`format: binary` (OpenAPI 3.0) or with `contentMediaType` (OpenAPI 3.1, e.g. FastAPI's `UploadFile` and `File()`
+bytes). A `contentMediaType` with `contentEncoding`, with `format: base64`, `base64url` or `byte`, or of a text type
+(`text/*`, `application/json`, `application/xml`, `+json`, `+xml`) is `string`. Every other string is `string`,
+also with these keywords: a `bytes` field of a JSON body or answer travels as a JSON string.
 
 ```ts
 export class EmailRecord {
@@ -301,7 +304,7 @@ params, { encode })` writes such a member; `encode: false` leaves the parameters
 | --- | --- | --- |
 | `preprocess(document, ctx)` | The OpenAPI document | Edit it, or return a replacement |
 | `transform(model, ctx)` | The `CodegenModel` | Rename, move, exclude, add class members, change types, metadata and imports |
-| `typeFor(schema, ctx, next)` | One schema and `ctx.position` (`input` / `output`) | Return a TS type, or `next(schema)` |
+| `typeFor(schema, ctx, next)` | One schema, `ctx.position` (`input` / `output`) and `ctx.formField` (a field of a form body schema) | Return a TS type, or `next(schema)` |
 | `postprocess(files, ctx)` | `Map<path, content>` | Change, add or remove files |
 | `format(file, ctx, next)` | `{ path, content }` | Return the formatted content; `next(file)` runs the next formatter, the last the built-in one |
 

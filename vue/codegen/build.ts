@@ -86,6 +86,8 @@ const STANDARD_ACTIONS: Record<string, string[]> = {
 /** BE mixin actions sending a record. */
 const WRITE_ACTIONS = ['create', 'bulk_create', 'update', 'partial_update', 'bulk_update', 'bulk_partial_update'];
 
+const FORM_MEDIA = ['multipart/form-data', 'application/x-www-form-urlencoded'];
+
 const LIST_SHAPE_ACTIONS: Record<string, string> = { plain: 'list', paginated: 'listPage', cursor: 'listCursor' };
 
 /** Mixins by the FE actions they declare, the composites first. */
@@ -174,6 +176,10 @@ export class Builder {
   private bodyTypes = true;
   /** Set while the fields of a record class in an answer are typed: they name the registered classes. */
   private answerFields = false;
+  /** The component schemas of `multipart/form-data` and `application/x-www-form-urlencoded` request bodies. */
+  private readonly formSchemas = new Set<string>();
+  /** Set while the fields of a schema in `formSchemas` are typed: `TypeContext.formField`. */
+  private formField = false;
 
   constructor(
     readonly document: OpenAPIDocument,
@@ -184,6 +190,7 @@ export class Builder {
     this.registerRecordClasses();
     for (const name of Object.keys(this.schemas)) if (!wrapperKind(name)) this.recordNames.set(name, this.nameOf(name));
     this.findAnswerSchemas();
+    this.findFormSchemas();
   }
 
   /** The context of a plugin's points; `null` for the generator's own. */
@@ -276,6 +283,7 @@ export class Builder {
       const ctx: TypeContext = {
         ...this.contextFor(plugin ?? null),
         position,
+        formField: this.formField,
         typeFor: (nested, nestedPosition = position) => this.typeFor(nested, nestedPosition),
       };
       if (!plugin) return builtinTypeFor(current, ctx, (name) => this.refType(name, position));
@@ -410,6 +418,16 @@ export class Builder {
       }
     } while (grown);
     for (const name of needing) this.bodyNames.set(name, `${baseName(name)}Body`);
+  }
+
+  private findFormSchemas(): void {
+    for (const { operation } of this.documentOperations()) {
+      const body = this.resolveComponent<any>(operation.requestBody, 'requestBodies');
+      for (const [media, content] of Object.entries<any>(body?.content ?? {})) {
+        const name = typeof content?.schema?.$ref === 'string' ? refSchemaName(content.schema.$ref) : null;
+        if (name !== null && FORM_MEDIA.includes(media)) this.formSchemas.add(name);
+      }
+    }
   }
 
   /** The object schemas with properties a value of `value` holds, also through other component schemas. */
@@ -638,6 +656,7 @@ export class Builder {
       const allRequired = answered && this.config.answersRequired;
       const bodyName = this.bodyNames.get(schemaName);
       if (bodyName) record.body = { name: bodyName, fields: [] };
+      const form = this.formSchemas.has(schemaName);
       for (const [field, property] of Object.entries<JsonSchema>(schema.properties)) {
         const meta: Record<string, unknown> = {};
         const label = property['x-label'] ?? (labelPrefix ? `${labelPrefix}.${field}` : undefined);
@@ -649,6 +668,7 @@ export class Builder {
         // a record class in an answer names the record and registered classes, one only sent the Body types
         this.bodyTypes = !answered;
         this.answerFields = answered;
+        this.formField = form;
         try {
           const type = this.typeFor(property, 'input');
           record.fields.push({
@@ -662,9 +682,12 @@ export class Builder {
         } finally {
           this.bodyTypes = true;
           this.answerFields = false;
+          this.formField = false;
         }
         if (record.body) {
+          this.formField = form;
           const type = this.typeFor(property, 'input');
+          this.formField = false;
           record.body.fields.push({
             name: field,
             type,
@@ -975,7 +998,7 @@ export class Builder {
     const required = body?.required === true;
     const json = media.find(isJsonMedia);
     if (json) return { type: this.typeFor(content[json].schema ?? {}, 'input'), kind: 'json', required };
-    if (media.some((m) => m === 'multipart/form-data' || m === 'application/x-www-form-urlencoded')) {
+    if (media.some((m) => FORM_MEDIA.includes(m))) {
       return { type: 'FormData', kind: 'form', required };
     }
     return { type: 'Blob', kind: 'blob', required };
