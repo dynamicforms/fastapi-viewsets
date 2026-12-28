@@ -68,8 +68,8 @@ cannot name the same topic:
 | viewset | `/` followed by the path, the routed base path of a viewset | `route_viewset`, with the `include_router` prefixes | `/api/music` |
 | custom | `name` or `name:key`; `name` matches `[a-z0-9_.-]+`, `key` is non-empty | `source(name)` | `imports`, `imports:7` |
 
-A key contains no whitespace or control character and may contain `:`; `a:b:c` is the source `a`
-with the key `b:c`. A viewset topic holds any character the percent-decoded path holds, whitespace
+A custom topic's key contains no whitespace or control character and may contain `:`; `a:b:c` is the
+source `a` with the key `b:c`. A viewset topic holds any character the percent-decoded path holds, whitespace
 included: a viewset at `/clubs/{club}/tracks` has the topic `/clubs/a b/tracks` for the club `a b`.
 
 A viewset's topic is the path its routes are routed under, `include_router` prefixes included,
