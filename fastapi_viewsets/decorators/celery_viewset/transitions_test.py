@@ -265,6 +265,37 @@ def test_a_process_forked_while_a_listener_runs_inherits_none_of_its_locks(log, 
     assert os.waitstatus_to_exitcode(status) == 0
 
 
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork")
+@pytest.mark.filterwarnings("ignore:.*fork.*:DeprecationWarning")
+@pytest.mark.usefixtures("jobs", "log")
+def test_a_process_forked_while_another_thread_holds_the_report_locks_reports():
+    held = threading.Event()
+    release = threading.Event()
+
+    def hold():
+        with server._transition_loop_lock, server._reported_lock:
+            held.set()
+            release.wait(5)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert held.wait(5)
+    pid = os.fork()
+    if pid == 0:
+        reported = concurrent.futures.ThreadPoolExecutor(1).submit(
+            lambda: server._on_task_internal_error(sender=TASK, kwargs=_kwargs()).result(timeout=2)
+        )
+        try:
+            reported.result(timeout=3)
+        except BaseException:  # noqa: BLE001 - any failure is the child's exit code
+            os._exit(1)
+        os._exit(0)
+    release.set()
+    holder.join()
+    _pid, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+
+
 def test_draining_without_transitions_returns_at_once(monkeypatch):
     monkeypatch.setattr(server, "_transition_loop", None)
     server._drain_transitions()

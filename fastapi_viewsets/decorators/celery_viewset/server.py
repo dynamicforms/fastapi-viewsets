@@ -563,8 +563,11 @@ def _after_fork_in_parent() -> None:
 
 
 def _after_fork_in_child() -> None:
-    global _listeners_running
+    """Replaces the module's locks: another thread of the parent may have held one at the fork."""
+    global _listeners_running, _transition_loop_lock, _reported_lock
     _listeners_running = threading.RLock()
+    _transition_loop_lock = threading.Lock()
+    _reported_lock = threading.Lock()
     _fork_waits.acquired = False
 
 
