@@ -138,6 +138,17 @@ with `contentMediaType` (OpenAPI 3.1, e.g. FastAPI's `UploadFile` and `File()` b
 field of a JSON body or answer travels as a JSON string, and an `application/x-www-form-urlencoded` body carries no
 file.
 
+In a `multipart/form-data` body FastAPI gives a `Form()` `bytes` field the schema of `File()` bytes and `UploadFile`,
+so it is `Blob` too, although the BE reads it as text. A plugin's `typeFor` types such a field as `string` while
+`ctx.formField` is set, telling it apart by its schema (e.g. its `title`):
+
+```ts
+const formText: CodegenPlugin = {
+  name: 'form-text',
+  typeFor: (schema, ctx, next) => (ctx.formField && schema.title === 'Signature' ? 'string' : next(schema)),
+};
+```
+
 ```ts
 export class EmailRecord {
   /** The address. */
@@ -305,7 +316,7 @@ params, { encode })` writes such a member; `encode: false` leaves the parameters
 | --- | --- | --- |
 | `preprocess(document, ctx)` | The OpenAPI document | Edit it, or return a replacement |
 | `transform(model, ctx)` | The `CodegenModel` | Rename, move, exclude, add class members, change types, metadata and imports |
-| `typeFor(schema, ctx, next)` | One schema, `ctx.position` (`input` / `output`) and `ctx.formField` (a field of a form body schema) | Return a TS type, or `next(schema)` |
+| `typeFor(schema, ctx, next)` | One schema, `ctx.position` (`input` / `output`) and `ctx.formField` (a field of a multipart body schema) | Return a TS type, or `next(schema)` |
 | `postprocess(files, ctx)` | `Map<path, content>` | Change, add or remove files |
 | `format(file, ctx, next)` | `{ path, content }` | Return the formatted content; `next(file)` runs the next formatter, the last the built-in one |
 
