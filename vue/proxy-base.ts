@@ -265,13 +265,35 @@ function declaredActions(instance: object, fromOptions?: readonly ViewSetMixinDe
   return actions;
 }
 
+/** Application-wide defaults of ViewSet options, set by `setViewSetDefaults()`. */
+export interface ViewSetDefaults {
+  /** Default of `ProxyBaseOptions.validateSchema`; `true` until set. */
+  validateSchema: boolean;
+}
+
+const viewSetDefaults: ViewSetDefaults = { validateSchema: true };
+
+/**
+ * Sets the given application-wide defaults of ViewSet options; an option given to a constructor overrides its
+ * default. An instance reads a default at its first request, so instances constructed earlier (module-level
+ * constants) use it too. Returns the previous defaults.
+ */
+export function setViewSetDefaults(defaults: Partial<ViewSetDefaults>): ViewSetDefaults {
+  const previous = { ...viewSetDefaults };
+  Object.assign(viewSetDefaults, defaults);
+  return previous;
+}
+
 /** Options of a ViewSet proxy, common to both transports. */
 export interface ProxyBaseOptions {
   /** Base path to the resource, e.g. '/items'. */
   basePath: string;
   /** Name of the PK field on the model, e.g. 'id'. */
   pkFieldName: string;
-  /** Set false to skip the schema check on the first request (it is advisory and costs one request). */
+  /**
+   * Set false to skip the schema check on the first request (it is advisory and costs one request); default
+   * `ViewSetDefaults.validateSchema`.
+   */
   validateSchema?: boolean;
   /** The mixins the ViewSet declares, for `route_rest` / `route_muxws`, whose bare proxy has no `static declares`. */
   declares?: readonly ViewSetMixinDeclaration[];
@@ -353,7 +375,8 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   /** Which field of `T` is the primary key, e.g. `'id'`; public for generic callers such as a grid. */
   readonly pkFieldName: string;
 
-  private readonly schemaValidationEnabled: boolean;
+  /** `ProxyBaseOptions.validateSchema`; `undefined` = the application-wide default. */
+  private readonly schemaValidationEnabled: boolean | undefined;
 
   private readonly declaredMixins?: readonly ViewSetMixinDeclaration[];
 
@@ -386,7 +409,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   protected constructor(options: ProxyBaseOptions) {
     super(options.basePath);
     this.pkFieldName = options.pkFieldName;
-    this.schemaValidationEnabled = options.validateSchema !== false;
+    this.schemaValidationEnabled = options.validateSchema;
     this.declaredMixins = options.declares;
     this.repeatOptions = options.repeat;
     this.eventClientOption = options.events;
@@ -413,13 +436,13 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   }
 
   /**
-   * Starts the advisory schema check unless `validateSchema: false`, and returns it. The check sends its
-   * request after the current synchronous code, as a background call, and settles without error. It runs
-   * once per instance; a check whose `/schema` request gets no answer is discarded, so the next call
+   * Starts the advisory schema check unless `validateSchema` (the option, else its default) is false, and returns
+   * it. The check sends its request after the current synchronous code, as a background call, and settles without
+   * error. It runs once per instance; a check whose `/schema` request gets no answer is discarded, so the next call
    * starts it again (see `schemaAnswered()`).
    */
   protected ensureSchemaCheck(): Promise<void> {
-    if (!this.schemaValidationEnabled) return Promise.resolve();
+    if (!(this.schemaValidationEnabled ?? viewSetDefaults.validateSchema)) return Promise.resolve();
     if (!this.schemaCheck) {
       const check: Promise<void> = Promise.resolve()
         .then(() => this.validateAgainstSchema())

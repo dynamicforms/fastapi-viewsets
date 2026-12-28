@@ -87,11 +87,13 @@ export type {
   ProxyBaseOptions,
   QueryParams,
   RequestOptions,
+  ViewSetDefaults,
   ViewSetMixinDeclaration,
 } from './proxy-base';
 export {
   ListShapeMismatchError,
   parseTotalCount,
+  setViewSetDefaults,
   ViewSetInternals,
   ViewSetProxyBase,
   ViewSetRequestError,

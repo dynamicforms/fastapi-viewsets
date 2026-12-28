@@ -6,7 +6,7 @@ and `@dynamicforms/fastapi-viewsets` on npm — will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.17.0] - 2026-12-27
+## [0.17.0] - 2026-12-28
 
 ### Added
 
@@ -61,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TS factory without a pk field: `restViewSet<T>()([ListMixin, LookupMixin, CreateMixin])` declares the actions that
   need no pk (`PkLessAction`) and custom endpoints; no `pkFieldName`, no `watch()`.
 - TS schema check: a custom endpoint carrying `x-viewset-method` needs a method of exactly that name.
+- TS `setViewSetDefaults({ validateSchema })` (`ViewSetDefaults`): the application-wide default of the constructor
+  option `validateSchema` (`true` until set), for every ViewSet; read at an instance's first request, overridden by the
+  constructor option. `setViewSetDefaults({ validateSchema: import.meta.env.DEV })` runs the schema check in development
+  only.
 
 ### Fixed
 

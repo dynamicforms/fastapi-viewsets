@@ -207,7 +207,7 @@ the constructor options.
 | Option | Factory | Description |
 | --- | --- | --- |
 | `basePath` | both | Base path to the resource, e.g. `'/items'` |
-| `validateSchema` | both | Set `false` to skip the schema check on the first request |
+| `validateSchema` | both | Set `false` to skip the schema check on the first request; default set by [`setViewSetDefaults`](../api/viewset-factory#setviewsetdefaults), else `true` |
 | `repeat` | both | [`RepeatOptions`](../api/idempotency#repeatoptions) of a call whose attempt ended without an answer; default `{ withinMs: 600000, delayMs: 1000 }` |
 | `events` | both | The event client [`watch()`](#following-changes-watch) subscribes on; without it, a `muxwsViewSet` uses the client registered for its peer and a `restViewSet` throws from `watch()` |
 | `topic` | both | The client topic `watch()` subscribes: the BE path relative to the app's `root_path`, without a Starlette `Mount` prefix; default `basePath` percent-decoded |

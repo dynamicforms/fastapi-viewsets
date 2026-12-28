@@ -47,6 +47,10 @@ template literal nested in another stay as they are.
 
 ### In CI
 
+A project with generated clients runs `fastapi-viewsets-codegen --check` in CI as a required check. It fails when the
+generated classes differ from the backend's code; with the runtime [schema check](../api/viewset-factory#schema-check)
+off in production (`setViewSetDefaults({ validateSchema: import.meta.env.DEV })`), nothing else compares them.
+
 With the command form, the job running `--check` needs both the Python environment and the npm packages:
 
 ```yaml

@@ -16,7 +16,7 @@ import {
   RetrieveMixin,
   ViewSetMixin,
 } from './mixins';
-import { ListShapeMismatchError } from './proxy-base';
+import { ListShapeMismatchError, setViewSetDefaults, type ViewSetDefaults } from './proxy-base';
 import { RestProxyImpl, route_rest } from './rest-proxy';
 import { restViewSet } from './viewset';
 
@@ -1002,6 +1002,47 @@ describe('schema validation — when the check starts', () => {
     await api.retrieve(1);
     await settle();
     expect(schemaCalls()).toBe(0);
+  });
+
+  describe('setViewSetDefaults()', () => {
+    let restore: ViewSetDefaults | undefined;
+
+    afterEach(() => {
+      if (restore) setViewSetDefaults(restore);
+      restore = undefined;
+    });
+
+    it('sends the /schema request when no default is set', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      await makeApi().retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(1);
+    });
+
+    it('sends no /schema request with the default false, also for an instance built before the call', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      const api = makeApi();
+      restore = setViewSetDefaults({ validateSchema: false });
+      await api.retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(0);
+    });
+
+    it('lets validateSchema: true of the constructor override the default false', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      restore = setViewSetDefaults({ validateSchema: false });
+      await makeApi({ validateSchema: true }).retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(1);
+    });
+
+    it('lets validateSchema: false of the constructor override the default true', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      restore = setViewSetDefaults({ validateSchema: true });
+      await makeApi({ validateSchema: false }).retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(0);
+    });
   });
 
   it('starts from a custom endpoint that calls request()', async () => {
