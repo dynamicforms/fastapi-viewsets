@@ -130,6 +130,10 @@ that suffix: `XNoPK`, `XPartial`, `XInput` and `XBody` for the record class `XRe
 `BillingRecord`). Two schemas producing one name stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
 `CursorPage_X_` wrappers are not declared: they are `X[]`, `PaginatedList<X>` and `CursorPage<X>`.
 
+A string of raw bytes is `Blob`: `format: binary` (OpenAPI 3.0) or `contentMediaType` without `contentEncoding`
+(OpenAPI 3.1, e.g. FastAPI's `UploadFile`). A string with `contentEncoding` (e.g. `base64`) or `format: byte` is
+`string`.
+
 ```ts
 export class EmailRecord {
   /** The address. */

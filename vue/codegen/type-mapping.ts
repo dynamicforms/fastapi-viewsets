@@ -16,6 +16,11 @@ export function union(types: string[]): string {
   return unique.length ? unique.join(' | ') : 'never';
 }
 
+/** A string of raw bytes: `format: binary` (OpenAPI 3.0) or `contentMediaType` without `contentEncoding` (3.1). */
+function isBinary(schema: JsonSchema): boolean {
+  return schema.format === 'binary' || (schema.contentMediaType !== undefined && schema.contentEncoding === undefined);
+}
+
 function parenthesized(type: string): string {
   return / [|&] /.test(type) ? `(${type})` : type;
 }
@@ -53,7 +58,7 @@ export function builtinTypeFor(schema: JsonSchema, ctx: TypeContext, refType: (s
   }
   switch (schema.type) {
     case 'string':
-      return schema.format === 'binary' ? 'Blob' : 'string';
+      return isBinary(schema) ? 'Blob' : 'string';
     case 'integer':
     case 'number':
       return 'number';

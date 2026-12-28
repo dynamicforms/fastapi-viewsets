@@ -101,7 +101,7 @@ export class BenchmarkStatusRecord {
 }
 
 export class Body_upload_attachment_music_attachments_postRecord {
-  declare file: string;
+  declare file: Blob;
 }
 
 /** A data source of the demo's music library. */

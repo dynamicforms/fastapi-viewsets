@@ -147,6 +147,30 @@ describe('records', () => {
     expect(records).toContain('    notes: { nullable: true, required: true },');
   });
 
+  it('types a string of raw bytes as Blob and an encoded string as string', async () => {
+    const records = await file('records.ts', {}, (doc) => {
+      const raw = { type: 'string', contentMediaType: 'application/octet-stream' };
+      Object.assign(doc.components.schemas.Email.properties, {
+        upload: { type: 'string', format: 'binary' },
+        file: raw,
+        maybe_file: { anyOf: [raw, { type: 'null' }] },
+        files: { type: 'array', items: raw },
+        encoded: { type: 'string', contentMediaType: 'image/png', contentEncoding: 'base64' },
+        bytes: { type: 'string', format: 'byte' },
+      });
+    });
+    for (const line of [
+      'upload: Blob;',
+      'file: Blob;',
+      'maybe_file: Blob | null;',
+      'files: Blob[];',
+      'encoded: string;',
+      'bytes: string;',
+    ]) {
+      expect(records).toContain(`  declare ${line}`);
+    }
+  });
+
   it('requires every field of a record class in an answer and gives one also sent a Body type', async () => {
     // AccountEmail and Account also update their items
     const writing = (doc: any) => {
