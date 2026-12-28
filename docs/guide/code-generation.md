@@ -132,9 +132,9 @@ that suffix: `XNoPK`, `XPartial`, `XInput` and `XBody` for the record class `XRe
 `BillingRecord`). Two schemas producing one name stop the generator. The `ListOf_X_`, `PaginatedList_X_` and
 `CursorPage_X_` wrappers are not declared: they are `X[]`, `PaginatedList<X>` and `CursorPage<X>`.
 
-A field of a `multipart/form-data` request body schema (FastAPI's `Body_…` schema of an endpoint with a file, also
-renamed) that no JSON answer holds and holding raw bytes is `Blob`, also in an array or with `null`: a string with
-`format: binary` (OpenAPI 3.0) or with `contentMediaType` (OpenAPI 3.1, e.g. FastAPI's `UploadFile` and `File()`
+A raw-bytes field of a `multipart/form-data` request body schema (FastAPI's `Body_…` schema of an endpoint with a
+file, also renamed) that no JSON answer holds is `Blob`, also in an array or with `null`. A raw-bytes field is a string
+with `format: binary` (OpenAPI 3.0) or with `contentMediaType` (OpenAPI 3.1, e.g. FastAPI's `UploadFile` and `File()`
 bytes). A `contentMediaType` with
 `contentEncoding`, with `format: base64`, `base64url` or `byte`, or of a text type (`text/*`, `application/json`,
 `application/xml`, `+json`, `+xml`) is `string`. Every other string is `string`, also with these keywords: a `bytes`
