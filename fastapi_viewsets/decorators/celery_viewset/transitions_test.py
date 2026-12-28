@@ -3,7 +3,9 @@
 import asyncio
 import concurrent.futures
 import json
+import os
 import threading
+import time
 import uuid
 
 from types import SimpleNamespace
@@ -236,6 +238,31 @@ def test_the_transitions_not_reported_yet_are_awaited_when_the_process_shuts_dow
     assert len(_transitions(log)) == 2
     for celery_signal in (signals.worker_shutdown, signals.worker_process_shutdown):
         assert any(receiver is server._drain_transitions for _key, receiver in _live(celery_signal))
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork")
+@pytest.mark.filterwarnings("ignore:.*fork.*:DeprecationWarning")
+@pytest.mark.usefixtures("jobs")
+def test_a_process_forked_while_a_listener_runs_inherits_none_of_its_locks(log, monkeypatch):
+    resource = threading.Lock()
+    inside = threading.Event()
+
+    class Holding(Listener):
+        async def on_transition(self, transition):
+            with resource:
+                inside.set()
+                time.sleep(0.3)
+            await super().on_transition(transition)
+
+    monkeypatch.setattr(settings, "viewsets_command_middleware", [Holding(log)])
+    future = server._on_task_internal_error(sender=TASK, kwargs=_kwargs())
+    assert inside.wait(5)
+    pid = os.fork()
+    if pid == 0:
+        os._exit(0 if resource.acquire(timeout=2) else 1)
+    _pid, status = os.waitpid(pid, 0)
+    _settled(future)
+    assert os.waitstatus_to_exitcode(status) == 0
 
 
 def test_draining_without_transitions_returns_at_once(monkeypatch):

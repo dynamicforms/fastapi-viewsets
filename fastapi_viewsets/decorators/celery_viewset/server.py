@@ -523,7 +523,8 @@ class _TransitionLoop:
             if not future.set_running_or_notify_cancel():
                 continue
             try:
-                future.set_result(self.loop.run_until_complete(self.report(transition)))
+                with _listeners_running:
+                    future.set_result(self.loop.run_until_complete(self.report(transition)))
             except BaseException as error:  # noqa: BLE001 - the future carries it
                 future.set_exception(error)
 
@@ -540,6 +541,34 @@ class _TransitionLoop:
 
 _transition_loop: _TransitionLoop | None = None
 _transition_loop_lock = threading.Lock()
+
+_listeners_running = threading.RLock()
+"""Held while `on_transition()` listeners run. A fork waits for it, so a child process (a pool
+process Celery's supervisor starts) does not inherit a lock a listener holds, e.g. that of a
+redis-py connection pool, which the child would wait for forever."""
+_fork_waits = threading.local()
+
+
+def _before_fork() -> None:
+    _fork_waits.acquired = _listeners_running.acquire(timeout=TRANSITION_LISTENER_TIMEOUT)
+    if not _fork_waits.acquired:
+        logger.warning("process %d forks while an on_transition() listener runs", os.getpid())
+
+
+def _after_fork_in_parent() -> None:
+    if getattr(_fork_waits, "acquired", False):
+        _fork_waits.acquired = False
+        _listeners_running.release()
+
+
+def _after_fork_in_child() -> None:
+    global _listeners_running
+    _listeners_running = threading.RLock()
+    _fork_waits.acquired = False
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(before=_before_fork, after_in_parent=_after_fork_in_parent, after_in_child=_after_fork_in_child)
 
 
 def _submit_transition(transition: ActionTransition) -> concurrent.futures.Future:

@@ -75,6 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the decoded path.
 - TS `retrieve`, `update`, `partialUpdate` and `destroy` percent-encode the pk (`encodeURIComponent(String(pk))`);
   `watch()` subscribes the `basePath` percent-decoded when neither `topic` option is given.
+- `celery_viewset`: a worker process does not fork while it runs `on_transition()` listeners (the fork waits up to
+  5 seconds), so a pool process the prefork supervisor starts, e.g. after a hard time limit, does not inherit a lock a
+  listener holds. A listener holding the lock of a redis-py connection pool it shares with the pool processes left a
+  pool process blocked forever on its first command.
 
 ## [0.16.10] - 2026-12-16
 
