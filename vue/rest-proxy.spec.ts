@@ -1036,6 +1036,16 @@ describe('schema validation — when the check starts', () => {
       expect(schemaCalls()).toBe(1);
     });
 
+    it('keeps the default for a key given as undefined', async () => {
+      http.get.mockResolvedValue({ data: MOCK_ITEM });
+      restore = setViewSetDefaults({ validateSchema: false });
+      expect(setViewSetDefaults({ validateSchema: undefined })).toEqual({ validateSchema: false });
+      expect(setViewSetDefaults({})).toEqual({ validateSchema: false });
+      await makeApi().retrieve(1);
+      await settle();
+      expect(schemaCalls()).toBe(0);
+    });
+
     it('lets validateSchema: false of the constructor override the default true', async () => {
       http.get.mockResolvedValue({ data: MOCK_ITEM });
       restore = setViewSetDefaults({ validateSchema: true });

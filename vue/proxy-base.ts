@@ -274,13 +274,15 @@ export interface ViewSetDefaults {
 const viewSetDefaults: ViewSetDefaults = { validateSchema: true };
 
 /**
- * Sets the given application-wide defaults of ViewSet options; an option given to a constructor overrides its
- * default. An instance reads a default at its first request, so instances constructed earlier (module-level
- * constants) use it too. Returns the previous defaults.
+ * Sets the given application-wide defaults of ViewSet options; a key given as `undefined` keeps its default. An option
+ * given to a constructor overrides its default. An instance reads a default at its first request, so instances
+ * constructed earlier (module-level constants) use it too. Returns the previous defaults.
  */
 export function setViewSetDefaults(defaults: Partial<ViewSetDefaults>): ViewSetDefaults {
   const previous = { ...viewSetDefaults };
-  Object.assign(viewSetDefaults, defaults);
+  for (const [name, value] of Object.entries(defaults)) {
+    if (value !== undefined) Object.assign(viewSetDefaults, { [name]: value });
+  }
   return previous;
 }
 

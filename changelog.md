@@ -65,8 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TS schema check: a custom endpoint carrying `x-viewset-method` needs a method of exactly that name.
 - TS `setViewSetDefaults({ validateSchema })` (`ViewSetDefaults`): the application-wide default of the constructor
   option `validateSchema` (`true` until set), for every ViewSet; read at an instance's first request, overridden by the
-  constructor option. `setViewSetDefaults({ validateSchema: import.meta.env.DEV })` runs the schema check in development
-  only.
+  constructor option; a key given as `undefined` keeps its default.
+  `setViewSetDefaults({ validateSchema: import.meta.env.DEV })` runs the schema check in development only.
 
 ### Fixed
 
