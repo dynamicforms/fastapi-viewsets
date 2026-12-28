@@ -298,6 +298,42 @@ describe('records', () => {
     expect(result.warnings).toEqual(["Merged: allOf property 'shared' has different schemas; the last one is used"]);
   });
 
+  it('types an allOf with a member that is not an object schema and own properties as an intersection', async () => {
+    const output = await files({ recordClasses: {} }, (doc) => {
+      const object = (kind: string) => ({
+        type: 'object',
+        properties: { kind: { const: kind, type: 'string' } },
+        required: ['kind'],
+      });
+      Object.assign(doc.components.schemas, {
+        Cat: object('cat'),
+        Dog: object('dog'),
+        Pet: { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] },
+        CatAlias: { allOf: [{ $ref: '#/components/schemas/Cat' }] },
+        OnUnion: {
+          allOf: [{ $ref: '#/components/schemas/Pet' }],
+          properties: { u: { type: 'string' }, v: { type: 'integer' } },
+          required: ['u'],
+          type: 'object',
+        },
+        OnAlias: { allOf: [{ $ref: '#/components/schemas/CatAlias' }], properties: { z: { type: 'string' } } },
+      });
+      for (const name of ['OnUnion', 'OnAlias']) {
+        doc.paths[`/api/${name}`] = {
+          post: {
+            operationId: name,
+            requestBody: { content: { 'application/json': { schema: { $ref: `#/components/schemas/${name}` } } } },
+            responses: { '204': { description: 'Done' } },
+          },
+        };
+      }
+    });
+    const records = output.get('records.ts')!;
+    expect(records).toContain('export type OnUnion = Pet & { u: string; v?: number };');
+    expect(records).toContain('export type OnAlias = CatAlias & { z?: string };');
+    expect(diagnosticsOf(output)).toEqual([]);
+  }, 60_000);
+
   it('refuses schemas that name each other through allOf', async () => {
     const run = files({}, (doc) => {
       Object.assign(doc.components.schemas, {

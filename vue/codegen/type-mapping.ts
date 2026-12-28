@@ -64,6 +64,7 @@ export function builtinTypeFor(schema: JsonSchema, ctx: TypeContext, refType: (s
   if (Array.isArray(alternatives)) return union(alternatives.map((s: JsonSchema) => ctx.typeFor(s)));
   if (Array.isArray(schema.allOf)) {
     const parts = [...new Set(schema.allOf.map((s: JsonSchema) => ctx.typeFor(s)))] as string[];
+    if (schema.properties && Object.keys(schema.properties).length) parts.push(objectType(schema, ctx));
     return parts.length === 1 ? parts[0] : parts.map(parenthesized).join(' & ');
   }
   if (Array.isArray(schema.type)) {
