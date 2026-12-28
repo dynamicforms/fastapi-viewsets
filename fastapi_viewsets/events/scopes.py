@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 
 ScopeKey = str | int
-"""A scope key: a `str` without whitespace or control characters, or an `int`."""
+"""A scope key: a non-empty `str` or an `int`."""
 
 ScopeResolver = Callable[["Request | None", Context], "ScopeKey | None | Awaitable[ScopeKey | None]"]
 """`resolver(request, context)`, sync or async: the caller's scope key, or None. An `HTTPException` refuses."""

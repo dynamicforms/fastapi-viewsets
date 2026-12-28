@@ -120,8 +120,8 @@ class ViewsetMatch:
 def match_viewset(app: Any, topic: str) -> ViewsetMatch | None:
     """
     The first route of `app` serving a viewset's gate action (`list_items`, else `retrieve`) whose base path
-    matches `topic` as Starlette matches a request path: `/orgs/{org_id}/tracks` matches `/orgs/7/tracks`.
-    None when no route matches.
+    matches the whole of `topic`, with the route's convertors: `/orgs/{org_id}/tracks` matches `/orgs/7/tracks`,
+    not `/orgs/7/tracks\n`. None when no route matches.
     """
     for route in _routes(app):
         endpoint = getattr(route, "endpoint", None)
@@ -136,7 +136,7 @@ def match_viewset(app: Any, topic: str) -> ViewsetMatch | None:
         if not path.endswith(relative):
             continue
         regex, _format, convertors = compile_path(path[: len(path) - len(relative)] if relative else path)
-        matched = regex.match(topic)
+        matched = regex.fullmatch(topic)
         if matched is None:
             continue
         params = {name: convertors[name].convert(value) for name, value in matched.groupdict().items()}

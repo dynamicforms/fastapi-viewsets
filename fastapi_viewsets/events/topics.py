@@ -1,6 +1,6 @@
 """
-Topic forms. Client topics: a viewset topic (routed base path, starts with `/`) or a custom topic
-(source name `[a-z0-9_.-]+`, optionally `:key`), neither with whitespace or control characters.
+Topic forms. Client topics: a viewset topic (`/` followed by any characters: the percent-decoded routed base path)
+or a custom topic (source name `[a-z0-9_.-]+`, optionally `:key` without whitespace or control characters).
 A scoped topic `@{name}:{key}` is a store topic only, which `is_valid_topic` and `validate_topic` refuse.
 """
 
@@ -11,11 +11,10 @@ from typing import Any
 SOURCE_NAME_PATTERN = re.compile(r"[a-z0-9_.-]+")
 """The form of a source name, matched in full."""
 
-_VIEWSET_TOPIC = re.compile(r"/[^\s\x00-\x1f\x7f]*")
+_VIEWSET_TOPIC = re.compile(r"/.*", re.DOTALL)
 _CUSTOM_TOPIC = re.compile(r"([a-z0-9_.-]+)(?::([^\s\x00-\x1f\x7f]+))?")
-_SCOPED_TOPIC = re.compile(r"@([^\s\x00-\x1f\x7f:]+):([^\s\x00-\x1f\x7f]+)")
+_SCOPED_TOPIC = re.compile(r"@([^\s\x00-\x1f\x7f:]+):(.+)", re.DOTALL)
 _SCOPE_NAME = re.compile(r"[^\s\x00-\x1f\x7f:]+")
-_SCOPE_KEY = re.compile(r"[^\s\x00-\x1f\x7f]+")
 
 
 def is_viewset_topic(topic: Any) -> bool:
@@ -48,12 +47,12 @@ def split_custom_topic(topic: str) -> tuple[str, str | None] | None:
 
 
 def _scope_key_text(key: Any) -> str:
-    """`key` as text. Raises `ValueError` for an invalid `str`, `TypeError` for a type other than `str`/`int`."""
+    """`key` as text. Raises `ValueError` for an empty `str`, `TypeError` for a type other than `str`/`int`."""
     if isinstance(key, bool) or not isinstance(key, (int, str)):
         raise TypeError(f"a scope key is a str or an int, not {type(key).__name__}")
     text = str(key)
-    if _SCOPE_KEY.fullmatch(text) is None:
-        raise ValueError(f"{key!r} is not a scope key: a non-empty string without whitespace or control characters")
+    if not text:
+        raise ValueError("'' is not a scope key: a scope key is a non-empty string")
     return text
 
 
