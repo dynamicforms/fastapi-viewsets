@@ -268,12 +268,12 @@ def test_a_process_forked_while_a_listener_runs_inherits_none_of_its_locks(log, 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork")
 @pytest.mark.filterwarnings("ignore:.*fork.*:DeprecationWarning")
 @pytest.mark.usefixtures("jobs", "log")
-def test_a_process_forked_while_another_thread_holds_the_report_locks_reports():
+def test_a_process_forked_while_another_thread_holds_the_module_locks_starts_and_reports():
     held = threading.Event()
     release = threading.Event()
 
     def hold():
-        with server._transition_loop_lock, server._reported_lock:
+        with server._started_lock, server._transition_loop_lock, server._reported_lock:
             held.set()
             release.wait(5)
 
@@ -282,9 +282,12 @@ def test_a_process_forked_while_another_thread_holds_the_report_locks_reports():
     assert held.wait(5)
     pid = os.fork()
     if pid == 0:
-        reported = concurrent.futures.ThreadPoolExecutor(1).submit(
-            lambda: server._on_task_internal_error(sender=TASK, kwargs=_kwargs()).result(timeout=2)
-        )
+
+        def start_and_report():
+            server._ensure_executor_started(asyncio.new_event_loop(), TASK)
+            server._on_task_internal_error(sender=TASK, kwargs=_kwargs()).result(timeout=2)
+
+        reported = concurrent.futures.ThreadPoolExecutor(1).submit(start_and_report)
         try:
             reported.result(timeout=3)
         except BaseException:  # noqa: BLE001 - any failure is the child's exit code
