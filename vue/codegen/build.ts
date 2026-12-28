@@ -403,9 +403,27 @@ export class Builder {
     }
   }
 
+  /** Stops the generator when schema `name` names itself through `allOf` members: its alias names itself. */
+  private refuseAllOfCycle(name: string, path: string[]): void {
+    if (path.includes(name)) {
+      this.fail(`allOf cycle: ${[...path.slice(path.indexOf(name)), name].join(' → ')}`);
+    }
+    const members = (schema: JsonSchema): string[] =>
+      Array.isArray(schema?.allOf)
+        ? schema.allOf.flatMap((member: JsonSchema) => {
+            const ref = typeof member?.$ref === 'string' ? refSchemaName(member.$ref) : null;
+            return ref === null ? members(member) : [ref];
+          })
+        : [];
+    for (const member of members(this.schemas[name])) {
+      if (this.schemas[member]) this.refuseAllOfCycle(member, [...path, name]);
+    }
+  }
+
   /** Adds schema `name` to `found` with the schemas it names; returns the names added. */
   private reachSchema(name: string, found: Set<string>): string[] {
     if (!this.schemas[name] || found.has(name)) return [];
+    this.refuseAllOfCycle(name, []);
     const before = new Set(found);
     found.add(name);
     this.reachFrom(this.schemas[name], found);

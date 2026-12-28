@@ -298,6 +298,23 @@ describe('records', () => {
     expect(result.warnings).toEqual(["Merged: allOf property 'shared' has different schemas; the last one is used"]);
   });
 
+  it('refuses schemas that name each other through allOf', async () => {
+    const run = files({}, (doc) => {
+      Object.assign(doc.components.schemas, {
+        Cyc: { allOf: [{ $ref: '#/components/schemas/Cyc2' }], properties: { c: { type: 'string' } }, type: 'object' },
+        Cyc2: { allOf: [{ $ref: '#/components/schemas/Cyc' }], properties: { c2: { type: 'string' } }, type: 'object' },
+      });
+      doc.paths['/api/cyc'] = {
+        post: {
+          operationId: 'cyc',
+          requestBody: { content: { 'multipart/form-data': { schema: { $ref: '#/components/schemas/Cyc' } } } },
+          responses: { '204': { description: 'Done' } },
+        },
+      };
+    });
+    await expect(run).rejects.toThrow(new CodegenError('allOf cycle: Cyc → Cyc2 → Cyc'));
+  });
+
   it('requires every field of a record class in an answer and gives one also sent a Body type', async () => {
     // AccountEmail and Account also update their items
     const writing = (doc: any) => {
