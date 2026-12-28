@@ -722,10 +722,13 @@ export class Builder {
     } else if (kind === 'alias') {
       // an alias also in an answer names the record classes
       this.bodyTypes = !this.answered.has(schemaName);
+      // the own properties of an allOf intersection are fields of the body
+      this.formField = this.formSchemas.has(schemaName);
       try {
         record.type = this.typeFor(schema, 'input');
       } finally {
         this.bodyTypes = true;
+        this.formField = false;
       }
     } else {
       const required = new Set<string>(schema.required ?? []);

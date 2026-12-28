@@ -317,12 +317,19 @@ describe('records', () => {
           type: 'object',
         },
         OnAlias: { allOf: [{ $ref: '#/components/schemas/CatAlias' }], properties: { z: { type: 'string' } } },
+        OnUnionFile: {
+          allOf: [{ $ref: '#/components/schemas/Pet' }],
+          properties: { f: { type: 'string', contentMediaType: 'application/octet-stream' }, g: { type: 'integer' } },
+          required: ['f'],
+          type: 'object',
+        },
       });
-      for (const name of ['OnUnion', 'OnAlias']) {
+      for (const name of ['OnUnion', 'OnAlias', 'OnUnionFile']) {
+        const media = name === 'OnUnionFile' ? 'multipart/form-data' : 'application/json';
         doc.paths[`/api/${name}`] = {
           post: {
             operationId: name,
-            requestBody: { content: { 'application/json': { schema: { $ref: `#/components/schemas/${name}` } } } },
+            requestBody: { content: { [media]: { schema: { $ref: `#/components/schemas/${name}` } } } },
             responses: { '204': { description: 'Done' } },
           },
         };
@@ -331,6 +338,7 @@ describe('records', () => {
     const records = output.get('records.ts')!;
     expect(records).toContain('export type OnUnion = Pet & { u: string; v?: number };');
     expect(records).toContain('export type OnAlias = CatAlias & { z?: string };');
+    expect(records).toContain('export type OnUnionFile = Pet & { f: Blob; g?: number };');
     expect(diagnosticsOf(output)).toEqual([]);
   }, 60_000);
 
