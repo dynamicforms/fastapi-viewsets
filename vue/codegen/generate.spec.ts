@@ -147,7 +147,7 @@ describe('records', () => {
     expect(records).toContain('    notes: { nullable: true, required: true },');
   });
 
-  it('types raw bytes as Blob in a form body schema and as string elsewhere', async () => {
+  it('types raw bytes as Blob in a multipart body schema and as string elsewhere', async () => {
     // FastAPI 0.162 / pydantic 2.14 shapes: UploadFile and bytes have one schema in a form and in a JSON model
     const raw = { type: 'string', contentMediaType: 'application/octet-stream' };
     const form = (name: string, media: string) => ({
@@ -204,7 +204,7 @@ describe('records', () => {
     ]) {
       expect(upload).toContain(`  declare ${line}`);
     }
-    expect(declarations('Body_loginRecord')).toContain('  declare key: Blob;');
+    expect(declarations('Body_loginRecord')).toContain('  declare key: string;');
     const email = declarations('EmailRecord');
     for (const name of ['raw', 'legacy', 'b64', 'encoded', 'js', 'txt'])
       expect(email).toContain(`  declare ${name}: string;`);

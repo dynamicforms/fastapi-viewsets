@@ -138,9 +138,8 @@ export interface CodegenContext {
 export interface TypeContext extends CodegenContext {
   readonly position: TypePosition;
   /**
-   * Set while a field of a component schema used as a `multipart/form-data` or `application/x-www-form-urlencoded`
-   * request body is typed, also for the schemas nested in the field; the built-in mapping types a string of raw bytes
-   * there as `Blob`.
+   * Set while a field of a component schema used as a `multipart/form-data` request body is typed, also for the
+   * schemas nested in the field; the built-in mapping types a string of raw bytes there as `Blob`.
    */
   readonly formField: boolean;
 }
