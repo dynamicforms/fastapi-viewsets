@@ -279,7 +279,7 @@ export interface ViewSetModel {
   createType: string | null;
   /** The mixin class names passed to the factory. */
   mixins: string[];
-  /** The factory's third argument: key → TS expression (`record`, `lookupItem`). */
+  /** The factory's third argument: key → TS expression (`record`, `lookupItem`, `defaultSort`). */
   factoryOptions: Record<string, string>;
   methods: MethodModel[];
   /** TS source added to the class body. */

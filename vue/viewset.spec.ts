@@ -186,6 +186,7 @@ describe('restViewSet', () => {
         'attemptTimeoutMs',
         'basePath',
         'declaredMixins',
+        'defaultSortOption',
         'eventClientOption',
         'http',
         'lookupItemOption',

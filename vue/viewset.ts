@@ -35,10 +35,14 @@ export type PkFieldName<T> = Extract<
   string
 >;
 
-/** The factory's third argument: the record classes (or functions) of the ViewSet's records and lookup items. */
+/**
+ * The factory's third argument: the record classes (or functions) of the ViewSet's records and lookup items, and
+ * `ProxyBaseOptions.defaultSort`.
+ */
 export interface ViewSetFactoryOptions<T, L = LookupItem> {
   record?: RecordSpec<T>;
   lookupItem?: RecordSpec<L>;
+  defaultSort?: string;
 }
 
 /** The `create()` body: `TCreate`, or `TInput` without the pk when `TCreate` is left at its default `never`. */
@@ -47,7 +51,7 @@ export type CreateInput<TCreate, TInput, PK extends PropertyKey> = [TCreate] ext
   : TCreate;
 
 /** Options a factory-built class's constructor takes: the factory fixes the rest. */
-type ConstructorOptions<O> = Omit<O, 'pkFieldName' | 'declares' | 'record' | 'lookupItem'>;
+type ConstructorOptions<O> = Omit<O, 'pkFieldName' | 'declares' | 'record' | 'lookupItem' | 'defaultSort'>;
 
 type PkType<T, PK extends keyof T> = NonNullable<T[PK]> & KeyType;
 
@@ -167,7 +171,8 @@ function bindViewSet(
     constructor(options: ProxyBaseOptions) {
       // Passed in the options, not assigned after super(): useDefineForClassFields would clobber the
       // base constructor's value. `declares: undefined` makes the check read the static above.
-      super({ ...options, pkFieldName, declares: undefined, record: records.record, lookupItem: records.lookupItem });
+      const { record, lookupItem, defaultSort } = records;
+      super({ ...options, pkFieldName, declares: undefined, record, lookupItem, defaultSort });
     }
   };
 }

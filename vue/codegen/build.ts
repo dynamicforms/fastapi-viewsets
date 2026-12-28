@@ -10,7 +10,15 @@ import {
   refSchemaName,
   wrapperKind,
 } from './naming';
-import { LIBRARY_MODULE, LIBRARY_TYPES, LIBRARY_VALUES, MATERIALIZE, planEntry, RESERVED_MEMBERS } from './runtime';
+import {
+  LIBRARY_MODULE,
+  LIBRARY_TYPES,
+  LIBRARY_VALUES,
+  MATERIALIZE,
+  planEntry,
+  quote,
+  RESERVED_MEMBERS,
+} from './runtime';
 import { builtinTypeFor, literal } from './type-mapping';
 import type {
   CodegenContext,
@@ -796,6 +804,8 @@ export class Builder {
 
     const actions = new Set<string>();
     const methods: MethodModel[] = [];
+    // the list's default sort as `defaultSort()` reads it from /schema: the `sort` query parameter's default
+    let defaultSort: string | null = null;
     for (const { path, method, operation } of operations) {
       if (operation === anchor.operation || this.isExcluded(operation, name)) continue;
       const action: string | undefined = operation['x-viewset-action'];
@@ -813,6 +823,10 @@ export class Builder {
         const fe =
           action === 'list_items' ? shapes.map((shape) => LIST_SHAPE_ACTIONS[shape]) : STANDARD_ACTIONS[action];
         for (const a of fe) actions.add(a);
+        if (action === 'list_items') {
+          const sort = this.parameters(operation).find((p) => p.name === 'sort' && p.in === 'query');
+          defaultSort = typeof sort?.schema?.default === 'string' ? sort.schema.default : '';
+        }
         continue;
       }
       const methodName: string = operation['x-viewset-method'] ?? camelCase(action ?? operation.operationId ?? label);
@@ -846,6 +860,7 @@ export class Builder {
     const factoryOptions: Record<string, string> = {};
     const itemRecord = item ? this.recordOf(item) : null;
     if (itemRecord) factoryOptions.record = itemRecord;
+    if (defaultSort !== null) factoryOptions.defaultSort = quote(defaultSort);
     const parent = meta.parent;
     return {
       name,

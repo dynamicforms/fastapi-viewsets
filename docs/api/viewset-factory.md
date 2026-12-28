@@ -49,6 +49,7 @@ interface ViewSetFactory<T, L, TInput, TCreate, O extends ProxyBaseOptions> {
 interface ViewSetFactoryOptions<T, L = LookupItem> {
   record?: RecordSpec<T>;
   lookupItem?: RecordSpec<L>;
+  defaultSort?: string;
 }
 
 /** `TCreate`, or `TInput` without the pk when `TCreate` is left at `never`. */
@@ -59,7 +60,10 @@ type CreateInput<TCreate, TInput, PK extends PropertyKey> = [TCreate] extends [n
 - `TInput` is the body of `update()`, `partialUpdate()` (`Partial<TInput>`) and the bulk updates; `TCreate` the body of
   `create()` and `bulkCreate()`, by default `TInput` without the pk field. A [record class](#record-classes) with
   getters needs `TInput`: `Omit<T, PK>` of a class keeps the getters as required properties.
-- The third argument names the [record classes](#record-classes) of the records and the lookup items.
+- The third argument names the [record classes](#record-classes) of the records and the lookup items, and
+  `defaultSort`: the BE list's `default_sort` as the `sort` parameter writes it (`'name:asc'`), `''` for none.
+  `defaultSort()` resolves to it parsed and sends no `/schema` request; without it `defaultSort()` reads `/schema`
+  ([`ListDefaultSort`](./vue-mixins#listdefaultsort)). The code generator sets it on every ViewSet with a list action.
 - Without the pk field, the [ViewSet has list, lookup and create actions only](#viewset-without-a-pk-field).
 
 Supporting types:
@@ -92,7 +96,7 @@ type ViewSetClass<
       : ViewSetClassOf<T, PK, D, O, L, TInput, TCreate>;
 
 type ViewSetClassOf<T, PK, D, O, L, TInput, TCreate> = {
-  new (options: Omit<O, 'pkFieldName' | 'declares' | 'record' | 'lookupItem'>): ViewSetInternals &
+  new (options: Omit<O, 'pkFieldName' | 'declares' | 'record' | 'lookupItem' | 'defaultSort'>): ViewSetInternals &
     ActionSurface<PkType<T, PK>, T, PK, ActionsOf<D[number]>, L, TInput, TCreate> &
     ViewSetWatch<T, PkType<T, PK>> & { readonly pkFieldName: PK };
   readonly declares: FactoryDeclares<D>;
@@ -214,8 +218,8 @@ way to have both.
 
 ## Constructor options
 
-The returned class binds `pkFieldName`, `declares`, `record` and `lookupItem` itself, so its constructor takes what is
-left:
+The returned class binds `pkFieldName`, `declares`, `record`, `lookupItem` and `defaultSort` itself, so its constructor
+takes what is left:
 
 ```ts
 // restViewSet
@@ -331,7 +335,7 @@ class ItemDbApi extends restViewSet<Item>()('id', [CursorListMixin, RetrieveMixi
 | `TS2339` | `api.create(...)` on a ViewSet that did not declare `create` | *Property 'create' does not exist on type 'ItemApi'.* The action is not in the declaration, so it is not on the type — caught at compile time rather than as a 404 at runtime. |
 | `TS2339` | `this.http` in a factory-built class body | *Property 'http' does not exist on type 'ItemApi'.* Extend `RestProxyImpl` for direct axios access. |
 | `TS2345` | `restViewSet<Item>()('nope', [...])` | *Argument of type '"nope"' is not assignable to parameter of type '"name" \| "id"'.* The pk field must exist on the model and be a `string` or `number` field — a `string[]` field is rejected the same way. |
-| `TS2353` | `new ItemApi({ basePath: '/items', pkFieldName: 'id' })` | *'pkFieldName' does not exist in type ….* The factory binds `pkFieldName`, `declares`, `record` and `lookupItem`; passing them to the constructor is an error. |
+| `TS2353` | `new ItemApi({ basePath: '/items', pkFieldName: 'id' })` | *'pkFieldName' does not exist in type ….* The factory binds `pkFieldName`, `declares`, `record`, `lookupItem` and `defaultSort`; passing them to the constructor is an error. |
 | `TS2417` | `static declares = [...]` on a subclass of a factory-built class | *Class static side incorrectly extends base class static side.* `declares` is pinned to the tuple the factory was given. Call the factory again with the smaller list instead of restating it. |
 | `TS2507` | `declares` is an array annotated `ViewSetMixinClass[]`, which erases which mixins are in it | *Type `'declares must name at least one action: pass the mixin classes themselves, unannotated'` is not a constructor function type.* The message is the return type: a ViewSet with no actions would otherwise be built without complaint. An empty literal, `[]`, is accepted: it builds a ViewSet with custom endpoints only. |
 | `TS2558` | `restViewSet<Item, 'id', [...]>(...)` | *Expected 1 type arguments, but got 3.* The call is curried; see [above](#why-the-call-is-curried). |

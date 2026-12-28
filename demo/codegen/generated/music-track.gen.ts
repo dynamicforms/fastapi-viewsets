@@ -15,7 +15,7 @@ import { AttachmentReceivedRecord, type MusicTrackNoPK, MusicTrackRecord } from 
 export class MusicTrackApiBase extends restViewSet<MusicTrack, LookupItem, MusicTrackRecord, MusicTrackNoPK>()(
   'id',
   [BulkViewSetMixin, PaginatedListMixin, CursorListMixin, LookupMixin],
-  { record: MusicTrack },
+  { record: MusicTrack, defaultSort: '' },
 ) {
   /** The base path of the viewset: `/music`. */
   static basePath(): string {

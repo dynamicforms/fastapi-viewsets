@@ -427,7 +427,8 @@ type ListAction = 'list' | 'listPage' | 'listCursor';
 type DefaultSortOf<A> = [Extract<A, ListAction>] extends [never] ? unknown : ListDefaultSort;
 ```
 
-`defaultSort()` resolves to the BE viewset's `default_sort`, `[]` when it declares none. It reads the
+`defaultSort()` resolves to the BE viewset's `default_sort`, `[]` when it declares none. With the factory option
+`defaultSort` (set by the code generator) it parses that value and sends no request. Otherwise it reads the
 `sort` parameter's default of `GET {base}` in the viewset's `/schema`, fetched over the ViewSet's
 transport once per instance and shared with the schema check. When the shared request fails,
 `defaultSort()` issues one of its own, repeated as any other call is; when that fails too, it rejects,

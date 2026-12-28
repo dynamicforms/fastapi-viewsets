@@ -262,7 +262,8 @@ async function reload() {
 ```
 
 `defaultSort()` reads the viewset's `/schema`, fetched once per ViewSet instance and shared with the
-schema check. A list call without `sort` is ordered by `default_sort` on the BE either way.
+schema check. A generated ViewSet carries the default in its class and sends no request. A list call
+without `sort` is ordered by `default_sort` on the BE either way.
 The reference is [`ListDefaultSort`](../api/vue-mixins#listdefaultsort).
 
 ### Overriding a declared action

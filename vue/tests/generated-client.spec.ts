@@ -11,7 +11,7 @@ import { MusicTrackDbApiBase } from '../../demo/codegen/generated/music-track-db
 import { MusicTrackApiBase } from '../../demo/codegen/generated/music-track.gen';
 import { MusicTrackRecord } from '../../demo/codegen/generated/records';
 import { MusicTrack } from '../../demo/codegen/music-track';
-import type { FileDownload, MuxwsPeerLike } from '../index';
+import { type CallEvent, type FileDownload, type MuxwsPeerLike, onCallActivity } from '../index';
 
 import { ANSWER_TIMINGS, answer, type Timing } from './timings';
 
@@ -117,6 +117,20 @@ describe.each(ANSWER_TIMINGS)('generated clients, answered %s', (timing) => {
     const page = await api.listCursor();
     expectTrack(page.results[0], 1);
     expectTrack(await api.retrieve(3), 3);
+  });
+});
+
+describe('generated clients, default sort', () => {
+  it('defaultSort() answers the default the class carries without a request', async () => {
+    const events: CallEvent[] = [];
+    const stop = onCallActivity((event) => events.push(event));
+    try {
+      await expect(restApi('rejection').defaultSort()).resolves.toEqual([]);
+      await expect(muxwsApi('rejection').defaultSort()).resolves.toEqual([]);
+    } finally {
+      stop();
+    }
+    expect(events).toEqual([]);
   });
 });
 

@@ -359,7 +359,7 @@ describe('recordClasses', () => {
     const item = await file('item.gen.ts');
     expect(item).toContain("import { Item } from '@/shop/item';");
     expect(item).toContain('extends restViewSet<Item, LookupItem, ItemInput, ItemNoPK>()(');
-    expect(item).toContain('  { record: Item },');
+    expect(item).toContain("  { record: Item, defaultSort: 'name:asc,id:desc' },");
   });
 
   it('imports a relative class path from the generated file, relative to the configuration', async () => {
@@ -379,7 +379,9 @@ describe('recordClasses', () => {
 
   it('materializes an unregistered record holding registered classes through a plan function', async () => {
     const account = await file('account.gen.ts', { recordClasses: { Email: { import: '@/email', name: 'Email' } } });
-    expect(account).toContain('{ record: (raw: unknown) => materialize(raw, { fields: { emails: Email } }) }');
+    expect(account).toContain(
+      "{ record: (raw: unknown) => materialize(raw, { fields: { emails: Email } }), defaultSort: '' }",
+    );
   });
 
   it('materializes an unregistered schema containing itself through a named plan function', async () => {
@@ -433,7 +435,9 @@ describe('recordClasses', () => {
 describe('viewset clients', () => {
   it('derives the mixins from the standard actions and list shapes', async () => {
     expect(await file('item.gen.ts')).toContain("  'id',\n  [ViewSetMixin, PaginatedListMixin, LookupMixin],");
-    expect(await file('members.gen.ts')).toContain("restViewSet<MemberRecord>()('id', [ListMixin])");
+    expect(await file('members.gen.ts')).toContain(
+      "restViewSet<MemberRecord>()('id', [ListMixin], { defaultSort: '' })",
+    );
   });
 
   it('types custom actions: path and query parameters, body, response and its record', async () => {
@@ -472,8 +476,17 @@ describe('viewset clients', () => {
     expect([...output.values()].join('')).not.toMatch(/Events|poll/);
   });
 
+  it("passes the list's sort parameter default as defaultSort, '' without one, nothing without a list", async () => {
+    expect(await file('item.gen.ts')).toContain("defaultSort: 'name:asc,id:desc'");
+    expect(await file('members.gen.ts')).toContain("{ defaultSort: '' }");
+    const exclude = { operations: ['stripe_webhook', 'item_list_items'] };
+    expect(await file('item.gen.ts', { exclude })).not.toContain('defaultSort');
+  });
+
   it('builds a viewset without pk paths with the pk-less factory (6b)', async () => {
-    expect(await file('balance.gen.ts')).toContain('extends restViewSet<BalanceRowRecord>()([ListMixin]) {');
+    expect(await file('balance.gen.ts')).toContain(
+      "extends restViewSet<BalanceRowRecord>()([ListMixin], { defaultSort: '' }) {",
+    );
   });
 
   it('puts base path parameters on static basePath(), not on the methods (6d)', async () => {
@@ -676,7 +689,7 @@ describe('built-in plugins', () => {
       recordClasses: { ...BASE.recordClasses, TagLookup: { import: '@/tags', name: 'TagLookup' } },
     });
     expect(item).toContain('restViewSet<Item, TagLookup, ItemInput, ItemNoPK>');
-    expect(item).toContain('{ record: Item, lookupItem: TagLookup }');
+    expect(item).toContain("{ record: Item, defaultSort: 'name:asc,id:desc', lookupItem: TagLookup }");
   });
 
   it('events adds static topic() to viewsets publishing change events', async () => {

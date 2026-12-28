@@ -313,6 +313,11 @@ export interface ProxyBaseOptions {
   record?: RecordSpec;
   /** The same for `lookup()` items. */
   lookupItem?: RecordSpec;
+  /**
+   * The BE list's `default_sort` as the `sort` parameter writes it, `''` for none: `defaultSort()` answers it without
+   * fetching `/schema`. Generated ViewSets set it.
+   */
+  defaultSort?: string;
 }
 
 /**
@@ -395,6 +400,9 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
   /** `ProxyBaseOptions.lookupItem`. */
   protected readonly lookupItemOption?: RecordSpec;
 
+  /** `ProxyBaseOptions.defaultSort`. */
+  private readonly defaultSortOption?: string;
+
   /** The BE schema, once fetched; see `schemaDocument()`. */
   private schemaRequest?: Promise<SchemaDocument>;
 
@@ -416,6 +424,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
     this.topicOption = options.topic;
     this.recordOption = options.record;
     this.lookupItemOption = options.lookupItem;
+    this.defaultSortOption = options.defaultSort;
     bindCallKeys(this, Object.prototype);
     const send = this.request;
     Object.defineProperty(this, 'request', {
@@ -584,6 +593,7 @@ export abstract class ViewSetProxyBase<K extends KeyType, T, PK extends keyof T>
 
   /** See `ListDefaultSort.defaultSort`. */
   async defaultSort(): Promise<SortState> {
+    if (this.defaultSortOption !== undefined) return parseSort(this.defaultSortOption);
     // Read before the first await: the repeat after a failed request is issued outside `inBackground`.
     const options = { background: insideInBackground() };
     const document = await this.schemaDocument(options).catch(() => this.schemaDocument(options));

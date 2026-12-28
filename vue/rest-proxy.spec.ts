@@ -1182,6 +1182,18 @@ describe('defaultSort()', () => {
     void lookupOnly.defaultSort;
   });
 
+  it('answers the factory option defaultSort without a request', async () => {
+    const options = { basePath: '/items', validateSchema: false, axiosInstance: http as unknown as typeof axios };
+    const Sorted = restViewSet<Item>()('id', [ReadOnlyViewSetMixin], { defaultSort: 'year:desc,title' });
+    const Unsorted = restViewSet<Item>()('id', [ReadOnlyViewSetMixin], { defaultSort: '' });
+    await expect(new Sorted(options).defaultSort()).resolves.toEqual([
+      { columnName: 'year', direction: 'desc' },
+      { columnName: 'title', direction: 'asc' },
+    ]);
+    await expect(new Unsorted(options).defaultSort()).resolves.toEqual([]);
+    expect(http.get).not.toHaveBeenCalled();
+  });
+
   it('rejects when /schema cannot be fetched, and the next call fetches again', async () => {
     http.get.mockRejectedValue(new Error('offline'));
     const api = makeApi([]);

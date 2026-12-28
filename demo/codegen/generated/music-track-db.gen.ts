@@ -13,7 +13,7 @@ import { MusicTrackRecord } from './records';
 export class MusicTrackDbApiBase extends muxwsViewSet<MusicTrack, LookupItem, MusicTrackRecord>()(
   'id',
   [CursorListMixin, RetrieveMixin, UpdateMixin],
-  { record: MusicTrack },
+  { record: MusicTrack, defaultSort: '' },
 ) {
   /** The base path of the viewset: `/music-db`. */
   static basePath(): string {

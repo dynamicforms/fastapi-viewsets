@@ -156,7 +156,7 @@ Each viewset file exports `<Name>ApiBase`:
 export class ProfileEmailApiBase extends restViewSet<Email, LookupItem, EmailBody, EmailBody>()(
   'email',
   [ViewSetMixin],
-  { record: Email },
+  { record: Email, defaultSort: 'email:asc' },
 ) {
   /** The base path of the viewset: `/api/v1/profile/email`. */
   static basePath(): string {
@@ -176,6 +176,8 @@ export class ProfileEmailApiBase extends restViewSet<Email, LookupItem, EmailBod
   `destroy` without them stops the generator. A pk field missing from the item schema stops it too: name a field of
   the schema with `route_viewset(..., pk_field_name=)` for a key the server assigns, or with the class attribute
   `pk_field_name` for a key the client chooses.
+- A viewset with a list action passes its list's `default_sort` (the `sort` parameter's default, `''` for none) as the
+  factory option `defaultSort`, so `defaultSort()` sends no `/schema` request.
 - A viewset whose client chooses the key (an e-mail address, a code) declares it with the class attribute
   `pk_field_name`, not with `route_viewset(pk_field_name=)`: the routing argument drops the pk field from the `create`
   body (`XNoPK`), the class attribute keeps it there and still names it in `x-viewset.pk_field_name`.

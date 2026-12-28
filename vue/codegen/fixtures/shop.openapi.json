@@ -32,6 +32,9 @@
         "operationId": "item_list_items",
         "x-viewset": "Item",
         "x-viewset-action": "list_items",
+        "parameters": [
+          { "name": "sort", "in": "query", "required": false, "schema": { "type": "string", "default": "name:asc,id:desc" } }
+        ],
         "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListOf_Item_" } } } } }
       },
       "post": {

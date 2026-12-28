@@ -83,8 +83,9 @@ export interface ListParams {
 /** Extra member of a ViewSet declaring a list action; it reads the BE schema rather than an endpoint. */
 export interface ListDefaultSort {
   /**
-   * The BE viewset's `default_sort` (`[]` when none), read from the `sort` parameter default in its `/schema`.
-   * Rejects when the schema cannot be fetched; the next call fetches again.
+   * The BE viewset's `default_sort` (`[]` when none): `ProxyBaseOptions.defaultSort` when set, which sends no request,
+   * else read from the `sort` parameter default in its `/schema`. Rejects when the schema cannot be fetched; the next
+   * call fetches again.
    */
   defaultSort(): Promise<SortState>;
 }
