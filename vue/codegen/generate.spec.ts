@@ -174,9 +174,18 @@ describe('records', () => {
           required: ['one', 'maybe', 'files', 'legacy', 'b64', 'js', 'txt', 'note'],
         },
         Body_login: { type: 'object', properties: { key: raw }, required: ['key'] },
+        Shared: { type: 'object', properties: { raw }, required: ['raw'] },
       });
       doc.paths['/api/upload'] = form('Body_upload', 'multipart/form-data');
       doc.paths['/api/login'] = form('Body_login', 'application/x-www-form-urlencoded');
+      // a multipart body schema also in a JSON answer
+      doc.paths['/api/shared'] = form('Shared', 'multipart/form-data');
+      doc.paths['/api/shared'].post.responses = {
+        '200': {
+          description: 'Done',
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/Shared' } } },
+        },
+      };
       Object.assign(doc.components.schemas.Email.properties, {
         raw,
         maybe_raw: { anyOf: [raw, { type: 'null' }] },
@@ -205,6 +214,7 @@ describe('records', () => {
       expect(upload).toContain(`  declare ${line}`);
     }
     expect(declarations('Body_loginRecord')).toContain('  declare key: string;');
+    expect(declarations('SharedRecord')).toContain('  declare raw: string;');
     const email = declarations('EmailRecord');
     for (const name of ['raw', 'legacy', 'b64', 'encoded', 'js', 'txt'])
       expect(email).toContain(`  declare ${name}: string;`);

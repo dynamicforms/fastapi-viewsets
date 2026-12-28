@@ -176,7 +176,7 @@ export class Builder {
   private bodyTypes = true;
   /** Set while the fields of a record class in an answer are typed: they name the registered classes. */
   private answerFields = false;
-  /** The component schemas of `multipart/form-data` request bodies. */
+  /** The component schemas of `multipart/form-data` request bodies not in an answer. */
   private readonly formSchemas = new Set<string>();
   /** Set while the fields of a schema in `formSchemas` are typed: `TypeContext.formField`. */
   private formField = false;
@@ -420,13 +420,16 @@ export class Builder {
     for (const name of needing) this.bodyNames.set(name, `${baseName(name)}Body`);
   }
 
-  /** Fills `formSchemas`; an `application/x-www-form-urlencoded` body carries no file. */
+  /**
+   * Fills `formSchemas`; an `application/x-www-form-urlencoded` body carries no file, and a schema also in an answer
+   * keeps the JSON types.
+   */
   private findFormSchemas(): void {
     for (const { operation } of this.documentOperations()) {
       const body = this.resolveComponent<any>(operation.requestBody, 'requestBodies');
       for (const [media, content] of Object.entries<any>(body?.content ?? {})) {
         const name = typeof content?.schema?.$ref === 'string' ? refSchemaName(content.schema.$ref) : null;
-        if (name !== null && media === 'multipart/form-data') this.formSchemas.add(name);
+        if (name !== null && media === 'multipart/form-data' && !this.answered.has(name)) this.formSchemas.add(name);
       }
     }
   }

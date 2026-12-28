@@ -131,12 +131,13 @@ that suffix: `XNoPK`, `XPartial`, `XInput` and `XBody` for the record class `XRe
 `CursorPage_X_` wrappers are not declared: they are `X[]`, `PaginatedList<X>` and `CursorPage<X>`.
 
 A field of a `multipart/form-data` request body schema (FastAPI's `Body_…` schema of an endpoint with a file, also
-renamed) holding raw bytes is `Blob`, also in an array or with `null`: a string with `format: binary` (OpenAPI 3.0) or
-with `contentMediaType` (OpenAPI 3.1, e.g. FastAPI's `UploadFile` and `File()` bytes). A `contentMediaType` with
+renamed) that no JSON answer holds and holding raw bytes is `Blob`, also in an array or with `null`: a string with
+`format: binary` (OpenAPI 3.0) or with `contentMediaType` (OpenAPI 3.1, e.g. FastAPI's `UploadFile` and `File()`
+bytes). A `contentMediaType` with
 `contentEncoding`, with `format: base64`, `base64url` or `byte`, or of a text type (`text/*`, `application/json`,
 `application/xml`, `+json`, `+xml`) is `string`. Every other string is `string`, also with these keywords: a `bytes`
 field of a JSON body or answer travels as a JSON string, and an `application/x-www-form-urlencoded` body carries no
-file.
+file. A schema sent as a multipart body and also held by a JSON answer has one record class, typed for the answer.
 
 In a `multipart/form-data` body FastAPI gives a `Form()` `bytes` field the schema of `File()` bytes and `UploadFile`,
 so it is `Blob` too, although the BE reads it as text. A plugin's `typeFor` types such a field as `string` while
