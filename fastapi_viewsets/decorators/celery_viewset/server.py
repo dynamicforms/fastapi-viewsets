@@ -543,9 +543,10 @@ _transition_loop: _TransitionLoop | None = None
 _transition_loop_lock = threading.Lock()
 
 _listeners_running = threading.RLock()
-"""Held while `on_transition()` listeners run. A fork waits for it, so a child process (a pool
-process Celery's supervisor starts) does not inherit a lock a listener holds, e.g. that of a
-redis-py connection pool, which the child would wait for forever."""
+"""Held while `executor_started()` and the `on_transition()` listeners of a transition run. A fork
+waits for it up to `TRANSITION_LISTENER_TIMEOUT`, so a child process (a pool process Celery's
+supervisor starts) does not inherit a lock a listener holds, e.g. that of a redis-py connection
+pool, which the child would wait for forever. A listener running longer leaves such a lock held."""
 _fork_waits = threading.local()
 
 
