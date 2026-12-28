@@ -26,7 +26,10 @@ is. Passing a factory-built class fails to compile.
 interface MuxwsProxyOptions {
   basePath: string;
   pkFieldName: string;
-  /** Set false to skip the schema check on the first request (advisory, costs one request); default setViewSetDefaults(). */
+  /**
+   * Set false to skip the schema check on the first request (advisory, costs one request);
+   * default setViewSetDefaults().
+   */
   validateSchema?: boolean;
   /** The mixins the ViewSet declares, for the schema check. */
   declares?: readonly ViewSetMixinDeclaration[];
